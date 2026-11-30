@@ -33,11 +33,14 @@ Với endpoint mới hoặc thay đổi endpoint:
 - `packages.md` — gói học.
 - `teachers.md` — TeacherProfile và dữ liệu GV phục vụ lớp.
 - `classes.md` — class, teacher assignment, schedule, EnrollmentClass.
+- `omnichannel.md` — danh sách nhóm đã đồng bộ và nhóm đã liên kết học viên/lớp, owner scope, filter và pagination.
 - `attendance.md` — ClassSession + Attendance.
 - `care.md` — CareLog + CareTask.
 - `imports.md` — upload/preview/map/validate/confirm/import/export.
+- `activity-logs.md` — audit/sync/backup/login history, data scope, CSV export và retention 30 ngày.
 - `dashboard.md` — aggregate/filter theo scope.
 - `zalo.md` — Zalo account/rule/delivery; chỉ production sau spike.
+- `line.md` — LINE personal QR, OA webhook authentication and realtime message contract.
 
 ## 4. Prefix
 

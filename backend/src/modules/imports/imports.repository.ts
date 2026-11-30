@@ -1,6 +1,7 @@
-import { PrismaClient, ImportBatch, ImportRow, ImportBatchStatus, ImportRowStatus, ImportType, AttendanceStatus, AttendanceSource, EnrollmentStatus, EnrollmentClassStatus, ClassModelType, AttendanceSourceType, ReconciliationState } from '@prisma/client';
+import { Prisma, PrismaClient, ImportBatch, ImportRow, ImportBatchStatus, ImportRowStatus, ImportType, AttendanceStatus, AttendanceSource, EnrollmentStatus, EnrollmentClassStatus, ClassModelType, AttendanceSourceType, ReconciliationState } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { normalizeDateOnly } from '../attendance/attendance.utils';
+import { LEGACY_CLASS_SCALAR_SELECT, LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
 
 export class ImportsRepository {
   private db: PrismaClient;
@@ -106,13 +107,13 @@ export class ImportsRepository {
 
   // Lookup helpers for validation & import
   async findStudentByExternalId(external_id: string) {
-    return this.db.student.findUnique({
-      where: { external_id },
+    return this.db.student.findFirst({
+      where: { external_id, deleted_at: null },
       include: {
         enrollments: {
           include: {
             enrollment_classes: {
-              include: { class: true },
+              include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
             },
           },
         },
@@ -132,13 +133,14 @@ export class ImportsRepository {
 
     return this.db.student.findFirst({
       where: {
+        deleted_at: null,
         OR: conditions,
       },
       include: {
         enrollments: {
           include: {
             enrollment_classes: {
-              include: { class: true },
+              include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
             },
           },
         },
@@ -150,6 +152,7 @@ export class ImportsRepository {
     if (!phone && !email) return null;
     return this.db.student.findFirst({
       where: {
+        deleted_at: null,
         OR: [
           ...(phone ? [{ phone }] : []),
           ...(email ? [{ email }] : []),
@@ -159,7 +162,7 @@ export class ImportsRepository {
         enrollments: {
           include: {
             enrollment_classes: {
-              include: { class: true },
+              include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
             },
           },
         },
@@ -181,6 +184,9 @@ export class ImportsRepository {
       const existing = await this.db.student.findUnique({
         where: { external_id: data.external_id },
       });
+      if (existing?.deleted_at) {
+        throw new Error(`Học viên [${data.external_id}] đã được lưu trữ, không thể nhập hoặc cập nhật`);
+      }
       if (existing) {
         return this.db.student.update({
           where: { id: existing.id },
@@ -280,6 +286,7 @@ export class ImportsRepository {
     payment_status?: string | null;
     course_teacher_type?: string | null;
     level?: string | null;
+    course_code?: string | null;
     total_sessions: number;
     class_model?: string | null;
     sales_note?: string | null;
@@ -312,6 +319,7 @@ export class ImportsRepository {
         payment_status: data.payment_status,
         course_teacher_type: data.course_teacher_type,
         level: data.level,
+        course_code: data.course_code,
         total_sessions: data.total_sessions,
         class_model: data.class_model,
         sales_note: data.sales_note,
@@ -342,13 +350,20 @@ export class ImportsRepository {
     });
   }
 
-  async createClassIfNotExist(className: string, level?: string, model_type: ClassModelType = ClassModelType.ONE_TO_ONE) {
-    const existing = await this.findClassByNameOrCode(className);
+  async createClassIfNotExist(
+    className: string,
+    level?: string,
+    model_type: ClassModelType = ClassModelType.ONE_TO_ONE,
+    sourceClassCode?: string | null
+  ) {
+    const filters: Prisma.ClassWhereInput[] = [{ class_name: className }];
+    if (sourceClassCode) filters.unshift({ class_code: sourceClassCode });
+    const existing = await this.db.class.findFirst({ where: { OR: filters } });
     if (existing) return existing;
     return this.db.class.create({
       data: {
         class_name: className,
-        class_code: className,
+        class_code: sourceClassCode === undefined ? className : sourceClassCode,
         level: level || null,
         model_type,
         attendance_source: AttendanceSourceType.LEARNING_SYSTEM,
@@ -385,7 +400,7 @@ export class ImportsRepository {
         },
       },
       include: {
-        class: true,
+        class: { select: LEGACY_CLASS_SCALAR_SELECT },
         enrollment: true,
       },
       orderBy: {
@@ -575,7 +590,7 @@ export class ImportsRepository {
   async getTeacherAssignedClassNames(teacherUserId: number): Promise<string[]> {
     const records = await this.db.classTeacher.findMany({
       where: { teacher: { user_id: teacherUserId }, active: true },
-      include: { class: true },
+      include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
     });
     const names = new Set<string>();
     records.forEach((r) => {
@@ -599,7 +614,10 @@ export class ImportsRepository {
     const hasScope = Object.keys(enrollmentScope).length > 0;
 
     return this.db.student.findMany({
-      where: hasScope ? { enrollments: { some: enrollmentScope } } : undefined,
+      where: {
+        deleted_at: null,
+        ...(hasScope ? { enrollments: { some: enrollmentScope } } : {}),
+      },
       include: {
         enrollments: {
           where: hasScope ? enrollmentScope : undefined,
@@ -607,7 +625,7 @@ export class ImportsRepository {
             package: true,
             cs: { select: { id: true, name: true, email: true } },
             enrollment_classes: {
-              include: { class: true },
+              include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
             },
           },
         },
@@ -619,13 +637,18 @@ export class ImportsRepository {
   async getAllAttendances(filter?: { classIds?: number[]; cs_id?: number }) {
     return this.db.attendance.findMany({
       where: {
-        ...(filter?.classIds ? { enrollment_class: { class_id: { in: filter.classIds } } } : {}),
-        ...(filter?.cs_id ? { enrollment_class: { enrollment: { cs_id: filter.cs_id } } } : {}),
+        enrollment_class: {
+          enrollment: {
+            student: { deleted_at: null },
+            ...(filter?.cs_id ? { cs_id: filter.cs_id } : {}),
+          },
+          ...(filter?.classIds ? { class_id: { in: filter.classIds } } : {}),
+        },
       },
       include: {
         enrollment_class: {
           include: {
-            class: true,
+            class: { select: LEGACY_CLASS_SCALAR_SELECT },
             enrollment: {
               include: {
                 student: true,
@@ -634,7 +657,7 @@ export class ImportsRepository {
             },
           },
         },
-        class_session: true,
+        class_session: { select: LEGACY_CLASS_SESSION_SCALAR_SELECT },
         created_by: {
           select: { id: true, name: true, email: true },
         },

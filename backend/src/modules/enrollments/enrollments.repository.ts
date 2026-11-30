@@ -7,6 +7,7 @@ import {
   EnrollmentClassAttendanceStats,
   SideAttendanceCounts,
   EnrollmentListMeta,
+  ReassignCSMode,
 } from './enrollments.types';
 
 export const SAFE_USER_SELECT = {
@@ -16,6 +17,19 @@ export const SAFE_USER_SELECT = {
   active: true,
   last_login_at: true,
 } as const;
+
+export const CS_VIEWER_USER_SELECT = {
+  id: true,
+  code: true,
+  name: true,
+  email: true,
+  staff_code: true,
+} as const;
+
+import {
+  LEGACY_CLASS_SCALAR_SELECT,
+  LEGACY_CLASS_SESSION_SCALAR_SELECT,
+} from '../../shared/prisma-legacy-selects';
 
 function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date }) {
   const sessionDateWhere: any = {};
@@ -29,15 +43,23 @@ function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date
     cs: {
       select: {
         id: true,
+        code: true,
         name: true,
         email: true,
         staff_code: true,
       },
     },
+    cs_viewers: {
+      include: {
+        cs: { select: CS_VIEWER_USER_SELECT },
+        transferred_to: { select: CS_VIEWER_USER_SELECT },
+      },
+    },
     enrollment_classes: {
       include: {
         class: {
-          include: {
+          select: {
+            ...LEGACY_CLASS_SCALAR_SELECT,
             class_teachers: {
               include: {
                 teacher: {
@@ -53,6 +75,7 @@ function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date
             class_sessions: {
               ...(hasDateBounds ? { where: { session_date: sessionDateWhere } } : {}),
               orderBy: [{ session_date: 'asc' as const }, { session_number: 'asc' as const }],
+              select: LEGACY_CLASS_SESSION_SCALAR_SELECT,
             },
           },
         },
@@ -61,8 +84,16 @@ function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date
             deleted_at: null,
             ...(hasDateBounds ? { class_session: { session_date: sessionDateWhere } } : {}),
           },
-          include: {
-            class_session: true,
+          select: {
+            id: true,
+            status: true,
+            teacher_status: true,
+            cs_status: true,
+            reconciliation_state: true,
+            deleted_at: true,
+            class_session: {
+              select: LEGACY_CLASS_SESSION_SCALAR_SELECT,
+            },
           },
         },
       },
@@ -98,10 +129,41 @@ function normalizeModelValue(model?: string | null): string {
   return model || '1:1';
 }
 
+function buildRelevantDateClause(dateStr: string): any {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const targetDate = new Date(Date.UTC(y, m - 1, d));
+  const jsDay = new Date(y, m - 1, d).getDay();
+  const dayToken = jsDay === 0 ? 'CN' : String(jsDay + 1);
+
+  return {
+    OR: [
+      {
+        class_sessions: {
+          some: {
+            session_date: targetDate,
+          },
+        },
+      },
+      {
+        class_schedules: {
+          some: {
+            AND: [
+              { schedule_pattern: { contains: dayToken } },
+              { NOT: { schedule_pattern: { contains: 'LKCD' } } },
+            ],
+          },
+        },
+      },
+    ],
+  };
+}
+
 export class EnrollmentsRepository {
   /**
    * Build the Prisma `where` clause combining mandatory CS scope with optional filters.
    * Scope is ALWAYS enforced as an outer AND constraint so no filter can widen scope.
+   * When scoped by CS or MANAGE (`scopeCsIds` is defined), an enrollment is readable
+   * if its `cs_id` is in scope OR it has a `cs_viewers` entry in scope (`KEEP_READONLY`).
    */
   buildWhereClause(
     scopeCsIds: number[] | number | undefined,
@@ -112,23 +174,60 @@ export class EnrollmentsRepository {
     const includeProgram = opts?.includeProgramType ?? true;
     const includeStatus = opts?.includeStatus ?? true;
 
-    const andClauses: any[] = [];
+    const andClauses: any[] = [
+      // Archived students remain in the database for audit/history, but no
+      // product-facing enrollment query may expose or mutate their records.
+      { student: { deleted_at: null } },
+    ];
 
-    // 1. Mandatory scope
+    // 1. Mandatory scope (owner cs_id OR readonly viewer in cs_viewers)
     if (typeof scopeCsIds === 'number') {
       if (filters?.csId !== undefined) {
-        andClauses.push({ cs_id: filters.csId === scopeCsIds ? scopeCsIds : { in: [] } });
+        if (filters.csId === scopeCsIds) {
+          andClauses.push({
+            OR: [
+              { cs_id: scopeCsIds },
+              { cs_viewers: { some: { cs_id: scopeCsIds } } },
+            ],
+          });
+        } else {
+          andClauses.push({ cs_id: { in: [] } });
+        }
       } else {
-        andClauses.push({ cs_id: scopeCsIds });
+        andClauses.push({
+          OR: [
+            { cs_id: scopeCsIds },
+            { cs_viewers: { some: { cs_id: scopeCsIds } } },
+          ],
+        });
       }
     } else if (Array.isArray(scopeCsIds)) {
       if (filters?.csId !== undefined) {
-        andClauses.push({ cs_id: scopeCsIds.includes(filters.csId) ? filters.csId : { in: [] } });
+        if (scopeCsIds.includes(filters.csId)) {
+          andClauses.push({
+            OR: [
+              { cs_id: filters.csId },
+              { cs_viewers: { some: { cs_id: filters.csId } } },
+            ],
+          });
+        } else {
+          andClauses.push({ cs_id: { in: [] } });
+        }
       } else {
-        andClauses.push({ cs_id: { in: scopeCsIds } });
+        andClauses.push({
+          OR: [
+            { cs_id: { in: scopeCsIds } },
+            { cs_viewers: { some: { cs_id: { in: scopeCsIds } } } },
+          ],
+        });
       }
     } else if (filters?.csId !== undefined) {
-      andClauses.push({ cs_id: filters.csId });
+      andClauses.push({
+        OR: [
+          { cs_id: filters.csId },
+          { cs_viewers: { some: { cs_id: filters.csId } } },
+        ],
+      });
     }
 
     // 2. Program type
@@ -156,10 +255,28 @@ export class EnrollmentsRepository {
 
     // 4. Status
     if (includeStatus && filters?.status && filters.status.trim()) {
-      andClauses.push({ status: filters.status.trim().toUpperCase() as any });
+      const st = filters.status.trim().toUpperCase();
+      if (st === 'STUDYING') {
+        andClauses.push({
+          OR: [
+            { status: 'STUDYING' as any },
+            {
+              status: { in: ['WAITING_CLASS', 'NOT_STARTED'] as any },
+              enrollment_classes: { some: {} },
+            },
+          ],
+        });
+      } else if (st === 'WAITING_CLASS') {
+        andClauses.push({
+          status: { in: ['WAITING_CLASS', 'NOT_STARTED'] as any },
+          enrollment_classes: { none: {} },
+        });
+      } else {
+        andClauses.push({ status: st as any });
+      }
     }
 
-    // 5. Search (student.full_name, student.external_id, external_id, student.phone, student.email)
+    // 5. Search (student.full_name, student.external_id, external_id, student.phone, student.email, class_code, class_name, teacher.name)
     if (filters?.search && filters.search.trim()) {
       const q = filters.search.trim();
       andClauses.push({
@@ -169,6 +286,27 @@ export class EnrollmentsRepository {
           { student: { external_id: { contains: q } } },
           { student: { phone: { contains: q } } },
           { student: { email: { contains: q } } },
+          {
+            enrollment_classes: {
+              some: {
+                class: {
+                  OR: [
+                    { class_code: { contains: q } },
+                    { class_name: { contains: q } },
+                    {
+                      class_teachers: {
+                        some: {
+                          teacher: {
+                            name: { contains: q },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
         ],
       });
     }
@@ -186,7 +324,77 @@ export class EnrollmentsRepository {
       });
     }
 
-    // 7. Teacher name / code / Class name / Schedule pattern / Start time
+    // 7. Program-aware course category and Kaiwa level. Keep these predicates
+    // inside the scoped AND tree so they run before pagination and can never widen access.
+    if (filters?.courseCategory === 'KAIWA') {
+      andClauses.push({
+        OR: [
+          { program_type: 'KAIWA' },
+          { course_content: { contains: 'kaiwa' } },
+          { level: { contains: 'kaiwa' } },
+          {
+            enrollment_classes: {
+              some: {
+                class: {
+                  OR: [
+                    { level: { contains: 'kaiwa' } },
+                    { class_name: { contains: 'kaiwa' } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
+    } else if (filters?.courseCategory === 'JLPT') {
+      andClauses.push({
+        OR: [
+          { program_type: 'JLPT' },
+          { course_content: { contains: 'jlpt' } },
+          { course_content: { contains: 'jnpt' } },
+          { level: { contains: 'jlpt' } },
+          { level: { contains: 'jnpt' } },
+          {
+            enrollment_classes: {
+              some: {
+                class: {
+                  OR: [
+                    { level: { contains: 'jlpt' } },
+                    { level: { contains: 'jnpt' } },
+                    { class_name: { contains: 'jlpt' } },
+                    { class_name: { contains: 'jnpt' } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    if (filters?.courseLevel && filters.courseLevel.trim()) {
+      const courseLevel = filters.courseLevel.trim();
+      andClauses.push({
+        OR: [
+          { level: { contains: courseLevel } },
+          { course_content: { contains: courseLevel } },
+          {
+            enrollment_classes: {
+              some: {
+                class: {
+                  OR: [
+                    { level: { contains: courseLevel } },
+                    { class_name: { contains: courseLevel } },
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      });
+    }
+
+    // 8. Teacher name / code / Class name / Schedule pattern / Start time
     if (filters?.teacherName && filters.teacherName.trim()) {
       const tName = filters.teacherName.trim();
       andClauses.push({
@@ -322,6 +530,17 @@ export class EnrollmentsRepository {
       andClauses.push({ total_sessions: numCond });
     }
 
+    // 11. Relevant date (filter enrollments that have a class with session or schedule on date)
+    if (filters?.relevantDate && filters.relevantDate.trim()) {
+      andClauses.push({
+        enrollment_classes: {
+          some: {
+            class: buildRelevantDateClause(filters.relevantDate.trim()),
+          },
+        },
+      });
+    }
+
     if (andClauses.length === 0) return undefined;
     if (andClauses.length === 1) return andClauses[0];
     return { AND: andClauses };
@@ -399,56 +618,8 @@ export class EnrollmentsRepository {
   ): boolean {
     if (!filters) return true;
 
-    const ec = enr.enrollment_classes?.[0];
-    const cls = ec?.class;
-    const levelStr = String(enr.level || cls?.level || '').toLowerCase();
-    const contentStr = String(enr.course_content || '').toLowerCase();
-    const classNameStr = String(cls?.class_name || '').toLowerCase();
-
-    if (filters.courseCategory === 'KAIWA') {
-      const isKaiwa =
-        levelStr.includes('kaiwa') ||
-        contentStr.includes('kaiwa') ||
-        classNameStr.includes('kaiwa');
-      if (!isKaiwa) return false;
-    } else if (filters.courseCategory === 'JNPT') {
-      const isJnpt =
-        levelStr.includes('jnpt') ||
-        levelStr.includes('jlpt') ||
-        /\bn[1-6]\b/i.test(levelStr) ||
-        contentStr.includes('jnpt') ||
-        contentStr.includes('jlpt') ||
-        /\bn[1-6]\b/i.test(contentStr) ||
-        classNameStr.includes('jnpt') ||
-        classNameStr.includes('jlpt');
-      if (!isJnpt) return false;
-    }
-
-    if (filters.courseLevel && filters.courseLevel.trim()) {
-      const target = filters.courseLevel.trim().toLowerCase();
-      let matchesLevel =
-        levelStr.includes(target) ||
-        contentStr.includes(target) ||
-        classNameStr.includes(target);
-
-      if (!matchesLevel && target.startsWith('jnpt ')) {
-        const num = target.replace('jnpt ', '').trim();
-        matchesLevel =
-          levelStr.includes(`n${num}`) ||
-          contentStr.includes(`n${num}`) ||
-          levelStr.includes(`jlpt ${num}`) ||
-          contentStr.includes(`jlpt ${num}`);
-      } else if (!matchesLevel && target.startsWith('n')) {
-        const num = target.replace('n', '').trim();
-        matchesLevel =
-          levelStr.includes(`jnpt ${num}`) ||
-          contentStr.includes(`jnpt ${num}`) ||
-          levelStr.includes(`jlpt ${num}`) ||
-          contentStr.includes(`jlpt ${num}`);
-      }
-
-      if (!matchesLevel) return false;
-    }
+    // Category/level are translated to Prisma in buildWhereClause. This helper only
+    // computes attendance-derived values that do not have a persisted scalar source.
 
     const hasAttendedFilter =
       (filters.attendedSessionsOp === 'EXACT' && filters.attendedSessionsExact !== undefined) ||
@@ -498,7 +669,7 @@ export class EnrollmentsRepository {
   }
 
   async findAllByCS(csId: number, programTypeOrFilters?: string | EnrollmentListFilters) {
-    // B.5/D9: CS scope is enrollment.cs_id only. The former ?sale= identifier
+    // B.5/D9: CS scope is enrollment.cs_id (or cs_viewers) only. The former ?sale= identifier
     // (sale_name / cs.name / cs.email OR-match) could let a CS widen scope to
     // another CS's enrollments by guessing a name/email; name/email are plain
     // handover data and are never an access grant.
@@ -533,9 +704,7 @@ export class EnrollmentsRepository {
     const include = buildEnrollmentIncludes(sessionRange);
 
     const needsInMemoryFilter = Boolean(
-      filters?.courseCategory ||
-        filters?.courseLevel ||
-        filters?.attendedSessionsExact !== undefined ||
+      filters?.attendedSessionsExact !== undefined ||
         filters?.attendedSessionsMin !== undefined ||
         filters?.attendedSessionsMax !== undefined ||
         filters?.remainingSessionsExact !== undefined ||
@@ -544,7 +713,7 @@ export class EnrollmentsRepository {
     );
 
     const page = filters?.page && filters.page >= 1 ? filters.page : 1;
-    const pageSize = filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 100) : 50;
+    const pageSize = filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 200) : 25;
     const isPaginated = Boolean(filters?.isPaginated);
 
     const rows = await prisma.enrollment.findMany({
@@ -587,9 +756,7 @@ export class EnrollmentsRepository {
     });
 
     const needsInMemoryFilter = Boolean(
-      filters?.courseCategory ||
-        filters?.courseLevel ||
-        filters?.attendedSessionsExact !== undefined ||
+      filters?.attendedSessionsExact !== undefined ||
         filters?.attendedSessionsMin !== undefined ||
         filters?.attendedSessionsMax !== undefined ||
         filters?.remainingSessionsExact !== undefined ||
@@ -708,7 +875,7 @@ export class EnrollmentsRepository {
 
     const total = isPaginated ? matchingTotal : currentData.length;
     const effectivePageSize = isPaginated
-      ? (filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 100) : 50)
+      ? (filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 200) : 25)
       : Math.max(1, currentData.length);
     const totalPages = Math.max(1, Math.ceil(total / effectivePageSize));
 
@@ -738,7 +905,48 @@ export class EnrollmentsRepository {
   async findById(id: number) {
     return prisma.enrollment.findUnique({
       where: { id },
-      include: { student: true, package: true, enrollment_classes: { include: { class: true } } }
+      include: {
+        student: true,
+        package: true,
+        cs: { select: CS_VIEWER_USER_SELECT },
+        cs_viewers: {
+          include: {
+            cs: { select: CS_VIEWER_USER_SELECT },
+            transferred_to: { select: CS_VIEWER_USER_SELECT },
+          },
+        },
+        enrollment_classes: {
+          include: {
+            class: {
+              select: LEGACY_CLASS_SCALAR_SELECT,
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async findManyByIds(ids: number[]) {
+    return prisma.enrollment.findMany({
+      where: { id: { in: ids }, student: { deleted_at: null } },
+      include: {
+        student: true,
+        package: true,
+        cs: { select: CS_VIEWER_USER_SELECT },
+        cs_viewers: {
+          include: {
+            cs: { select: CS_VIEWER_USER_SELECT },
+            transferred_to: { select: CS_VIEWER_USER_SELECT },
+          },
+        },
+        enrollment_classes: {
+          include: {
+            class: {
+              select: LEGACY_CLASS_SCALAR_SELECT,
+            },
+          },
+        },
+      },
     });
   }
 
@@ -770,10 +978,156 @@ export class EnrollmentsRepository {
     });
   }
 
-  async reassignCS(id: number, csId: number) {
-    return prisma.enrollment.update({
-      where: { id },
-      data: { cs_id: csId }
+  async reassignCSBatch(params: {
+    enrollments: Array<{ id: number; cs_id: number; program_metadata?: any }>;
+    targetCsId: number;
+    actorUserId: number;
+    mode: ReassignCSMode;
+    transferPendingTasks: boolean;
+    note?: string;
+  }) {
+    const {
+      enrollments,
+      targetCsId,
+      actorUserId,
+      mode,
+      transferPendingTasks,
+      note,
+    } = params;
+
+    return prisma.$transaction(async (tx) => {
+      const updatedEnrollments: any[] = [];
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      for (const enrollment of enrollments) {
+        const enrollmentId = enrollment.id;
+        const oldCsId = enrollment.cs_id;
+        const prevMeta =
+          enrollment.program_metadata && typeof enrollment.program_metadata === 'object'
+            ? (enrollment.program_metadata as Record<string, any>)
+            : {};
+
+        const mergedMeta = {
+          ...prevMeta,
+          cs_reassigned_on_web: true,
+          cs_reassigned_at: nowIso,
+          previous_cs_id: oldCsId,
+        };
+
+        const updated = await tx.enrollment.update({
+          where: { id: enrollmentId },
+          data: {
+            cs_id: targetCsId,
+            handed_over_at: now,
+            program_metadata: mergedMeta as any,
+          },
+          include: {
+            student: true,
+            package: true,
+            cs: { select: CS_VIEWER_USER_SELECT },
+            cs_viewers: {
+              include: {
+                cs: { select: CS_VIEWER_USER_SELECT },
+                transferred_to: { select: CS_VIEWER_USER_SELECT },
+              },
+            },
+          },
+        });
+
+        // Target CS is now the main owner, so remove any existing viewer record for targetCsId
+        await tx.enrollmentCsViewer.deleteMany({
+          where: { enrollment_id: enrollmentId, cs_id: targetCsId },
+        });
+
+        if (oldCsId !== targetCsId) {
+          if (mode === 'FULL_TRANSFER') {
+            await tx.enrollmentCsViewer.deleteMany({
+              where: { enrollment_id: enrollmentId, cs_id: oldCsId },
+            });
+          } else if (mode === 'KEEP_READONLY') {
+            await tx.enrollmentCsViewer.upsert({
+              where: {
+                enrollment_id_cs_id: {
+                  enrollment_id: enrollmentId,
+                  cs_id: oldCsId,
+                },
+              },
+              update: {
+                transferred_to_id: targetCsId,
+                transferred_by_id: actorUserId,
+                note: note ?? null,
+              },
+              create: {
+                enrollment_id: enrollmentId,
+                cs_id: oldCsId,
+                transferred_to_id: targetCsId,
+                transferred_by_id: actorUserId,
+                note: note ?? null,
+              },
+            });
+          }
+        }
+
+        if (transferPendingTasks !== false) {
+          await tx.careTask.updateMany({
+            where: { enrollment_id: enrollmentId, status: 'PENDING' },
+            data: { assigned_to_id: targetCsId },
+          });
+        }
+
+        await tx.auditLog.create({
+          data: {
+            user_id: actorUserId,
+            action: 'REASSIGN_CS',
+            entity_type: 'Enrollment',
+            entity_id: String(enrollmentId),
+            before_data: { cs_id: oldCsId },
+            after_data: { cs_id: targetCsId, mode, note: note ?? null },
+          },
+        });
+
+        // Reload cs_viewers after viewer changes if needed
+        const refreshed = await tx.enrollment.findUnique({
+          where: { id: enrollmentId },
+          include: {
+            student: true,
+            package: true,
+            cs: { select: CS_VIEWER_USER_SELECT },
+            cs_viewers: {
+              include: {
+                cs: { select: CS_VIEWER_USER_SELECT },
+                transferred_to: { select: CS_VIEWER_USER_SELECT },
+              },
+            },
+          },
+        });
+
+        updatedEnrollments.push(refreshed || updated);
+      }
+
+      return updatedEnrollments;
+    });
+  }
+
+  async revokeCsViewer(enrollmentId: number, viewerCsId: number, actorUserId: number) {
+    return prisma.$transaction(async (tx) => {
+      const deleted = await tx.enrollmentCsViewer.deleteMany({
+        where: { enrollment_id: enrollmentId, cs_id: viewerCsId },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          user_id: actorUserId,
+          action: 'REVOKE_CS_VIEWER',
+          entity_type: 'Enrollment',
+          entity_id: String(enrollmentId),
+          before_data: { viewer_cs_id: viewerCsId },
+          after_data: { revoked: true, deleted_count: deleted.count },
+        },
+      });
+
+      return { enrollment_id: enrollmentId, cs_id: viewerCsId, revoked: true, deleted_count: deleted.count };
     });
   }
 

@@ -33,6 +33,7 @@ const log = createLogger('LinePool');
 export class LineAccountPool implements ILineDeliveryDispatcher {
   private oaAdapters = new Map<number, LineOaAdapter>();
   private personalAdapters = new Map<number, LinePersonalAdapter>();
+  private connecting = new Map<number, Promise<boolean>>();
 
   constructor() {
     registerLineDeliveryDispatcher(this);
@@ -87,6 +88,7 @@ export class LineAccountPool implements ILineDeliveryDispatcher {
     accountId: number,
     credentials: LineOaSessionData,
   ): Promise<LineOaAdapter> {
+    this.oaAdapters.delete(accountId);
     const adapter = new LineOaAdapter(accountId, credentials);
     const botInfo = await adapter.verifyAndFetchBotInfo();
 
@@ -183,33 +185,41 @@ export class LineAccountPool implements ILineDeliveryDispatcher {
   // ─── ILineDeliveryDispatcher Implementation ───────────────────────────────
 
   async ensureAccountReady(lineAccountId: number): Promise<boolean> {
-    if (this.oaAdapters.has(lineAccountId)) return true;
-    const existingPersonal = this.personalAdapters.get(lineAccountId);
-    if (existingPersonal?.client) return true;
+    const pending = this.connecting.get(lineAccountId);
+    if (pending) return pending;
+    const operation = this.restoreAccount(lineAccountId);
+    this.connecting.set(lineAccountId, operation);
+    try { return await operation; }
+    finally { if (this.connecting.get(lineAccountId) === operation) this.connecting.delete(lineAccountId); }
+  }
 
+  private async restoreAccount(lineAccountId: number): Promise<boolean> {
     const account = await lineRepository.findAccountById(lineAccountId);
-    if (!account || account.archived_at || !account.encrypted_session_data) {
+    if (!account || account.archived_at || !account.encrypted_session_data ||
+      ['DISABLED', 'BANNED'].includes(account.status) ||
+      ['manual_disconnect', 'circuit_breaker'].includes(account.disconnect_reason ?? '')) {
       return false;
     }
+    if (this.oaAdapters.has(lineAccountId)) return true;
+    const existingPersonal = this.personalAdapters.get(lineAccountId);
+    if (existingPersonal?.client && existingPersonal.isListening) return true;
 
     try {
       const session = decryptJson<LineSessionData>(account.encrypted_session_data);
       if (account.account_type === 'OA' || session.mode === 'OA') {
         const oaCreds = session as LineOaSessionData;
         if (!oaCreds.channelAccessToken || !oaCreds.channelSecret) return false;
-        const adapter = new LineOaAdapter(lineAccountId, oaCreds);
-        this.oaAdapters.set(lineAccountId, adapter);
-        if (account.status !== 'ACTIVE') {
-          await lineRepository.updateAccount(lineAccountId, { status: 'ACTIVE' });
-        }
+        await this.connectOaAccount(lineAccountId, oaCreds);
         return true;
       } else {
         const personalCreds = session as LinePersonalSessionData;
-        const adapter = new LinePersonalAdapter(
+        const adapter = existingPersonal ?? new LinePersonalAdapter(
           lineAccountId,
           personalCreds,
           account.proxy_url,
         );
+        if (adapter.circuitBroken) return false;
+        this.personalAdapters.set(lineAccountId, adapter);
         const connected = await adapter.connectWithSavedSession();
         if (connected) {
           this.personalAdapters.set(lineAccountId, adapter);
@@ -218,6 +228,11 @@ export class LineAccountPool implements ILineDeliveryDispatcher {
         return false;
       }
     } catch (err) {
+      if (account.account_type === 'OA') {
+        this.oaAdapters.delete(lineAccountId);
+        await lineRepository.updateAccount(lineAccountId, { status: 'NOT_LOGGED_IN', disconnect_reason: 'oa_connection_failed' }).catch(() => undefined);
+        emitLineStatus({ accountId: lineAccountId, accountType: 'OA', status: 'NOT_LOGGED_IN', disconnectReason: 'oa_connection_failed', timestamp: new Date().toISOString() });
+      }
       log.warn(`ensureAccountReady failed for LINE account ${lineAccountId}`, {
         error: err instanceof Error ? err.message : String(err),
       });

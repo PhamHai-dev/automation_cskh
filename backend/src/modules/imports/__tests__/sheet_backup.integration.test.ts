@@ -154,9 +154,9 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
 
     // ---- Temp seed data -------------------------------------------------
     const pkgJlpt = await prisma.package.upsert({
-      where: { code: 'JLPT_SBK_TEST' },
-      update: { default_total_sessions: 12, active: true },
-      create: { code: 'JLPT_SBK_TEST', name: 'Gói JLPT Backup Test', default_total_sessions: 12, active: true },
+      where: { code: 'N4' },
+      update: { name: 'Gói N4', default_total_sessions: 12, active: true },
+      create: { code: 'N4', name: 'Gói N4', default_total_sessions: 12, active: true },
     });
 
     const pkgKaiwa = await prisma.package.upsert({
@@ -197,7 +197,6 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
         class_id: cls.id,
         schedule_pattern: 'T2-T4-T6',
         start_time: '20:00',
-        duration_minutes: 50,
         active: true,
       },
     });
@@ -228,6 +227,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
         phone: '0912340002',
         email: 'hv_sbkpg_kaiwa@example.com',
         date_of_birth: new Date('1999-05-15T00:00:00.000Z'),
+        birth_year: 1999,
         occupation: 'Kỹ sư IT',
       },
       create: {
@@ -237,6 +237,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
         phone: '0912340002',
         email: 'hv_sbkpg_kaiwa@example.com',
         date_of_birth: new Date('1999-05-15T00:00:00.000Z'),
+        birth_year: 1999,
         occupation: 'Kỹ sư IT',
       },
     });
@@ -275,6 +276,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
         cs_id: csTestId,
         student_id: student1.id,
         package_id: pkgJlpt.id,
+        course_code: 'JLPT_SBK_TEST',
         paid_at: new Date('2026-09-01T00:00:00.000Z'),
         sale_name: 'Sale A',
         student_source_status: 'HV mới',
@@ -299,6 +301,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
         program_type: 'JLPT',
         student_id: student1.id,
         package_id: pkgJlpt.id,
+        course_code: 'JLPT_SBK_TEST',
         cs_id: csTestId,
         paid_at: new Date('2026-09-01T00:00:00.000Z'),
         sale_name: 'Sale A',
@@ -758,7 +761,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(profileRow!, 14)).toBe('30'); // N: Tổng số buổi
     expect(cellText(profileRow!, 15)).toBe('Lớp 1-1'); // O: Mô hình lớp
     expect(cellText(profileRow!, 16)).toBe('Ghi chú sale KAIWA'); // P: Ghi chú sale
-    expect(cellText(profileRow!, 17)).toBe('1999-05-15'); // Q: DOB
+    expect(cellText(profileRow!, 17)).toBe('1999'); // Q: Năm sinh
     expect(cellText(profileRow!, 18)).toBe('Kỹ sư IT'); // R: Nghề nghiệp
     expect(cellText(profileRow!, 19)).toBe(TEST_STAFF_CODE); // S: CVHT
     expect(cellText(profileRow!, 20)).toBe('29'); // T: Số buổi còn lại (30 - 1 consumed; prev-years 2 tách riêng ở cột AI)
@@ -766,7 +769,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(profileRow!, 22)).toBe('Đang học'); // V: Trạng thái
     expect(cellText(profileRow!, 24)).toBe('20:00'); // X: Giờ học (1)
     expect(cellText(profileRow!, 25)).toBe('T2-T4-T6'); // Y: Lịch học (1)
-    expect(cellText(profileRow!, 26)).toBe('50'); // Z: Thời lượng buổi học (1)
+    expect(cellText(profileRow!, 26)).toBe(''); // Z: Cột thời lượng cũ
     expect(cellText(profileRow!, 32)).toBe('Sensei Backup Program 01'); // AF: Giáo viên
     expect(cellText(profileRow!, 33)).toBe('GV_SBKPG_01'); // AG: Mã GV
     expect(cellText(profileRow!, 34)).toBe('Lớp Backup Program Test CVHT99'); // AH: Tên lớp
@@ -815,7 +818,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(attRow!, 11)).toBe('Đang học'); // K: Trạng thái
     expect(cellText(attRow!, 13)).toBe('20:00'); // M: Giờ học (1)
     expect(cellText(attRow!, 14)).toBe('T2-T4-T6'); // N: Lịch học (1)
-    expect(cellText(attRow!, 15)).toBe('50'); // O: Thời lượng buổi học (1)
+    expect(cellText(attRow!, 15)).toBe(''); // O: Cột thời lượng cũ
     expect(cellText(attRow!, 21)).toBe('Sensei Backup Program 01'); // U: Giáo viên
     expect(cellText(attRow!, 22)).toBe('GV_SBKPG_01'); // V: Mã GV
     expect(cellText(attRow!, 23)).toBe('Lớp Backup Program Test CVHT99'); // W: Tên lớp
@@ -940,7 +943,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(attRow!, 5)).toBe('20:00'); // E: Giờ học
     expect(cellText(attRow!, 7)).toBe(TEST_STAFF_CODE); // G: CVHT
     expect(cellText(attRow!, 8)).toBe('T2-T4-T6'); // H: Lịch học
-    expect(cellText(attRow!, 9)).toBe('50'); // I: Thời lượng buổi học
+    expect(cellText(attRow!, 9)).toBe(''); // I: Cột thời lượng cũ
     expect(cellText(attRow!, 10)).toBe('GV_SBKPG_01'); // J: Mã GV
     expect(cellText(attRow!, 11)).toBe('12'); // K: Tổng số buổi
     expect(cellText(attRow!, 12)).toBe('1'); // L: Số buổi đã học
@@ -1023,7 +1026,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(allowedDownload.headers['content-disposition']).toContain(`hoc_vien_jlpt_${TEST_STAFF_CODE}`);
   });
 
-  it('7. Column Config & Service Account: GET returns 60/28 (KAIWA) & 52/12 (JLPT); PUT blocks CS/MANAGE (403) & allows ADMIN to disable/move column; Reset restores defaults; Service Account PUT is ADMIN-only', async () => {
+  it('7. Column Config & Service Account: GET returns active column mappings; PUT blocks CS/MANAGE (403) & allows ADMIN to disable/move column; Reset restores defaults; Service Account PUT is ADMIN-only', async () => {
     // 7a. GET /api/v1/imports/sheet-backup/column-config
     const getRes = await request(app)
       .get('/api/v1/imports/sheet-backup/column-config')
@@ -1037,12 +1040,12 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(columnConfig.KAIWA.profile.defaultSheetName).toBe('1.Chăm sóc');
     expect(columnConfig.KAIWA.profile.headerRow).toBe(3);
     expect(columnConfig.KAIWA.profile.firstDataRow).toBe(4);
-    expect(columnConfig.KAIWA.profile.columns).toHaveLength(60);
+    expect(columnConfig.KAIWA.profile.columns).toHaveLength(55);
 
     expect(columnConfig.KAIWA.attendance.defaultSheetName).toBe('3.Chấm buổi');
     expect(columnConfig.KAIWA.attendance.headerRow).toBe(2);
     expect(columnConfig.KAIWA.attendance.firstDataRow).toBe(3);
-    expect(columnConfig.KAIWA.attendance.columns).toHaveLength(28);
+    expect(columnConfig.KAIWA.attendance.columns).toHaveLength(23);
 
     expect(columnConfig.JLPT.profile.defaultSheetName).toBe('Data JLPT_Inhouse');
     expect(columnConfig.JLPT.profile.headerRow).toBe(2);
@@ -1052,7 +1055,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(columnConfig.JLPT.attendance.defaultSheetName).toBe('Chấm buổi');
     expect(columnConfig.JLPT.attendance.headerRow).toBe(2);
     expect(columnConfig.JLPT.attendance.firstDataRow).toBe(3);
-    expect(columnConfig.JLPT.attendance.columns).toHaveLength(12);
+    expect(columnConfig.JLPT.attendance.columns).toHaveLength(11);
 
     // 7b. PUT /api/v1/imports/sheet-backup/column-config: CS & MANAGE blocked with 403
     const csPutRes = await request(app)

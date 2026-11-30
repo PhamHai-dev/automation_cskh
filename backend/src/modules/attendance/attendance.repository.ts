@@ -1,12 +1,14 @@
 import { prisma } from '../../prisma/client';
 import { AttendanceSide, UpdateAttendanceDTO } from './attendance.types';
 import { Prisma, AttendanceStatus, ReconciliationState } from '@prisma/client';
+import { LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
 
 export class AttendanceRepository {
   async findBySession(classId: number, sessionId: number) {
     return prisma.attendance.findMany({
       where: {
         class_session: { id: sessionId, class_id: classId },
+        enrollment_class: { enrollment: { student: { deleted_at: null } } },
         deleted_at: null,
       },
       include: {
@@ -27,10 +29,14 @@ export class AttendanceRepository {
 
   async findById(attendanceId: number) {
     return prisma.attendance.findFirst({
-      where: { id: attendanceId, deleted_at: null },
+      where: {
+        id: attendanceId,
+        deleted_at: null,
+        enrollment_class: { enrollment: { student: { deleted_at: null } } },
+      },
       include: {
         enrollment_class: { include: { enrollment: true } },
-        class_session: true,
+        class_session: { select: LEGACY_CLASS_SESSION_SCALAR_SELECT },
         created_by: { select: { id: true, name: true, email: true } },
       },
     });
@@ -41,6 +47,7 @@ export class AttendanceRepository {
       where: {
         enrollment_class_id: enrollmentClassId,
         class_session_id: classSessionId,
+        enrollment_class: { enrollment: { student: { deleted_at: null } } },
         deleted_at: null,
       },
     });
@@ -482,7 +489,11 @@ export class AttendanceRepository {
   async countByStatus(classId: number) {
     return prisma.attendance.groupBy({
       by: ['status'],
-      where: { class_session: { class_id: classId }, deleted_at: null },
+      where: {
+        class_session: { class_id: classId },
+        enrollment_class: { enrollment: { student: { deleted_at: null } } },
+        deleted_at: null,
+      },
       _count: true,
     });
   }

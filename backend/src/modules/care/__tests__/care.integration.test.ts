@@ -137,9 +137,9 @@ describe('Care Module Integration Tests', () => {
     await prisma.package.deleteMany({
       where: { id: packageId },
     });
-    await prisma.user.deleteMany({
-      where: { id: { in: [adminId, cs1Id, cs2Id, teacherId] } },
-    });
+    const userIds = [adminId, cs1Id, cs2Id, teacherId];
+    await prisma.auditLog.deleteMany({ where: { user_id: { in: userIds } } });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.$disconnect();
   });
 

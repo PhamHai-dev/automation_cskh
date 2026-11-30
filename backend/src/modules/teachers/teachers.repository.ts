@@ -58,7 +58,7 @@ export class TeachersRepository {
     const isPaginated = Boolean(filters?.isPaginated);
     const page = filters?.page && filters.page >= 1 ? filters.page : 1;
     const pageSize =
-      filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 100) : 20;
+      filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 200) : 20;
 
     return prisma.teacher.findMany({
       where,
@@ -87,7 +87,7 @@ export class TeachersRepository {
     }
 
     const effectivePageSize = isPaginated
-      ? (filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 100) : 20)
+      ? (filters?.pageSize && filters.pageSize >= 1 ? Math.min(filters.pageSize, 200) : 20)
       : Math.max(1, currentData.length);
     const totalPages = Math.max(1, Math.ceil(total / effectivePageSize));
 
@@ -113,6 +113,17 @@ export class TeachersRepository {
   async findByCode(code: string) {
     return prisma.teacher.findUnique({
       where: { code },
+      include: {
+        user: {
+          select: SAFE_USER_SELECT,
+        },
+      },
+    });
+  }
+
+  async findByUserId(userId: number) {
+    return prisma.teacher.findUnique({
+      where: { user_id: userId },
       include: {
         user: {
           select: SAFE_USER_SELECT,
@@ -170,6 +181,41 @@ export class TeachersRepository {
           select: SAFE_USER_SELECT,
         },
       },
+    });
+  }
+
+  async updateMyContact(
+    teacherId: number,
+    userId: number,
+    data: { phone?: string | null; email?: string | null },
+    beforeData: { phone: string | null; email: string | null },
+  ) {
+    return prisma.$transaction(async (tx) => {
+      const updated = await tx.teacher.update({
+        where: { id: teacherId },
+        data: {
+          ...(data.phone !== undefined ? { phone: data.phone?.trim() || null } : {}),
+          ...(data.email !== undefined ? { email: data.email?.trim() || null } : {}),
+        },
+        include: {
+          user: {
+            select: SAFE_USER_SELECT,
+          },
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          user_id: userId,
+          action: 'TEACHER_PROFILE_CONTACT_UPDATED',
+          entity_type: 'Teacher',
+          entity_id: String(teacherId),
+          before_data: beforeData,
+          after_data: { phone: updated.phone, email: updated.email },
+        },
+      });
+
+      return updated;
     });
   }
 

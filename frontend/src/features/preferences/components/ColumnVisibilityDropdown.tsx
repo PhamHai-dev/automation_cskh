@@ -1,18 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Columns3, RotateCcw, Check } from 'lucide-react';
-import { PreferenceScope } from '../columns';
+import { PreferenceScope, ProgramColumnFilter } from '../columns';
 import { useColumnVisibility } from '../hooks/useColumnVisibility';
 import { Button } from '../../../components/ui/Button';
 
 interface ColumnVisibilityDropdownProps {
   scope: PreferenceScope;
+  programFilter?: ProgramColumnFilter;
 }
 
-export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> = ({ scope }) => {
+export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> = ({
+  scope,
+  programFilter = 'ALL',
+}) => {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const { columns, draft, dirty, saving, setDraftValue, setAll, resetToDefault, save } =
-    useColumnVisibility(scope);
+    useColumnVisibility(scope, programFilter);
 
   useEffect(() => {
     if (!open) return;
@@ -34,12 +38,13 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
 
   const visibleCount = columns.filter((c) => (c.locked ? true : Boolean(draft[c.key]))).length;
 
+
   return (
-    <div ref={containerRef} className="relative inline-block">
+    <div ref={containerRef} className="column-visibility-control relative inline-block">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-white px-3 text-xs font-bold text-text-primary shadow-2xs transition hover:border-primary/50 hover:bg-primary-soft/20 cursor-pointer whitespace-nowrap"
+        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-text-primary shadow-2xs transition hover:border-primary/50 hover:bg-primary-soft/20 cursor-pointer whitespace-nowrap"
         title="Chọn các cột hiển thị trên bảng này"
       >
         <Columns3 className="h-3.5 w-3.5 text-primary shrink-0" />
@@ -50,7 +55,7 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
       </button>
 
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 sm:w-96 rounded-2xl border border-border bg-surface p-3.5 shadow-xl">
+        <div className="column-visibility-menu absolute right-0 z-50 mt-2 w-80 sm:w-96 rounded-2xl border border-border bg-surface p-3.5 shadow-xl">
           <div className="flex items-center justify-between border-b border-border/70 pb-2.5 mb-2.5">
             <div>
               <div className="text-xs font-extrabold text-text-primary">Tùy chỉnh cột hiển thị</div>
@@ -87,10 +92,10 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
                   key={col.key}
                   className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs select-none transition ${
                     col.locked
-                      ? 'border-border/50 bg-slate-100/70 text-text-muted cursor-not-allowed opacity-75'
+                      ? 'border-border/50 bg-surface-muted/70 text-text-muted cursor-not-allowed opacity-75'
                       : checked
                       ? 'border-primary/30 bg-primary-soft/35 text-text-primary font-semibold cursor-pointer hover:bg-primary-soft/60'
-                      : 'border-border/60 bg-white text-text-secondary cursor-pointer hover:bg-slate-50'
+                      : 'border-border/60 bg-surface text-text-secondary cursor-pointer hover:bg-surface-subtle'
                   }`}
                 >
                   <input
@@ -98,7 +103,7 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
                     checked={checked}
                     disabled={col.locked}
                     onChange={(e) => !col.locked && setDraftValue(col.key, e.target.checked)}
-                    className="h-3.5 w-3.5 rounded accent-primary border-slate-300"
+                    className="h-3.5 w-3.5 rounded accent-primary border-border-strong"
                   />
                   <span className="truncate flex-1" title={col.label}>
                     {col.label}

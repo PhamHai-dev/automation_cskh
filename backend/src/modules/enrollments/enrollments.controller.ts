@@ -4,6 +4,7 @@ import {
   createEnrollmentSchema,
   updateEnrollmentSchema,
   reassignCSSchema,
+  bulkReassignCSSchema,
   transferClassSchema,
 } from './enrollments.schema';
 import {
@@ -32,7 +33,7 @@ export class EnrollmentsController {
   async list(req: Request, res: Response, next: NextFunction) {
     try {
       const q = req.query as Record<string, any>;
-      const pagination = parsePaginationQuery(q, 50);
+      const pagination = parsePaginationQuery(q, 25);
       const search = parseSearchQuery(q.search, 100);
       const sale = parseStr(q.sale);
       const programTypeRaw = parseStr(q.program_type)?.toUpperCase();
@@ -43,9 +44,11 @@ export class EnrollmentsController {
       const packageName = parseStr(q.package_name);
       const courseCategoryRaw = parseStr(q.course_category)?.toUpperCase();
       const courseCategory =
-        courseCategoryRaw === 'KAIWA' || courseCategoryRaw === 'JNPT'
-          ? courseCategoryRaw
-          : undefined;
+        courseCategoryRaw === 'KAIWA'
+          ? 'KAIWA'
+          : courseCategoryRaw === 'JLPT' || courseCategoryRaw === 'JNPT'
+            ? 'JLPT'
+            : undefined;
       const courseLevel = parseStr(q.course_level);
       const teacherName = parseStr(q.teacher_name);
       const teacherCode = parseStr(q.teacher_code);
@@ -67,6 +70,7 @@ export class EnrollmentsController {
 
       const sessionFrom = parseIsoDateParam(q.session_from, 'session_from')?.dateStr;
       const sessionTo = parseIsoDateParam(q.session_to, 'session_to')?.dateStr;
+      const relevantDate = parseIsoDateParam(q.relevant_date, 'relevant_date')?.dateStr;
 
       // Numeric session filters
       const totalSessionsOp = parseOp(q.total_sessions_op);
@@ -128,6 +132,7 @@ export class EnrollmentsController {
           remainingSessionsMax,
           sessionFrom,
           sessionTo,
+          relevantDate,
         },
       );
       res.json(result);
@@ -179,13 +184,52 @@ export class EnrollmentsController {
     try {
       const id = parseInt(req.params.id);
       const validated = reassignCSSchema.parse({ body: req.body });
-      const enrollment = await enrollmentsService.reassignCS(id, validated.body.cs_id, req.user!.id, req.user!.roles);
+      const enrollment = await enrollmentsService.reassignCS(
+        id,
+        validated.body.cs_id,
+        req.user!.id,
+        req.user!.roles,
+        {
+          mode: validated.body.mode,
+          transfer_pending_tasks: validated.body.transfer_pending_tasks,
+          note: validated.body.note,
+        },
+      );
       res.json({ data: enrollment, meta: null });
     } catch (error: any) {
       if (error.name === 'ZodError') {
         res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid data', details: error.errors } });
         return;
       }
+      next(error);
+    }
+  }
+
+  async bulkReassign(req: Request, res: Response, next: NextFunction) {
+    try {
+      const validated = bulkReassignCSSchema.parse({ body: req.body });
+      const result = await enrollmentsService.bulkReassignCS(
+        validated.body,
+        req.user!.id,
+        req.user!.roles,
+      );
+      res.json({ data: result, meta: null });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid data', details: error.errors } });
+        return;
+      }
+      next(error);
+    }
+  }
+
+  async revokeCsViewer(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = parseInt(req.params.id);
+      const csId = parseInt(req.params.csId);
+      const result = await enrollmentsService.revokeCsViewer(id, csId, req.user!.id, req.user!.roles);
+      res.json({ data: result, meta: null });
+    } catch (error) {
       next(error);
     }
   }

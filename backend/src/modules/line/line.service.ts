@@ -1,3 +1,4 @@
+import { careGroupLinksRepository } from '../omnichannel/care-group-links.repository';
 /**
  * line.service.ts — Business logic for the Hybrid LINE module:
  *   - Account CRUD (OA & PERSONAL), QR Login, OA Token update
@@ -10,10 +11,12 @@
  */
 
 import crypto from 'node:crypto';
+import { z } from 'zod';
 import { prisma } from '../../prisma/client';
 import { decryptJson, encryptJson } from '../../shared/crypto/aes-gcm';
 import { lineRepository } from './line-repository';
 import { linePool } from './line-pool';
+import { emitLineStatus } from './line-socket';
 import {
   lineRateLimiter,
   type LineCategoryLimit,
@@ -57,6 +60,7 @@ export class LineService {
   }
 
   async getAccount(accountId: number) {
+    if (!Number.isSafeInteger(accountId) || accountId <= 0) throw Object.assign(new Error('Mã tài khoản LINE không hợp lệ'), { statusCode: 400 });
     const account = await lineRepository.findAccountById(accountId);
     if (!account) {
       const err: any = new Error('LINE account not found');
@@ -141,8 +145,8 @@ export class LineService {
         await linePool.connectOaAccount(created.id, oaSession);
       } catch {
         await lineRepository.updateAccount(created.id, {
-          status: 'ACTIVE',
-          last_connected_at: new Date(),
+          status: 'NOT_LOGGED_IN', disconnect_reason: 'oa_connection_failed',
+          last_sync_error: 'Không xác minh được kết nối LINE OA. Hãy kiểm tra token và kết nối mạng.',
         });
       }
 
@@ -234,13 +238,15 @@ export class LineService {
       ...(displayName ? { display_name: displayName } : {}),
       encrypted_session_data: encryptJson(oaSession),
       webhook_secret: channelSecret,
-      status: 'ACTIVE',
+      status: 'CONNECTING',
     });
 
     try {
       await linePool.connectOaAccount(accountId, oaSession);
     } catch {
-      // ignore network error in offline/test env
+      await lineRepository.updateAccount(accountId, { status: 'NOT_LOGGED_IN', disconnect_reason: 'oa_connection_failed',
+        last_sync_error: 'Không xác minh được kết nối LINE OA. Hãy kiểm tra token và kết nối mạng.' });
+      emitLineStatus({ accountId, accountType: 'OA', status: 'NOT_LOGGED_IN', disconnectReason: 'oa_connection_failed', timestamp: new Date().toISOString() });
     }
 
     return lineRepository.findAccountById(accountId);
@@ -273,6 +279,8 @@ export class LineService {
 
   async reconnectAccount(accountId: number) {
     await this.getAccount(accountId);
+    // Explicit user action permits a saved-session reconnect after manual disconnect.
+    await lineRepository.updateAccount(accountId, { disconnect_reason: null });
     const ok = await linePool.ensureAccountReady(accountId);
     const updated = await lineRepository.findAccountById(accountId);
     return { reconnected: ok, account: updated };
@@ -529,6 +537,7 @@ export class LineService {
 
   async syncFriends(accountId: number) {
     const account = await this.getAccount(accountId);
+    if (account.account_type === 'OA') throw Object.assign(new Error('Danh bạ LINE OA được cập nhật qua webhook; không hỗ trợ tải toàn bộ người theo dõi.'), { statusCode: 400 });
     await lineRateLimiter.consumeOrThrow(accountId, 'contact_sync', account.account_type);
     await linePool.ensureAccountReady(accountId);
 
@@ -538,6 +547,7 @@ export class LineService {
         const res = await adapter.syncFriends();
         return { synced: res.synced, upserted: res.synced };
       }
+      throw Object.assign(new Error('Tài khoản LINE chưa kết nối để đồng bộ danh bạ.'), { statusCode: 503 });
     }
 
     const existing = await lineRepository.findFriendsByAccount(accountId, { limit: 200 });
@@ -576,6 +586,8 @@ export class LineService {
 
   async sendFriendRequest(accountId: number, targetMid: string) {
     const account = await this.getAccount(accountId);
+    if (account.account_type === 'OA') throw Object.assign(new Error('LINE OA không hỗ trợ gửi lời mời kết bạn.'), { statusCode: 400 });
+    if (!/^u[0-9a-f]{32}$/i.test(targetMid)) throw Object.assign(new Error('MID liên hệ LINE không hợp lệ'), { statusCode: 400 });
     await lineRateLimiter.consumeOrThrow(accountId, 'friend_action', account.account_type);
     await linePool.ensureAccountReady(accountId);
     const adapter = linePool.getPersonalAdapter(accountId);
@@ -583,11 +595,7 @@ export class LineService {
       return adapter.sendFriendRequest(targetMid);
     }
 
-    const friend = await lineRepository.upsertFriend(accountId, targetMid, {
-      friendship_status: 'friend',
-      relationship_kind: 'friend',
-    });
-    return { sent: true, friend };
+    throw Object.assign(new Error('Tài khoản LINE chưa kết nối để gửi lời mời kết bạn.'), { statusCode: 503 });
   }
 
   // ─── Groups ───────────────────────────────────────────────────────────────
@@ -610,8 +618,10 @@ export class LineService {
       if (adapter?.client) {
         return adapter.syncGroups();
       }
+      throw Object.assign(new Error('Tài khoản LINE chưa kết nối để đồng bộ nhóm.'), { statusCode: 503 });
     } else {
       const oaAdapter = linePool.getOaAdapter(accountId);
+      if (!oaAdapter) throw Object.assign(new Error('Tài khoản LINE OA chưa kết nối để đồng bộ nhóm.'), { statusCode: 503 });
       const groups = await lineRepository.findGroupsByAccount(accountId);
       let synced = 0;
       if (oaAdapter) {
@@ -672,6 +682,9 @@ export class LineService {
   }
 
   async sendMessage(accountId: number, threadId: string, content: string) {
+    if (!threadId?.trim() || threadId.length > 128 || typeof content !== 'string' || !content.trim() || content.length > 5000) {
+      throw Object.assign(new Error('Đích gửi và nội dung tin nhắn không hợp lệ'), { statusCode: 400 });
+    }
     const conv = await lineRepository.findConversationByThread(accountId, threadId);
     const isGroup =
       conv?.thread_type === 'group' ||
@@ -724,6 +737,7 @@ export class LineService {
     const ownerId = opts?.ownerUserId ?? opts?.csId;
 
     const where: any = {
+      deleted_at: null,
       line_contact_relations: {
         none: {
           relation_status: 'FRIEND',
@@ -775,13 +789,14 @@ export class LineService {
     const items = await prisma.lineContactRelation.findMany({
       where: {
         line_account_id: accountId,
+        student: { deleted_at: null },
         ...(search
           ? {
               OR: [
                 { display_name: { contains: search } },
                 { friend_line_uid: { contains: search } },
-                { student: { full_name: { contains: search } } },
-                { student: { phone: { contains: search } } },
+                { student: { deleted_at: null, full_name: { contains: search } } },
+                { student: { deleted_at: null, phone: { contains: search } } },
               ],
             }
           : {}),
@@ -877,6 +892,7 @@ export class LineService {
   }
 
   async createOrUpdateLink(input: {
+    program_type?: 'ALL' | 'KAIWA' | 'JLPT';
     student_id: number;
     line_account_id?: number;
     line_group_id?: number | null;
@@ -887,7 +903,24 @@ export class LineService {
     friend_line_uid?: string | null;
     ownerUserId?: number;
   }) {
+    const activeStudent = await prisma.student.findFirst({
+      where: { id: input.student_id, deleted_at: null },
+      select: { id: true },
+    });
+    if (!activeStudent) {
+      const err: any = new Error('Học viên không tồn tại hoặc đã được lưu trữ');
+      err.statusCode = 404;
+      throw err;
+    }
+
     const relationStatus = input.relation_status ?? 'FRIEND';
+    const validated = z.object({
+      student_id: z.number().int().positive(), program_type: z.enum(['ALL', 'KAIWA', 'JLPT']).optional(),
+      line_account_id: z.number().int().positive().optional(), line_group_id: z.number().int().positive().nullable().optional(),
+      target_type: z.enum(['USER', 'GROUP']).optional(), relation_status: z.enum(['FRIEND', 'STRANGER', 'UNKNOWN', 'BLOCKED']).optional(),
+      friend_line_uid: z.string().max(64).nullable().optional(), display_name: z.string().max(200).nullable().optional(),
+    }).safeParse(input);
+    if (!validated.success) throw Object.assign(new Error('Thông tin liên kết LINE không hợp lệ'), { statusCode: 422 });
 
     let resolvedGroup: {
       id: number;
@@ -927,21 +960,32 @@ export class LineService {
     }
 
     const isGroupLink = resolvedGroup != null || input.target_type === 'GROUP';
+    if (!isGroupLink && /^[cC]/.test(input.friend_line_uid || '')) throw Object.assign(new Error('UID nhóm LINE phải được liên kết bằng nhóm và chương trình'), { statusCode: 422 });
+    const programType = input.program_type ?? (isGroupLink ? null : 'ALL');
+    if (!programType || !['ALL', 'KAIWA', 'JLPT'].includes(programType) || (isGroupLink && (programType === 'ALL' || !resolvedGroup))) {
+      throw Object.assign(new Error('Chọn chương trình KAIWA/JLPT và nhóm hợp lệ'), { statusCode: 422 });
+    }
+    if (input.ownerUserId !== undefined) {
+      const enrollment = await prisma.enrollment.findFirst({ where: { student_id: input.student_id, cs_id: input.ownerUserId, ...(programType !== 'ALL' ? { program_type: programType } : {}) }, select: { id: true } });
+      if (!enrollment) throw Object.assign(new Error('Học viên không thuộc chương trình do bạn phụ trách'), { statusCode: 403 });
+    }
     const targetType = isGroupLink ? 'GROUP' : 'USER';
     const lineGroupId = resolvedGroup ? resolvedGroup.id : null;
     const friendLineUid = resolvedGroup ? resolvedGroup.line_group_id : (input.friend_line_uid ?? null);
     const displayName = resolvedGroup ? (input.display_name || resolvedGroup.name || null) : (input.display_name ?? null);
     const avatarUrl = resolvedGroup ? (input.avatar_url ?? resolvedGroup.avatar_url ?? null) : (input.avatar_url ?? null);
 
-    const relation = await prisma.lineContactRelation.upsert({
+    const relation = await careGroupLinksRepository.selectManualLine({
       where: {
         student_id_line_account_id: {
+          program_type: programType,
           student_id: input.student_id,
           line_account_id: effectiveAccountId,
         },
       },
       create: {
         student_id: input.student_id,
+        program_type: programType,
         line_account_id: effectiveAccountId,
         relation_status: relationStatus,
         target_type: targetType,
@@ -971,7 +1015,7 @@ export class LineService {
           select: { id: true, line_group_id: true, name: true, avatar_url: true, member_count: true },
         },
       },
-    });
+    }, input.ownerUserId ?? 0);
 
     if (!isGroupLink && friendLineUid && relationStatus === 'FRIEND') {
       await prisma.student
@@ -1044,6 +1088,8 @@ export class LineService {
       }
     }
 
+    if (resolvedGroup && existing.program_type === 'ALL') throw Object.assign(new Error('Liên kết cũ chưa có chương trình. Hãy tạo liên kết nhóm Kaiwa/JLPT từ danh sách học viên.'), { statusCode: 422 });
+    if (resolvedGroup && data.new_line_account_id && resolvedGroup.line_account_id !== data.new_line_account_id) throw Object.assign(new Error('Nhóm không thuộc tài khoản được chọn'), { statusCode: 422 });
     const groupPatchFields = resolvedGroup
       ? {
           target_type: 'GROUP',
@@ -1166,6 +1212,7 @@ export class LineService {
 
     const students = await prisma.student.findMany({
       where: {
+        deleted_at: null,
         phone: { not: null },
         ...(opts?.csId
           ? { enrollments: { some: { cs_id: opts.csId } } }

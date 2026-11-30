@@ -11,7 +11,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) 
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-500 text-sm">
+      <div className="min-h-screen flex items-center justify-center bg-surface-subtle text-text-muted text-sm">
         Đang tải phiên đăng nhập...
       </div>
     );
@@ -22,7 +22,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) 
   }
 
   if (allowedRoles && !user.roles.some((role) => allowedRoles.includes(role))) {
-    return <Navigate to="/" replace />;
+    const isTeacherOnly =
+      user.roles.includes('TEACHER') &&
+      !user.roles.includes('ADMIN') &&
+      !user.roles.includes('MANAGE') &&
+      !user.roles.includes('CS');
+    return <Navigate to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} replace />;
   }
 
   return <Outlet />;

@@ -1,6 +1,8 @@
 import request from 'supertest';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import ExcelJS from 'exceljs';
 import { CareLogOutcome } from '@prisma/client';
 import { app } from '../../../app';
 import { prisma } from '../../../prisma/client';
@@ -27,10 +29,47 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
   let cvht02Id: number;
   let cvht03Id: number;
 
-  const jlptPath = path.resolve(__dirname, '../../../../../docs/data/hoc_vien/hoc_vien_jlpt.xlsx');
-  const kaiwaPath = path.resolve(__dirname, '../../../../../docs/data/hoc_vien/hoc_vien_kaiwa.xlsx');
+  let fixtureDir: string;
+  let jlptPath: string;
+  let kaiwaPath: string;
 
   beforeAll(async () => {
+    fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'edura-sheet-sync-'));
+    jlptPath = path.join(fixtureDir, 'jlpt.xlsx');
+    kaiwaPath = path.join(fixtureDir, 'kaiwa.xlsx');
+    const jlptWorkbook = new ExcelJS.Workbook();
+    const jlptSheet = jlptWorkbook.addWorksheet('Data JLPT_Inhouse');
+    const settings = jlptWorkbook.addWorksheet('Setting');
+    settings.getRow(2).values = [null, null, 'N5VIP16', null, 38];
+    settings.getRow(3).values = [null, null, 'N4VIP16', null, 35];
+    settings.getRow(4).values = [null, null, 'N3VIP110', null, 42];
+    const kaiwaWorkbook = new ExcelJS.Workbook();
+    const kaiwaSheet = kaiwaWorkbook.addWorksheet('Tổng');
+    jlptSheet.getCell('A2').value = 'ID';
+    kaiwaSheet.getCell('A2').value = 'ID';
+
+    for (let index = 1; index <= 20; index++) {
+      const cvhtCode = `CVHT0${(index - 1) % 3 + 1}`;
+      const jlpt = jlptSheet.getRow(index + 2);
+      jlpt.getCell(1).value = `SYNC_FIXTURE_JLPT_${index}`;
+      jlpt.getCell(5).value = `JLPT Sample ${index}`;
+      jlpt.getCell(7).value = '0900000001';
+      jlpt.getCell(10).value = 'N4';
+      jlpt.getCell(16).value = cvhtCode;
+      jlpt.getCell(17).value = 'N4VIP16';
+      jlpt.getCell(19).value = 'Đang học';
+
+      const kaiwa = kaiwaSheet.getRow(index + 2);
+      kaiwa.getCell(1).value = `SYNC_FIXTURE_KAIWA_${index}`;
+      kaiwa.getCell(5).value = `Kaiwa Sample ${index}`;
+      kaiwa.getCell(7).value = '0900000002';
+      kaiwa.getCell(11).value = 'KAIWA_FIXTURE';
+      kaiwa.getCell(14).value = 30;
+      kaiwa.getCell(19).value = cvhtCode;
+      kaiwa.getCell(22).value = 'Đang học';
+    }
+    await Promise.all([jlptWorkbook.xlsx.writeFile(jlptPath), kaiwaWorkbook.xlsx.writeFile(kaiwaPath)]);
+
     const adminUser = await prisma.user.upsert({
       where: { email: 'admin_sheet_sync_test@example.com' },
       update: { active: true, roles: ['ADMIN'] },
@@ -47,12 +86,12 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
 
     // Ensure CVHT01, CVHT02, CVHT03 users exist
     const u1 = await prisma.user.upsert({
-      where: { email: 'cskh1@gmail.com' },
-      update: { staff_code: 'CVHT01', active: true, roles: ['CS'] },
+      where: { email: 'sheet-sync-cskh1@example.test' },
+      update: { staff_code: 'CVHT91', active: true, roles: ['CS'] },
       create: {
-        email: 'cskh1@gmail.com',
+        email: 'sheet-sync-cskh1@example.test',
         name: 'CVHT01 - CSKH 1',
-        staff_code: 'CVHT01',
+        staff_code: 'CVHT91',
         password_hash: 'dummy',
         roles: ['CS'],
         active: true,
@@ -62,12 +101,12 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
     cvht01Token = signTestToken(cvht01Id, ['CS']);
 
     const u2 = await prisma.user.upsert({
-      where: { email: 'cskh2@gmail.com' },
-      update: { staff_code: 'CVHT02', active: true, roles: ['CS'] },
+      where: { email: 'sheet-sync-cskh2@example.test' },
+      update: { staff_code: 'CVHT92', active: true, roles: ['CS'] },
       create: {
-        email: 'cskh2@gmail.com',
+        email: 'sheet-sync-cskh2@example.test',
         name: 'CVHT02 - CSKH 2',
-        staff_code: 'CVHT02',
+        staff_code: 'CVHT92',
         password_hash: 'dummy',
         roles: ['CS'],
         active: true,
@@ -77,12 +116,12 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
     cvht02Token = signTestToken(cvht02Id, ['CS']);
 
     const u3 = await prisma.user.upsert({
-      where: { email: 'cskh3@gmail.com' },
-      update: { staff_code: 'CVHT03', active: true, roles: ['CS'] },
+      where: { email: 'sheet-sync-cskh3@example.test' },
+      update: { staff_code: 'CVHT93', active: true, roles: ['CS'] },
       create: {
-        email: 'cskh3@gmail.com',
+        email: 'sheet-sync-cskh3@example.test',
         name: 'CVHT03 - CSKH 3',
-        staff_code: 'CVHT03',
+        staff_code: 'CVHT93',
         password_hash: 'dummy',
         roles: ['CS'],
         active: true,
@@ -93,20 +132,23 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
   });
 
   afterAll(async () => {
+    if (jlptPath) fs.rmSync(jlptPath, { force: true });
+    if (kaiwaPath) fs.rmSync(kaiwaPath, { force: true });
+    if (fixtureDir) fs.rmdirSync(fixtureDir);
     await prisma.$disconnect();
   });
 
   describe('1. Formula Decoder & Phone/CareLog Parsers', () => {
     it('should decode IFERROR(__xludf.DUMMYFUNCTION(...), fallback) formulas accurately', () => {
       const strFormula = {
-        formula: 'IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),"Hà Thị Tươi")',
+        formula: 'IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),"Học viên mẫu")',
       };
-      expect(extractCellValue(strFormula)).toBe('Hà Thị Tươi');
+      expect(extractCellValue(strFormula)).toBe('Học viên mẫu');
 
       const numFormula = {
-        formula: 'IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),3.83904692E8)',
+        formula: 'IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),9.00000001E8)',
       };
-      expect(extractCellValue(numFormula)).toBe(383904692);
+      expect(extractCellValue(numFormula)).toBe(900000001);
 
       const dateSerialFormula = {
         formula: 'IFERROR(__xludf.DUMMYFUNCTION("""COMPUTED_VALUE"""),44387.0)',
@@ -123,7 +165,7 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
     });
 
     it('should normalize Vietnamese and Japanese phone numbers missing leading zero', () => {
-      expect(normalizePhone(383904692)).toBe('0383904692');
+      expect(normalizePhone(900000001)).toBe('0900000001');
       expect(normalizePhone('961290497')).toBe('0961290497');
       expect(normalizePhone(7091972356)).toBe('07091972356');
       expect(normalizePhone(8041811792)).toBe('08041811792');
@@ -158,27 +200,26 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
 
       const settings = parseJlptSettingsSheet(wb, 'Setting');
       expect(settings.get('N5VIP16')?.totalSessions).toBe(38);
-      expect(settings.get('N5VIP16')?.durationMinutes).toBe(90);
       expect(settings.get('N4VIP16')?.totalSessions).toBe(35);
-      expect(settings.get('N4VIP16')?.durationMinutes).toBe(120);
       expect(settings.get('N3VIP110')?.totalSessions).toBe(42);
 
-      const rows = parseJlptSheetRows(wb, 'Data JLPT_Inhouse', 'Setting', 2, 50);
-      expect(rows.length).toBe(50);
+      const rows = parseJlptSheetRows(wb, 'Data JLPT_Inhouse', 'Setting', 2);
+      expect(rows).toHaveLength(20);
       expect(rows[0].programType).toBe('JLPT');
-      expect(rows[0].fullName).toBe('Hà Thị Tươi');
-      expect(rows[0].phone).toBe('0383904692');
+      expect(rows[0].fullName).toBe('JLPT Sample 1');
+      expect(rows[0].phone).toBe('0900000001');
       expect(rows[0].totalSessions).toBe(35); // N4VIP16 -> 35 sessions
+      expect(new Set(rows.map(row => row.cvhtCode))).toEqual(new Set(['CVHT01', 'CVHT02', 'CVHT03']));
     }, 30000);
 
     it('should parse Kaiwa Tổng rows accurately', async () => {
       const wb = await loadOptimizedWorkbook(fs.readFileSync(kaiwaPath), ['Tổng']);
 
-      const rows = parseKaiwaSheetRows(wb, 'Tổng', 2, 30);
-      expect(rows.length).toBe(30);
+      const rows = parseKaiwaSheetRows(wb, 'Tổng', 2);
+      expect(rows).toHaveLength(20);
       expect(rows[0].programType).toBe('KAIWA');
-      expect(rows[0].externalId).toBe('72019001');
-      expect(rows[0].phone).toBe('0917520969');
+      expect(rows[0].externalId).toBe('SYNC_FIXTURE_KAIWA_1');
+      expect(rows[0].phone).toBe('0900000002');
       expect(rows[0].cvhtCode).toBe('CVHT01');
     }, 30000);
   });
@@ -198,10 +239,24 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
     });
 
     it('should update config via PUT /api/v1/imports/sheet-sync/configs/:code', async () => {
+      await request(app)
+        .put('/api/v1/imports/sheet-sync/configs/KAIWA')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          source_type: 'LOCAL_FILE',
+          local_file_path: kaiwaPath,
+          sheet_name: 'Tổng',
+          default_cs_id: cvht01Id,
+        });
+
       const res = await request(app)
         .put('/api/v1/imports/sheet-sync/configs/JLPT')
         .set('Authorization', `Bearer ${adminToken}`)
         .send({
+          source_type: 'LOCAL_FILE',
+          local_file_path: jlptPath,
+          sheet_name: 'Data JLPT_Inhouse',
+          setting_sheet_name: 'Setting',
           cvht_mapping: {
             CVHT01: cvht01Id,
             CVHT02: cvht02Id,

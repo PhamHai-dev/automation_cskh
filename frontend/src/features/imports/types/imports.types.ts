@@ -97,17 +97,53 @@ export interface GoogleSheetSyncSummary {
   skipped?: boolean;
 }
 
+export type SyncSourceType = 'GOOGLE_SHEET' | 'LOCAL_FILE';
+
+export type SyncFlowType =
+  | 'STUDENT_MASTER'
+  | 'CSKH_ATTENDANCE'
+  | 'TEACHER_ATTENDANCE'
+  | 'STUDY_REPORT'
+  | 'JLPT_LEARNING_LOG';
+
+export interface SyncFilterConfig {
+  sourceStatuses?: string[];
+  enrollmentStatuses?: string[];
+  months?: number[];
+  cvhtCodes?: string[];
+  teacherCodes?: string[];
+  classCodes?: string[];
+}
+
+export interface SyncFlowCounts {
+  ALL: number;
+  STUDENT_MASTER: number;
+  CSKH_ATTENDANCE: number;
+  TEACHER_ATTENDANCE: number;
+  STUDY_REPORT: number;
+  JLPT_LEARNING_LOG: number;
+}
+
 export interface GoogleSheetSyncConfig {
   id: number;
   code: 'JLPT' | 'KAIWA' | string;
   name: string;
+  flow_type?: SyncFlowType;
   program_type: 'JLPT' | 'KAIWA' | string;
+  source_type?: SyncSourceType;
   spreadsheet_url?: string | null;
   spreadsheet_id?: string | null;
   local_file_path?: string | null;
   sheet_name: string;
   setting_sheet_name?: string | null;
   header_row: number;
+  sync_year?: number | null;
+  filter_config?: SyncFilterConfig | null;
+  target_student_external_id?: string | null;
+  target_student_name?: string | null;
+  target_class_code?: string | null;
+  target_teacher_code?: string | null;
+  is_system_default?: boolean;
   cvht_mapping?: Record<string, number> | null;
   default_cs_id?: number | null;
   sync_interval_minutes: number;
@@ -119,15 +155,142 @@ export interface GoogleSheetSyncConfig {
   last_error?: string | null;
 }
 
-export interface UpdateGoogleSheetSyncConfigDTO {
+export interface CreateGoogleSheetSyncConfigDTO {
+  code?: string;
+  name: string;
+  flow_type: SyncFlowType;
+  program_type: 'JLPT' | 'KAIWA' | string;
+  source_type?: SyncSourceType;
   spreadsheet_url?: string | null;
   local_file_path?: string | null;
   sheet_name?: string;
   setting_sheet_name?: string | null;
+  header_row?: number;
+  sync_year?: number | null;
+  filter_config?: SyncFilterConfig | null;
+  target_student_external_id?: string | null;
+  target_student_name?: string | null;
+  target_class_code?: string | null;
+  target_teacher_code?: string | null;
   cvht_mapping?: Record<string, number>;
   default_cs_id?: number | null;
   sync_interval_minutes?: number;
   enabled?: boolean;
+}
+
+export interface UpdateGoogleSheetSyncConfigDTO {
+  name?: string;
+  flow_type?: SyncFlowType;
+  program_type?: 'JLPT' | 'KAIWA' | string;
+  source_type?: SyncSourceType;
+  spreadsheet_url?: string | null;
+  local_file_path?: string | null;
+  sheet_name?: string;
+  setting_sheet_name?: string | null;
+  header_row?: number;
+  sync_year?: number | null;
+  filter_config?: SyncFilterConfig | null;
+  target_student_external_id?: string | null;
+  target_student_name?: string | null;
+  target_class_code?: string | null;
+  target_teacher_code?: string | null;
+  cvht_mapping?: Record<string, number>;
+  default_cs_id?: number | null;
+  sync_interval_minutes?: number;
+  enabled?: boolean;
+}
+
+export interface BulkPasteLinkItemResult {
+  lineNumber: number;
+  rawLine: string;
+  status: 'VALID' | 'DUPLICATE' | 'INVALID_URL';
+  spreadsheetUrl?: string;
+  spreadsheetId?: string;
+  studentExternalId?: string | null;
+  studentName?: string | null;
+  classCode?: string | null;
+  teacherCode?: string | null;
+  matchedStudentId?: number | null;
+  matchedClassId?: number | null;
+  matchedTeacherId?: number | null;
+  existingConfigCode?: string | null;
+  message?: string;
+}
+
+export interface BulkPasteLinksResponse {
+  mode: 'VALIDATE_ONLY' | 'CREATE';
+  totalLines: number;
+  validCount: number;
+  duplicateCount: number;
+  invalidCount: number;
+  createdCount?: number;
+  items: BulkPasteLinkItemResult[];
+  createdConfigs?: GoogleSheetSyncConfig[];
+}
+
+export type SyncPreviewRowClassification =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'CONFLICT'
+  | 'INVALID'
+  | 'UNCHANGED';
+
+export interface SyncFieldDiffItem {
+  field: string;
+  fieldLabel: string;
+  before: unknown;
+  after: unknown;
+  entityType?: 'STUDENT' | 'ENROLLMENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
+}
+
+export interface SyncPreviewRowItem {
+  itemKey: string;
+  rowNumber: number;
+  externalId: string;
+  fullName: string;
+  studentName?: string | null;
+  classCode?: string | null;
+  packageCode?: string | null;
+  teacherCode?: string | null;
+  sourceStatus?: string | null;
+  enrollmentStatus?: string | null;
+  classification: SyncPreviewRowClassification;
+  entityType: 'STUDENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
+  fieldDiffs: SyncFieldDiffItem[];
+  warnings: string[];
+  errors: string[];
+}
+
+export interface SyncPreviewResponse {
+  previewToken: string;
+  config: GoogleSheetSyncConfig;
+  appliedFilter: {
+    syncYear?: number | null;
+    filterConfig?: SyncFilterConfig | null;
+  };
+  warnings: string[];
+  summary: {
+    totalRowsScanned: number;
+    filteredOutCount: number;
+    unchangedCount: number;
+    createCount: number;
+    updateCount: number;
+    conflictCount: number;
+    invalidCount: number;
+  };
+  items: SyncPreviewRowItem[];
+}
+
+export interface SyncCommitResponse {
+  runId: number;
+  code: string;
+  status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED';
+  appliedCount: number;
+  createdCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  message?: string;
 }
 
 export interface ServiceAccountInfo {
@@ -138,7 +301,9 @@ export interface ServiceAccountInfo {
 }
 
 export interface SheetSyncResult {
+  runId?: number;
   code?: string;
+  flow_type?: SyncFlowType;
   program_type?: string;
   status?: string;
   totalRows?: number;
@@ -203,6 +368,9 @@ export interface CsSheetBackupConfigItem {
   final_sheet_name?: string;    // mặc định 'Điểm danh chốt'
   final_header_row?: number;    // mặc định 2
   final_enabled?: boolean;      // mặc định true cho KAIWA/JLPT
+  local_enabled?: boolean;
+  keep_daily_snapshots?: boolean;
+  max_snapshots?: number;
   schedule_times?: string[] | null;
   backup_year?: number | null;
   enabled: boolean;
@@ -226,13 +394,19 @@ export interface CsSheetBackupConfigItem {
 }
 
 export interface UpdateCsSheetBackupConfigDTO {
+  name?: string;
   target_spreadsheet_url?: string | null;
+  local_backup_path?: string | null;
+  local_enabled?: boolean;
+  keep_daily_snapshots?: boolean;
+  max_snapshots?: number;
   profile_sheet_name?: string;
   profile_header_row?: number;
   profile_enabled?: boolean;
   sheet_name?: string;
   header_row?: number;
   final_sheet_name?: string;
+  final_header_row?: number;
   final_enabled?: boolean;
   schedule_times?: string[];
   backup_year?: number | null;
@@ -241,19 +415,38 @@ export interface UpdateCsSheetBackupConfigDTO {
   mask_sensitive_data?: boolean;
 }
 
+export interface CreateCsSheetBackupConfigDTO extends UpdateCsSheetBackupConfigDTO {
+  cs_user_id?: number;
+  program_type: string;
+}
+
 export interface BackupHistoryItem {
   id: number;
   configId: number;
-  staffCode: string;
-  staffName: string;
+  configName?: string;
+  staffCode: string | null;
+  staffName: string | null;
   programType: string;
   triggerType: 'AUTO' | 'MANUAL';
   mode: 'DELTA' | 'FULL';
   status: 'SUCCESS' | 'FAILED';
+  syncedToGoogleSheet?: boolean;
+  localFilePath?: string;
+  totalStudents?: number;
+  unchangedRows?: number;
+  updatedRows?: number;
+  appendedRows?: number;
+  updatedCellsCount?: number;
+  attendanceCellsWritten?: number;
+  durationMs?: number;
   durationSec: number;
+  backedUpAt?: string;
   createdAt: string;
   error?: string | null;
   summary?: CsSheetBackupSummary | null;
+  profile?: SheetBackupSheetStats | null;
+  attendance?: SheetBackupSheetStats | null;
+  finalAttendance?: SheetBackupSheetStats | null;
 }
 
 export interface BackupHistoryBatch {
@@ -261,9 +454,16 @@ export interface BackupHistoryBatch {
   startedAt: string;
   triggerType: 'AUTO' | 'MANUAL';
   mode: 'DELTA' | 'FULL';
+  status?: 'SUCCESS' | 'PARTIAL' | 'FAILED';
   totalConfigs: number;
+  successConfigs?: number;
+  failedConfigs?: number;
   successCount: number;
   failedCount: number;
+  totalStudents?: number;
+  updatedCellsCount?: number;
+  attendanceCellsWritten?: number;
+  durationMs?: number;
   durationSec: number;
   items: BackupHistoryItem[];
 }
@@ -277,15 +477,21 @@ export interface BackupHistoryResponse {
   };
   batches: BackupHistoryBatch[];
   total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  refreshedAt: string;
 }
 
 export interface SyncHistoryItem {
   id: number;
   code: string;
+  name?: string;
+  flowType?: SyncFlowType;
   programType: string;
   triggerType: 'AUTO' | 'MANUAL';
   mode: 'DELTA' | 'FULL';
-  status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED';
+  status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED' | 'ROLLED_BACK';
   durationSec: number;
   createdAt: string;
   totalRows: number;
@@ -293,6 +499,7 @@ export interface SyncHistoryItem {
   updatedCount: number;
   unchangedRows: number;
   failedCount: number;
+  rolledBackCount?: number;
   error?: string | null;
 }
 
@@ -305,4 +512,94 @@ export interface SyncHistoryResponse {
   };
   items: SyncHistoryItem[];
   total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  refreshedAt: string;
+  canRollback: boolean;
+}
+
+export type SyncHistoryChangeStatus =
+  | 'APPLIED'
+  | 'ROLLED_BACK'
+  | 'CONFLICT_MODIFIED'
+  | 'FAILED';
+
+export interface SyncHistoryChangeLogItem {
+  id: number;
+  rowNumber: number;
+  externalId: string;
+  fullName: string;
+  classCode?: string | null;
+  packageCode?: string | null;
+  entityType: 'STUDENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
+  action: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'ERROR';
+  status: SyncHistoryChangeStatus;
+  fieldDiffs: SyncFieldDiffItem[];
+  currentWebValueSummary?: string | null;
+  conflictReason?: string | null;
+  rolledBackAt?: string | null;
+}
+
+export interface JlptNormalizationTaskItem {
+  id: number;
+  source_type: 'MANUAL_IMPORT' | 'GOOGLE_SHEET_SYNC';
+  issue_type: 'AMBIGUOUS_ABSENCE' | 'SESSION_HEADER_MISMATCH';
+  status: 'PENDING' | 'RESOLVED' | 'REJECTED';
+  class_id?: number | null;
+  enrollment_class_id?: number | null;
+  class_session_id?: number | null;
+  source_note?: string | null;
+  raw_payload: Record<string, unknown>;
+  proposed_metadata?: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface SyncHistoryDetailResponse {
+  run: {
+    id: number;
+    code: string;
+    name: string;
+    flowType: SyncFlowType;
+    programType: 'JLPT' | 'KAIWA' | string;
+    triggerType: 'AUTO' | 'MANUAL';
+    mode: 'DELTA' | 'FULL';
+    status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED' | 'ROLLED_BACK';
+    durationSec: number;
+    createdAt: string;
+    actorName?: string | null;
+    error?: string | null;
+  };
+  summary: {
+    totalRowsScanned: number;
+    createdCount: number;
+    updatedCount: number;
+    conflictCount?: number;
+    failedOrSkippedCount: number;
+    rolledBackCount: number;
+    remainingAppliedCount: number;
+  };
+  items: SyncHistoryChangeLogItem[];
+  normalizationTasks?: JlptNormalizationTaskItem[];
+}
+
+export interface SyncRollbackConflictItem {
+  changeId: number;
+  rowNumber: number;
+  externalId: string;
+  fullName: string;
+  fieldLabel: string;
+  beforeSyncValue: unknown;
+  syncedValue: unknown;
+  currentWebValue: unknown;
+  conflictMessage: string;
+}
+
+export interface SyncRollbackResponse {
+  runId: number;
+  conflictDetected: boolean;
+  rolledBackCount: number;
+  skippedConflictCount: number;
+  conflicts?: SyncRollbackConflictItem[];
+  message?: string;
 }

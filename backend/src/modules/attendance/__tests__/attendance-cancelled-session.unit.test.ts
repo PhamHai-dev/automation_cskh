@@ -126,7 +126,7 @@ describe('markAttendance — CANCELLED session guard (C.6)', () => {
     mockPrisma.classSession.findFirst.mockResolvedValue(sessionRow('SCHEDULED'));
     mockPrisma.classTeacher.findMany.mockResolvedValue([{ active: true, start_date: null, end_date: null }]); // D8: effective on session date
     repo.findByEnrollmentClassAndSession.mockResolvedValue(null); // fresh record -> CREATE audit
-    const marked = { id: 55, reconciliation_state: 'PENDING_CS' };
+    const marked = { id: 55, teacher_status: 'ATTENDED', reconciliation_state: 'PENDING_CS' };
     repo.mark.mockResolvedValue(marked);
 
     const result = await service.markAttendance(
@@ -136,7 +136,8 @@ describe('markAttendance — CANCELLED session guard (C.6)', () => {
       TEACHER
     );
 
-    expect(result).toBe(marked);
+    expect(result).toMatchObject({ id: marked.id, teacher_status: 'ATTENDED' });
+    expect(result).not.toHaveProperty('reconciliation_state');
     expect(repo.mark).toHaveBeenCalledWith(
       enrollmentClassId,
       sessionId,
@@ -193,7 +194,7 @@ describe('bulkMarkAttendance — CANCELLED session guard (C.6)', () => {
     mockPrisma.classSession.findFirst.mockResolvedValue(sessionRow('SCHEDULED'));
     mockPrisma.enrollmentClass.findUnique.mockResolvedValue({ id: enrollmentClassId, class_id: classId });
     mockPrisma.classTeacher.findMany.mockResolvedValue([{ active: true, start_date: null, end_date: null }]);
-    const results = [{ id: 61, reconciliation_state: 'PENDING_CS' }];
+    const results = [{ id: 61, teacher_status: 'ATTENDED', reconciliation_state: 'PENDING_CS' }];
     repo.bulkMark.mockResolvedValue(results);
 
     const out = await service.bulkMarkAttendance(
@@ -203,7 +204,8 @@ describe('bulkMarkAttendance — CANCELLED session guard (C.6)', () => {
       TEACHER
     );
 
-    expect(out).toBe(results);
+    expect(out).toEqual([expect.objectContaining({ id: results[0].id, teacher_status: 'ATTENDED' })]);
+    expect(out[0]).not.toHaveProperty('reconciliation_state');
     expect(repo.bulkMark).toHaveBeenCalledTimes(1);
   });
 });
@@ -245,12 +247,13 @@ describe('updateAttendance / resetAttendance — CANCELLED session guard (C.6)',
       class_session: { id: sessionId, class_id: classId, status: 'SCHEDULED', session_date: new Date('2026-06-15T00:00:00.000Z') },
     });
     mockPrisma.classTeacher.findMany.mockResolvedValue([{ active: true, start_date: null, end_date: null }]);
-    const updated = { id: 70, reconciliation_state: 'PENDING_CS' };
+    const updated = { id: 70, teacher_status: 'LEAVE_B', reconciliation_state: 'PENDING_CS' };
     repo.update.mockResolvedValue(updated);
 
     const result = await service.updateAttendance(70, { status: 'LEAVE_B', side: 'TEACHER' }, TEACHER, classId, sessionId);
 
-    expect(result).toBe(updated);
+    expect(result).toMatchObject({ id: updated.id, teacher_status: 'LEAVE_B' });
+    expect(result).not.toHaveProperty('reconciliation_state');
     expect(repo.update).toHaveBeenCalledTimes(1);
   });
 
@@ -277,7 +280,7 @@ describe('assertWriteScope — D8 inactive assignment within window (owner verdi
       },
     ]);
     repo.findByEnrollmentClassAndSession.mockResolvedValue(null);
-    const marked = { id: 88, reconciliation_state: 'PENDING_CS' };
+    const marked = { id: 88, teacher_status: 'ATTENDED', reconciliation_state: 'PENDING_CS' };
     repo.mark.mockResolvedValue(marked);
 
     const result = await service.markAttendance(
@@ -287,7 +290,8 @@ describe('assertWriteScope — D8 inactive assignment within window (owner verdi
       TEACHER
     );
 
-    expect(result).toBe(marked);
+    expect(result).toMatchObject({ id: marked.id, teacher_status: 'ATTENDED' });
+    expect(result).not.toHaveProperty('reconciliation_state');
     expect(mockPrisma.classTeacher.findMany).toHaveBeenCalledWith({
       where: { class_id: classId, teacher: { user_id: TEACHER.id } },
       select: { active: true, start_date: true, end_date: true },

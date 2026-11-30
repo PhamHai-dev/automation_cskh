@@ -2,19 +2,25 @@ import { Student } from '../../students/types/students.types';
 import { Package } from '../../packages/types/packages.types';
 
 export interface ProgramMetadata {
+  package_code?: string | null;
   expected_start_date?: string | null;
   active_state?: string | null;
   satisfaction_score_b18?: string | null;
   exam_registration?: string | null;
+  exam_status?: string | null;
   exam_score?: string | number | null;
   exam_result?: string | null;
   test_scores?: Record<string, string | number | null>;
   special_support?: Record<string, string | null>;
   renewal_note?: string | null;
+  first_class_exam?: string | null;
+  first_class_test?: string | null;
+  first_class_special_support?: string | null;
+  first_class_renewal?: string | null;
   latest_class_code?: string | null;
   tuition_fee?: string | number | null;
   paid_month?: string | null;
-  end_course_care?: string | null;
+  attended_previous_years_raw?: string | number | null;
 }
 
 export interface Enrollment {
@@ -22,6 +28,7 @@ export interface Enrollment {
   external_id?: string;
   student_id: number;
   package_id?: number;
+  course_code?: string | null;
   cs_id: number;
   program_type?: 'JLPT' | 'KAIWA' | string;
   external_sync_key?: string | null;
@@ -34,6 +41,7 @@ export interface Enrollment {
   course_teacher_type?: string | null;
   level?: string | null;
   total_sessions: number;
+  total_attended?: number | null;
   completed_sessions?: number;
   class_model?: string | null;
   sales_note?: string | null;
@@ -76,10 +84,12 @@ export interface Enrollment {
   }>;
   cs?: {
     id: number;
+    code?: string | null;
     name: string;
     email: string;
     staff_code?: string | null;
   };
+  cs_viewers?: EnrollmentCsViewer[];
   enrollment_classes?: Array<{
     id: number;
     class_id: number;
@@ -99,7 +109,7 @@ export interface Enrollment {
       model_type?: string;
       level?: string;
       class_teachers?: Array<{ teacher?: { name: string }; teacher_code?: string }>;
-      class_schedules?: Array<{ schedule_pattern: string; start_time?: string; duration_minutes?: number }>;
+      class_schedules?: Array<{ schedule_pattern: string; start_time?: string }>;
       class_sessions?: Array<{ id: number; session_date: string; session_number: number; start_time?: string; end_time?: string; status: string }>;
     };
     attendance?: Array<{
@@ -137,4 +147,38 @@ export interface UpdateEnrollmentDTO {
   start_date?: string;
   end_date?: string;
   status?: 'NOT_STARTED' | 'STUDYING' | 'PAUSED' | 'FINISHED' | 'CANCELLED';
+}
+
+export interface EnrollmentCsViewer {
+  id: number;
+  enrollment_id: number;
+  cs_id: number;
+  transferred_to_id?: number | null;
+  transferred_by_id?: number | null;
+  note?: string | null;
+  created_at: string;
+  cs?: {
+    id: number;
+    code?: string | null;
+    name?: string | null;
+    email: string;
+    staff_code?: string | null;
+  };
+  transferred_to?: {
+    id: number;
+    code?: string | null;
+    name?: string | null;
+    email: string;
+    staff_code?: string | null;
+  };
+}
+
+export type ReassignCsMode = 'FULL_TRANSFER' | 'KEEP_READONLY';
+
+export interface BulkReassignCsDTO {
+  enrollment_ids: number[];
+  target_cs_id: number;
+  mode: ReassignCsMode;
+  transfer_pending_tasks?: boolean;
+  note?: string;
 }

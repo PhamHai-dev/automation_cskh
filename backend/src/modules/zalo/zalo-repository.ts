@@ -68,7 +68,7 @@ export class ZaloRepository {
   async findContactRelation(studentId: number, zaloAccountId: number) {
     return prisma.zaloContactRelation.findUnique({
       where: {
-        student_id_zalo_account_id: { student_id: studentId, zalo_account_id: zaloAccountId },
+        student_id_zalo_account_id: { student_id: studentId, zalo_account_id: zaloAccountId, program_type: 'ALL' },
       },
     });
   }
@@ -81,7 +81,7 @@ export class ZaloRepository {
   }) {
     return prisma.zaloContactRelation.upsert({
       where: {
-        student_id_zalo_account_id: { student_id: studentId, zalo_account_id: zaloAccountId },
+        student_id_zalo_account_id: { student_id: studentId, zalo_account_id: zaloAccountId, program_type: 'ALL' },
       },
       create: { student_id: studentId, zalo_account_id: zaloAccountId, ...data },
       update: data,
@@ -90,7 +90,10 @@ export class ZaloRepository {
 
   async findContactsForAccount(zaloAccountId: number) {
     return prisma.zaloContactRelation.findMany({
-      where: { zalo_account_id: zaloAccountId },
+      where: {
+        zalo_account_id: zaloAccountId,
+        student: { deleted_at: null },
+      },
       include: {
         student: { select: { id: true, full_name: true, phone: true, email: true } },
       },
@@ -102,6 +105,7 @@ export class ZaloRepository {
       where: {
         zalo_account_id: zaloAccountId,
         relation_status: 'FRIEND',
+        student: { deleted_at: null },
       },
       include: {
         student: { select: { id: true, full_name: true, phone: true, email: true } },

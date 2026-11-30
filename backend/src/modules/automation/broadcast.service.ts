@@ -32,6 +32,7 @@ import {
 } from '../line/line-dispatcher.contract';
 import { getIo } from '../../shared/realtime/socket-singleton';
 import { createLogger } from '../../shared/logger/logger';
+import { recordAuditLogSafe } from '../activity-logs/audit-helper';
 
 const log = createLogger('BroadcastService');
 
@@ -209,12 +210,13 @@ export class BroadcastService {
       });
     }
 
+    const allowedPrograms = new Set((student.enrollments || []).map((e: any) => e.program_type).filter((p: string) => ['KAIWA', 'JLPT'].includes(p)));
+    relations = relations.filter(r => (r.program_type === 'ALL' && r.target_type === 'USER' && !r.zalo_group_id && !r.line_group_id) || (allowedPrograms.size === 1 && allowedPrograms.has(r.program_type)));
+    const groupTargets = relations.filter(r => r.relation_status === 'FRIEND' && r.target_type === 'GROUP');
+    if (groupTargets.length > 1) return null;
     const validRelations = relations.filter(
       (r) =>
-        r.relation_status === 'FRIEND' ||
-        r.zalo_group_id != null ||
-        r.target_type === 'GROUP' ||
-        Boolean(r.friend_zalo_uid),
+        r.relation_status === 'FRIEND',
     );
 
     if (validRelations.length === 0) {
@@ -314,12 +316,13 @@ export class BroadcastService {
       });
     }
 
+    const allowedPrograms = new Set((student.enrollments || []).map((e: any) => e.program_type).filter((p: string) => ['KAIWA', 'JLPT'].includes(p)));
+    relations = relations.filter(r => (r.program_type === 'ALL' && r.target_type === 'USER' && !r.zalo_group_id && !r.line_group_id) || (allowedPrograms.size === 1 && allowedPrograms.has(r.program_type)));
+    const groupTargets = relations.filter(r => r.relation_status === 'FRIEND' && r.target_type === 'GROUP');
+    if (groupTargets.length > 1) return null;
     const validRelations = relations.filter(
       (r) =>
-        r.relation_status === 'FRIEND' ||
-        r.line_group_id != null ||
-        r.target_type === 'GROUP' ||
-        Boolean(r.friend_line_uid),
+        r.relation_status === 'FRIEND',
     );
 
     const scored = validRelations
@@ -468,7 +471,7 @@ export class BroadcastService {
     // 1. Resolve Student Targets
     if (studentIds.length > 0) {
       const students = await prisma.student.findMany({
-        where: { id: { in: studentIds } },
+        where: { id: { in: studentIds }, deleted_at: null },
         include: {
           enrollments: {
             orderBy: { updated_at: 'desc' },
@@ -848,6 +851,22 @@ export class BroadcastService {
       },
     });
 
+    if (campaign?.id && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'BROADCAST_CREATED',
+        entityType: 'BroadcastCampaign',
+        entityId: campaign.id,
+        afterData: {
+          name: campaign.name,
+          channel_mode: campaign.channel_mode,
+          schedule_type: campaign.schedule_type,
+          total_recipients: campaign.total_recipients,
+          status: campaign.status,
+        },
+      });
+    }
+
     if (scheduleType === 'IMMEDIATE') {
       if (input.awaitExecution || process.env.NODE_ENV === 'test') {
         const executed = await this.executeCampaign(campaign.id);
@@ -935,6 +954,26 @@ export class BroadcastService {
             campaignId,
           });
           break;
+        }
+
+        if (recipient.student_id) {
+          const activeStudent = await prisma.student.findFirst({
+            where: { id: recipient.student_id, deleted_at: null },
+            select: { id: true },
+          });
+          if (!activeStudent) {
+            await prisma.broadcastRecipient.updateMany({
+              where: {
+                id: recipient.id,
+                status: { in: ['SCHEDULED', 'QUEUED'] },
+              },
+              data: {
+                status: 'CANCELLED',
+                error_message: 'Học viên đã được lưu trữ',
+              },
+            });
+            continue;
+          }
         }
 
         const accountKey = `${recipient.platform}:${recipient.zalo_account_id ?? recipient.line_account_id ?? 0}`;
@@ -1340,7 +1379,10 @@ export class BroadcastService {
 
     const [students, zaloGroups, lineGroups, zaloAccounts, lineAccounts] = await Promise.all([
       prisma.student.findMany({
-        where: !isAdmin && userId ? { enrollments: { some: { cs_id: userId } } } : {},
+        where: {
+          deleted_at: null,
+          ...(!isAdmin && userId ? { enrollments: { some: { cs_id: userId } } } : {}),
+        },
         include: {
           enrollments: {
             orderBy: { updated_at: 'desc' },
@@ -1454,7 +1496,7 @@ export class BroadcastService {
   /**
    * Cancel a scheduled or sending campaign.
    */
-  async cancelCampaign(campaignId: number) {
+  async cancelCampaign(campaignId: number, actorUserId?: number) {
     const campaign = await prisma.broadcastCampaign.findUnique({
       where: { id: campaignId },
     });
@@ -1485,6 +1527,21 @@ export class BroadcastService {
       },
       include: {
         recipients: { orderBy: { id: 'asc' } },
+      },
+    });
+
+    await recordAuditLogSafe({
+      userId: actorUserId ?? campaign.created_by_id ?? 1,
+      action: 'BROADCAST_CANCELLED',
+      entityType: 'BroadcastCampaign',
+      entityId: campaignId,
+      beforeData: {
+        name: campaign.name,
+        status: campaign.status,
+      },
+      afterData: {
+        name: updated.name,
+        status: updated.status,
       },
     });
 

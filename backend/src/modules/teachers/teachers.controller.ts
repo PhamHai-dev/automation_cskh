@@ -1,6 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import { TeachersService } from './teachers.service';
-import { createTeacherSchema, updateTeacherSchema, provisionAccountSchema } from './teachers.schema';
+import {
+  createTeacherSchema,
+  updateTeacherSchema,
+  updateMyTeacherProfileSchema,
+  provisionAccountSchema,
+} from './teachers.schema';
 import { parsePaginationQuery, parseSearchQuery } from '../../shared/utils/query-validation';
 import { AppError } from '../../middlewares/error.middleware';
 
@@ -23,16 +28,29 @@ export class TeachersController {
         typeof req.query.teacher_type === 'string' && req.query.teacher_type.trim()
           ? req.query.teacher_type.trim().toUpperCase()
           : undefined;
+      if (teacherType && !['VIETNAMESE', 'JAPANESE', 'OTHER'].includes(teacherType)) {
+        throw new AppError(400, 'Tham số teacher_type không hợp lệ');
+      }
 
       const accountStatus =
         typeof req.query.account_status === 'string' && req.query.account_status.trim()
           ? req.query.account_status.trim().toUpperCase()
           : undefined;
+      if (
+        accountStatus &&
+        !['HAS_ACCOUNT', 'NO_ACCOUNT', 'ACTIVE_ACCOUNT', 'LOCKED_ACCOUNT', 'PROVISIONED', 'UNPROVISIONED'].includes(
+          accountStatus,
+        )
+      ) {
+        throw new AppError(400, 'Tham số account_status không hợp lệ');
+      }
 
       const result = await teachersService.getTeachersWithMeta({
         page: pagination.page,
         pageSize: pagination.pageSize,
-        isPaginated: pagination.isPaginated,
+        // A list endpoint must not load the entire teacher table by default.
+        // The frontend always sends page/pageSize, but API consumers may not.
+        isPaginated: true,
         search,
         active,
         teacherType,
@@ -50,6 +68,37 @@ export class TeachersController {
       const teacher = await teachersService.getTeacherById(id);
       res.json({ data: teacher, meta: null });
     } catch (error) {
+      next(error);
+    }
+  }
+
+  async getMyProfile(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw new AppError(401, 'Chưa xác thực');
+      const teacher = await teachersService.getMyProfile(req.user.id);
+      res.json({ data: teacher, meta: null });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateMyProfile(req: Request, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw new AppError(401, 'Chưa xác thực');
+      const validated = updateMyTeacherProfileSchema.parse({ body: req.body });
+      const teacher = await teachersService.updateMyProfile(req.user.id, validated.body);
+      res.json({ data: teacher, meta: null });
+    } catch (error: any) {
+      if (error.name === 'ZodError') {
+        res.status(400).json({
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Dữ liệu liên hệ không hợp lệ',
+            details: error.errors,
+          },
+        });
+        return;
+      }
       next(error);
     }
   }

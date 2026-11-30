@@ -13,6 +13,510 @@ security:
   - bearerAuth: []
 
 paths:
+  /api/v1/line/accounts/{id}/status:
+    get:
+      tags: [LINE]
+      summary: Read stored and live LINE connection status for the account owner
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'data contains accountId, status, liveStatus and disconnectReason; no credentials' }
+        '400': { description: Invalid account identifier }
+        '401': { description: Authentication required }
+        '403': { description: Owner required }
+        '404': { description: Account not found }
+  /api/v1/zalo/care-groups/report:
+    get:
+      tags: [Omnichannel]
+      summary: Read persisted care-group coverage for the current owner's student/program/CS cohorts
+      description: Read-only; no SDK refresh, code assignment, relation creation or suspension. Duplicate automatic matches are reported as unlinked. Manual selections remain authoritative. Counts represent student/program/CS cohorts, not distinct people.
+      responses:
+        '200':
+          description: Coverage report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CareGroupReport' }
+        '401': { description: Authentication required }
+        '403': { description: Channel role required }
+  /api/v1/zalo/care-groups/sync-and-match:
+    post:
+      tags: [Omnichannel]
+      summary: Explicitly sync and match care groups using configured program naming rules
+      description: Current owner's accounts and enrollments only. Level notes do not select a candidate. Multiple candidates require manual selection; existing automatic bindings become UNKNOWN without deletion. Manual bindings are never overwritten. Disabled rules prevent automatic relation writes.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshLiveGroups: { type: boolean, default: true }
+                student_ids: { type: array, items: { type: integer } }
+                zalo_account_id: { type: integer }
+                line_account_id: { type: integer }
+      responses:
+        '200':
+          description: Applied report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/CareGroupReport' }
+        '401': { description: Authentication required }
+        '403': { description: Channel role required }
+        '422': { description: Invalid request }
+  /api/v1/zalo/links:
+    post:
+      tags: [Zalo]
+      summary: Select a manual student contact or program-specific care group
+      description: Own account only. GROUP requires a saved zalo_group_id and program_type KAIWA/JLPT with an owned enrollment in that program. USER defaults to ALL. Selection suspends other GROUP bindings for the same student/program/platform/owner in a transaction; other programs remain unchanged. No provider messages.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CareGroupLinkRequest' }
+      responses:
+        '201': { description: Saved relation including program_type }
+        '403': { description: Account or enrollment outside scope }
+        '404': { description: Account or group not found }
+        '422': { description: Group program or enrollment is missing or invalid }
+  /api/v1/line/links:
+    post:
+      tags: [LINE]
+      summary: Select a manual student contact or program-specific LINE care group
+      description: Own account and enrollment only. GROUP requires line_group_id and program_type KAIWA/JLPT. USER defaults to ALL. A group MID cannot be stored as a USER. Other GROUP bindings for the same student/program/platform/owner are suspended transactionally, preserving other programs. No provider messages.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CareGroupLinkRequest' }
+      responses:
+        '201': { description: Saved relation including program_type }
+        '403': { description: Account or enrollment outside scope }
+        '404': { description: Account or group not found }
+        '422': { description: Invalid link or missing program }
+  /api/v1/omnichannel/care-group-rules:
+    get:
+      tags: [Omnichannel]
+      summary: Read global care-group naming rules (ADMIN/MANAGE/CS)
+      responses:
+        '200': { description: 'data contains kaiwaTemplate, jlptTemplate, jlptNotes, enabled and nullable updatedAt' }
+        '401': { description: Authentication required }
+        '403': { description: Channel role required }
+    put:
+      tags: [Omnichannel]
+      summary: Save global naming rules (ADMIN/MANAGE only); no automatic rematching
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/CareGroupRules' }
+                - type: object
+                  required: [expectedUpdatedAt]
+                  properties:
+                    expectedUpdatedAt: { type: [string, 'null'], format: date-time }
+      responses:
+        '200': { description: Saved rules and updatedAt version }
+        '400': { description: Invalid or unsafe template }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN/MANAGE required }
+        '409': { description: Settings changed since they were loaded }
+  /api/v1/omnichannel/care-group-rules/preview:
+    post:
+      tags: [Omnichannel]
+      summary: Preview naming classification without writes (ADMIN/MANAGE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [config, groupName, studentName]
+              properties:
+                config: { $ref: '#/components/schemas/CareGroupRules' }
+                groupName: { type: string, minLength: 1, maxLength: 300 }
+                studentName: { type: string, minLength: 1, maxLength: 200, description: 'Known full name locates the core boundary; suffix is not an enrollment attribute' }
+      responses:
+        '200': { description: 'data: classification or null; levelNote is not an identity key' }
+        '400': { description: Invalid input }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN/MANAGE required }
+  /api/v1/omnichannel/groups:
+    get:
+      tags: [Omnichannel]
+      summary: List synced groups or only groups linked to student classes
+      description: Read-only. ADMIN/MANAGE/CS see only their own non-archived channel accounts. Class membership is derived from persisted GROUP student relations and EnrollmentClass, restricted to the actor's student scope. No SDK calls, matching, writes or name heuristics. Historical class assignments remain included. A group linked only to a student without a class does not qualify for class-linked scope.
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [all, class-linked], default: all } }
+        - { name: platform, in: query, schema: { type: string, enum: [ALL, ZALO, LINE], default: ALL } }
+        - { name: program, in: query, schema: { type: string, enum: [ALL, KAIWA, JLPT], default: ALL } }
+        - { name: accountId, in: query, description: Requires platform ZALO or LINE; foreign or archived accounts return 403, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+      responses:
+        '200':
+          description: Groups deduplicated by platform/account/provider ID, ordered by name and key; page is clamped after filtering
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/OmnichannelGroup' } }
+                  meta:
+                    type: object
+                    required: [page, pageSize, total, totalPages, accounts]
+                    properties:
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                      totalPages: { type: integer }
+                      accounts:
+                        type: array
+                        items: { $ref: '#/components/schemas/OmnichannelGroupAccount' }
+        '400': { description: Invalid query or accountId without a specific platform }
+        '401': { description: Authentication required }
+        '403': { description: Role not permitted or account not owned by actor }
+  /api/v1/line/accounts/{id}/qr-login:
+    post:
+      summary: Create a local PNG QR for a personal LINE account
+      description: ADMIN, MANAGE or CS; current user must own the account. OA accounts use credentials rather than QR. No login URL is sent to an external image service.
+      tags: [LINE]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: QR image or PIN is available; authentication on the phone is still required.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [accountId, status]
+                    properties:
+                      accountId: { type: integer }
+                      status: { type: string, enum: [QR_PENDING, PIN_REQUIRED, ACTIVE, NOT_LOGGED_IN, EXPIRED] }
+                      qrCode: { type: [string, 'null'], description: PNG data URI }
+                      qrUrl: { type: [string, 'null'], description: PNG data URI alias }
+                      pinCode: { type: [string, 'null'] }
+        '400': { description: Account is an OA account }
+        '401': { description: Authentication required }
+        '403': { description: Account is not owned by the current user }
+        '404': { description: Account not found }
+        '502': { description: QR generation or verification failed }
+        '504': { description: QR initialization exceeded 20 seconds }
+  /api/v1/line/webhook/{accountId}:
+    post:
+      summary: Receive signed LINE OA events
+      security: []
+      tags: [LINE]
+      parameters:
+        - { name: accountId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: x-line-signature, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                destination: { type: string }
+                events: { type: array, items: { type: object } }
+      responses:
+        '200': { description: Accepted event batch; response includes processed count }
+        '401': { description: Missing or invalid signature, secret or raw request body }
+  /api/v1/zalo/accounts/{id}/qr-login:
+    post:
+      summary: Generate a Zalo QR image without waiting for phone confirmation
+      tags: [Zalo]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: QR generated; completion is reported by authenticated account socket events.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      qrDataUrl: { type: string }
+        '401': { description: Authentication required }
+        '403': { description: Current user does not own the account }
+  /api/v1/zalo/accounts/{id}/reconnect:
+    post:
+      summary: Restore the account using its encrypted saved session
+      tags: [Zalo]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Reconnect initiated; account status is reported asynchronously }
+        '400': { description: No saved session }
+        '401': { description: Authentication required }
+        '403': { description: Current user does not own the account }
+        '409': { description: Account was disconnected manually and requires a new QR login }
+  /api/v1/students:
+    get:
+      summary: List students with scoped server-side filters and pagination
+      description: ADMIN, MANAGE and CS only. Filters are allowlisted and combined with the current user's enrollment data scope before pagination. Search, totals, facets and filter options use the same scope. Archived students are excluded. JLPT is canonical; legacy JNPT input is normalized by clients before use.
+      tags: [Students]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+        - { name: search, in: query, description: Search student, contact, class, teacher or external identifiers., schema: { type: string, maxLength: 100 } }
+        - { name: program_type, in: query, schema: { type: string, enum: [KAIWA, JLPT] } }
+        - { name: cs_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: cvht, in: query, description: CVHT code, ID-prefixed value, or UNASSIGNED., schema: { type: string } }
+        - { name: gender, in: query, schema: { type: string, enum: [MALE, FEMALE, OTHER] } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: model, in: query, schema: { type: string, enum: ['1:1', '1:2', '1:n'] } }
+        - { name: payment, in: query, schema: { type: string, enum: [PAID, DEBT, UNSET] } }
+        - { name: sale, in: query, schema: { type: string } }
+        - { name: package_name, in: query, schema: { type: string } }
+        - { name: course_code, in: query, schema: { type: string } }
+        - { name: teacher_name, in: query, schema: { type: string } }
+        - { name: teacher_code, in: query, schema: { type: string } }
+        - { name: class_name, in: query, schema: { type: string } }
+        - { name: class_code, in: query, schema: { type: string } }
+        - { name: schedule_pattern, in: query, schema: { type: string } }
+        - { name: start_time, in: query, schema: { type: string } }
+        - { name: start_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: start_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: start_date_from, in: query, schema: { type: string, format: date } }
+        - { name: start_date_to, in: query, schema: { type: string, format: date } }
+        - { name: end_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: end_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: end_date_from, in: query, schema: { type: string, format: date } }
+        - { name: end_date_to, in: query, schema: { type: string, format: date } }
+        - { name: total_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: total_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: remaining_sessions_exact, in: query, schema: { type: integer } }
+        - { name: remaining_sessions_min, in: query, schema: { type: integer } }
+        - { name: remaining_sessions_max, in: query, schema: { type: integer } }
+        - { name: has_class, in: query, schema: { type: boolean } }
+        - { name: has_teacher, in: query, schema: { type: boolean } }
+        - { name: birth_year_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: birth_year_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: occupation, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Paginated student list and scoped filter metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StudentListResponse' }
+        '400': { description: Invalid query parameters }
+        '401': { description: Authentication required }
+        '403': { description: Role or data-scope restriction }
+
+  /api/v1/students/{studentId}:
+    delete:
+      summary: Soft-delete a student profile (ADMIN only)
+      description: Archives the student from all product views by setting deleted_at and deleted_by_id. The Student row and all related enrollments, classes, attendance, care, and messaging history remain stored in the database.
+      tags: [Students]
+      parameters:
+        - { name: studentId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Student archived successfully; no response body }
+        '400': { description: Invalid student ID }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN role required }
+        '404': { description: Active student not found }
+
+  /api/v1/classes:
+    get:
+      summary: List classes with server-side learning filters and pagination
+      description: Filters are allowlisted and applied within the current user's data scope before pagination. ADMIN is unrestricted; CS sees classes containing an active enrollment it owns or can view; MANAGE sees classes containing an active enrollment owned by self or assigned CS groups; TEACHER sees assigned classes only. The same scope applies to totals, facets, and filter options, and archived students never grant class visibility. `JLPT` is canonical; legacy `JNPT` is accepted as an input alias and normalized to `JLPT`.
+      tags: [Classes]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+        - { name: search, in: query, description: Search class, student, contact, teacher, or external identifiers., schema: { type: string, maxLength: 100 } }
+        - { name: program_type, in: query, schema: { type: string, enum: [KAIWA, JLPT] } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: package_name, in: query, schema: { type: string } }
+        - { name: course_category, in: query, description: Canonical values are KAIWA and JLPT. Legacy JNPT is accepted temporarily., schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
+        - { name: course_level, in: query, description: Independent level filter for Kaiwa only., schema: { type: string } }
+        - { name: teacher_name, in: query, schema: { type: string } }
+        - { name: teacher_code, in: query, schema: { type: string } }
+        - { name: class_name, in: query, schema: { type: string } }
+        - { name: model_filter, in: query, schema: { type: string, enum: ['1:1', '1:2', '1:n'] } }
+        - { name: schedule_pattern, in: query, schema: { type: string } }
+        - { name: start_time, in: query, schema: { type: string } }
+        - { name: sale, in: query, schema: { type: string } }
+        - { name: start_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: start_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: start_date_from, in: query, schema: { type: string, format: date } }
+        - { name: start_date_to, in: query, schema: { type: string, format: date } }
+        - { name: end_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: end_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: end_date_from, in: query, schema: { type: string, format: date } }
+        - { name: end_date_to, in: query, schema: { type: string, format: date } }
+        - { name: total_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: total_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: remaining_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: Paginated class list and filter metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClassListResponse' }
+        '400': { description: Invalid query parameters }
+        '401': { description: Authentication required }
+        '403': { description: Role or data-scope restriction }
+
+  /api/v1/enrollments:
+    get:
+      summary: List enrollments with server-side learning filters and pagination
+      description: Filters are allowlisted and applied within the current user's data scope before pagination. `JLPT` is canonical; legacy `JNPT` is accepted as an input alias and normalized to `JLPT`. JLPT has no independent course-level filter.
+      tags: [Enrollments]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+        - { name: search, in: query, description: Search student, contact, class, teacher, or external identifiers., schema: { type: string, maxLength: 100 } }
+        - { name: program_type, in: query, schema: { type: string, enum: [KAIWA, JLPT] } }
+        - { name: cs_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: sale, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: package_name, in: query, schema: { type: string } }
+        - { name: course_category, in: query, description: Canonical values are KAIWA and JLPT. Legacy JNPT is accepted temporarily., schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
+        - { name: course_level, in: query, description: Independent level filter for Kaiwa only., schema: { type: string } }
+        - { name: teacher_name, in: query, schema: { type: string } }
+        - { name: teacher_code, in: query, schema: { type: string } }
+        - { name: class_name, in: query, schema: { type: string } }
+        - { name: model_filter, in: query, schema: { type: string, enum: ['1:1', '1:2', '1:n'] } }
+        - { name: schedule_pattern, in: query, schema: { type: string } }
+        - { name: start_time, in: query, schema: { type: string } }
+        - { name: start_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: start_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: start_date_from, in: query, schema: { type: string, format: date } }
+        - { name: start_date_to, in: query, schema: { type: string, format: date } }
+        - { name: end_date_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: end_date_exact, in: query, schema: { type: string, format: date } }
+        - { name: end_date_from, in: query, schema: { type: string, format: date } }
+        - { name: end_date_to, in: query, schema: { type: string, format: date } }
+        - { name: total_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: total_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: total_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: attended_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: attended_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: attended_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: attended_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_op, in: query, schema: { $ref: '#/components/schemas/FilterOperator' } }
+        - { name: remaining_sessions_exact, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_min, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: remaining_sessions_max, in: query, schema: { type: integer, minimum: 0 } }
+      responses:
+        '200':
+          description: Paginated enrollment list and filter metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollmentListResponse' }
+        '400': { description: Invalid query parameters }
+        '401': { description: Authentication required }
+        '403': { description: Role or data-scope restriction }
+
+  /api/v1/teachers:
+    get:
+      summary: List teachers with server-side search, filters, and pagination
+      tags: [Teachers]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 20 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: active, in: query, schema: { type: boolean } }
+        - { name: teacher_type, in: query, schema: { type: string, enum: [VIETNAMESE, JAPANESE, OTHER] } }
+        - { name: account_status, in: query, schema: { type: string, enum: [HAS_ACCOUNT, NO_ACCOUNT, ACTIVE_ACCOUNT, LOCKED_ACCOUNT, PROVISIONED, UNPROVISIONED] } }
+      responses:
+        '200':
+          description: Paginated teacher list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Teacher' } }
+                  meta:
+                    type: object
+                    required: [page, pageSize, total, totalPages]
+                    properties:
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                      totalPages: { type: integer }
+        '400': { description: Invalid query parameters }
+        '401': { description: Authentication required }
+        '403': { description: Role or data-scope restriction }
+
+  /api/v1/teachers/me:
+    get:
+      summary: Get the current teacher's own profile
+      tags: [Teachers]
+      responses:
+        '200':
+          description: Current teacher profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Teacher' }
+                  meta: { type: 'null' }
+        '401': { description: Authentication required }
+        '403': { description: TEACHER role required }
+        '404': { description: Active linked teacher profile not found }
+    patch:
+      summary: Update the current teacher's contact information
+      description: Teachers may update only their own contact email and phone. Code, name, type, active status, and account fields remain read-only.
+      tags: [Teachers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                phone: { type: [string, 'null'], maxLength: 30 }
+                email: { type: [string, 'null'], format: email, maxLength: 255 }
+      responses:
+        '200':
+          description: Updated current teacher profile
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: { $ref: '#/components/schemas/Teacher' }
+                  meta: { type: 'null' }
+        '400': { description: Invalid contact information }
+        '401': { description: Authentication required }
+        '403': { description: TEACHER role required }
+        '404': { description: Linked teacher profile not found }
+
   /api/v1/settings/auto-attendance/run:
     post:
       summary: Run today's auto-attendance cycle and retry FAILED executions (ADMIN only)
@@ -430,6 +934,156 @@ paths:
         '200':
           description: Excel file
 
+  /api/v1/imports/sheet-sync/history:
+    get:
+      summary: List scoped Google Sheet synchronization runs
+      description: ADMIN sees all runs; MANAGE and CS only see runs whose source configuration is in their managed or own scope. The default range is the latest 7 days and the retained window is 30 days.
+      tags: [Imports]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: configId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: code, in: query, schema: { type: string } }
+        - { name: flowType, in: query, schema: { type: string } }
+        - { name: programType, in: query, schema: { type: string } }
+        - { name: triggerType, in: query, schema: { type: string, enum: [ALL, AUTO, MANUAL] } }
+        - { name: status, in: query, schema: { type: string, enum: [ALL, SUCCESS, PARTIAL_FAILED, FAILED, ROLLED_BACK] } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: fromDate, in: query, schema: { type: string, format: date } }
+        - { name: toDate, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Exact scoped synchronization page and Vietnam-today statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SheetSyncHistoryResponse' }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN, MANAGE or CS role required }
+
+  /api/v1/imports/sheet-sync/history/{runId}:
+    get:
+      summary: Get one scoped synchronization run and change details
+      tags: [Imports]
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Synchronization run detail }
+        '403': { description: Run is outside the user's data scope }
+        '404': { description: Run not found }
+
+  /api/v1/imports/sheet-sync/history/{runId}/rollback:
+    post:
+      summary: Roll back scoped synchronization changes
+      description: Restricted to ADMIN and MANAGE. The same managed-source scope is enforced before rollback.
+      tags: [Imports]
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Rollback result and conflicts }
+        '403': { description: ADMIN or MANAGE role and matching scope required }
+        '404': { description: Run not found }
+
+  /api/v1/imports/sheet-backup/history:
+    get:
+      summary: List scoped Sheet/Excel backup batches
+      description: Returns one row per backup batch. ADMIN sees all batches; MANAGE sees managed-CS configurations; CS sees own configurations. TEACHER cannot access this history center.
+      tags: [Imports]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: programType, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [ALL, SUCCESS, FAILED] } }
+        - { name: fromDate, in: query, schema: { type: string, format: date } }
+        - { name: toDate, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Exact scoped batch page and Vietnam-today statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SheetBackupHistoryResponse' }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN, MANAGE or CS role required }
+
+  /api/v1/activity-logs/audit:
+    get:
+      summary: List scoped Web activity audit records
+      description: Returns only records within the latest 30 days. ADMIN sees all records; MANAGE sees the union of managed actors and managed-CS enrollment data; CS sees records provably related to assigned students/enrollments. Ambiguous legacy records are excluded from CS scope. Times are ISO-8601 UTC and displayed as Asia/Ho_Chi_Minh by clients.
+      tags: [Activity Logs]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, enum: [25, 50, 100], default: 25 } }
+        - { name: module, in: query, schema: { type: string, enum: [ALL, ENROLLMENT, ATTENDANCE, CARE, MESSAGING, IMPORT_SYNC, SYSTEM], default: ALL } }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: actorId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: fromDate, in: query, description: Date in Asia/Ho_Chi_Minh, schema: { type: string, format: date } }
+        - { name: toDate, in: query, description: Date in Asia/Ho_Chi_Minh; range is limited to 30 calendar days, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Exact scoped page and summary statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActivityAuditListResponse' }
+        '400': { description: Invalid query or date range }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN, MANAGE or CS role required }
+
+  /api/v1/activity-logs/logins:
+    get:
+      summary: List scoped login audit records
+      description: ADMIN sees all records. MANAGE sees self and users in assigned CS groups. CS and TEACHER cannot access login audit history.
+      tags: [Activity Logs]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, enum: [25, 50, 100], default: 25 } }
+        - { name: status, in: query, schema: { type: string, enum: [ALL, SUCCESS, FAILED, LOCKED, DISABLED], default: ALL } }
+        - { name: actorId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: fromDate, in: query, schema: { type: string, format: date } }
+        - { name: toDate, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Exact scoped page and login statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginAuditListResponse' }
+        '400': { description: Invalid query or date range }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN or MANAGE role required }
+
+  /api/v1/activity-logs/actors:
+    get:
+      summary: List actors available to the current user's activity filters
+      tags: [Activity Logs]
+      responses:
+        '200': { description: Scoped actor options }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN, MANAGE or CS role required }
+
+  /api/v1/activity-logs/export:
+    get:
+      summary: Export all scoped and filtered records for one activity view as CSV
+      description: Streams a UTF-8 BOM CSV for the current view and filters, never only the visible page. Export is limited to the retained 30-day window. CSV timestamps are explicitly formatted in UTC+7. The login view is restricted to ADMIN and MANAGE.
+      tags: [Activity Logs]
+      parameters:
+        - { name: view, in: query, required: true, schema: { type: string, enum: [audit, sync, backup, login] } }
+        - { name: module, in: query, schema: { type: string, enum: [ALL, ENROLLMENT, ATTENDANCE, CARE, MESSAGING, IMPORT_SYNC, SYSTEM] } }
+        - { name: status, in: query, schema: { type: string, maxLength: 50 } }
+        - { name: actorId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: programType, in: query, schema: { type: string, maxLength: 50 } }
+        - { name: fromDate, in: query, schema: { type: string, format: date } }
+        - { name: toDate, in: query, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: Streamed CSV export
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        '400': { description: Invalid view or date range }
+        '401': { description: Authentication required }
+        '403': { description: View is outside the user's role or data scope }
+
   /api/v1/enrollments/{enrollmentId}/care-logs:
     get:
       summary: Get care log history for an enrollment
@@ -474,38 +1128,31 @@ paths:
 
   /api/v1/care-tasks:
     get:
-      summary: List care tasks with filters
+      summary: List scoped care tasks with server-side search, filters and pagination
+      description: ADMIN, MANAGE and CS only. Role-derived assignee scope is combined with every allowlisted filter before stable sorting and pagination. MANAGE is limited to assigned CS groups; CS is limited to self. Archived students are excluded. JLPT is canonical; legacy JNPT input is normalized to JLPT.
       tags:
         - Care
       parameters:
-        - name: status
-          in: query
-          schema:
-            type: string
-        - name: priority
-          in: query
-          schema:
-            type: string
-        - name: type
-          in: query
-          schema:
-            type: string
-        - name: assigned_to_id
-          in: query
-          schema:
-            type: integer
-        - name: enrollment_id
-          in: query
-          schema:
-            type: integer
-        - name: due_filter
-          in: query
-          schema:
-            type: string
-            enum: [overdue, today, this_week, all]
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+        - { name: search, in: query, description: Search title, note, student, contact, package, class or assignee., schema: { type: string, maxLength: 100 } }
+        - { name: program_type, in: query, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
+        - { name: status, in: query, schema: { type: string, enum: [PENDING, DONE, CANCELLED] } }
+        - { name: priority, in: query, schema: { type: string, enum: [LOW, NORMAL, HIGH, URGENT] } }
+        - { name: type, in: query, schema: { type: string, enum: [CALLBACK, HOT_ISSUE, FOLLOW_UP, AUTO_ATTENDANCE, SCHEDULE_DATA_ISSUE] } }
+        - { name: assigned_to_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: enrollment_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: due_filter, in: query, schema: { type: string, enum: [overdue, today, this_week, all] } }
+        - { name: due_from, in: query, schema: { type: string, format: date } }
+        - { name: due_to, in: query, schema: { type: string, format: date } }
+        - { name: created_from, in: query, schema: { type: string, format: date } }
+        - { name: created_to, in: query, schema: { type: string, format: date } }
       responses:
         '200':
-          description: Care tasks list
+          description: Scoped CareTask page with total, page, pageSize and totalPages metadata
+        '400': { description: Invalid enum, ID, date or reversed range }
+        '401': { description: Authentication required }
+        '403': { description: Role or data-scope restriction }
     post:
       summary: Create new care task
       tags:
@@ -806,14 +1453,50 @@ paths:
         '403':
           description: Admin role required
 
+  /api/v1/attendance-reconciliation/teacher-student-info:
+    get:
+      summary: List students and lesson sessions in selected teacher scope
+      description: >-
+        Search, program, class, role scope, count and pagination are applied server-side before
+        returning rows. JNPT is accepted only as a legacy alias and normalized to JLPT. For a
+        pure TEACHER account, session status is derived only from teacherStatus and the response
+        omits finalStatus and reconciliationState; privileged or multi-role views keep them.
+      tags: [Attendance Reconciliation]
+      parameters:
+        - { name: teacherId, in: query, description: Required for ADMIN/MANAGE; TEACHER uses self, schema: { type: integer } }
+        - { name: classId, in: query, schema: { type: integer } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: programType, in: query, description: JNPT is a legacy alias normalized to JLPT, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
+      responses:
+        '200':
+          description: Paginated teacher student rows with session columns
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeacherStudentInfoResponse' }
+        '400': { description: ADMIN/MANAGE has not selected a teacher }
+        '403': { description: Teacher attempted to access another teacher scope }
+
   /api/v1/attendance-reconciliation/teacher-sessions:
     get:
       summary: List teacher sessions and active students in actor scope
+      description: >-
+        Nested attendance is role-shaped. A pure TEACHER receives TeacherAttendanceView fields
+        only (teacher_status, lesson_topic, teacher_note and cs_note); CS status, final status,
+        reconciliation and admin resolution fields are omitted. Multi-role staff keep the
+        privileged response.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: startDate, in: query, required: true, schema: { type: string, format: date } }
         - { name: endDate, in: query, required: true, schema: { type: string, format: date } }
         - { name: teacherId, in: query, schema: { type: integer } }
+        - { name: classId, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: modelType, in: query, schema: { type: string, enum: ['1:1', '1:2', '1:n'] } }
+        - { name: completionState, in: query, schema: { type: string, enum: [PENDING, COMPLETED] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
       responses:
         '200':
           description: Sessions in scope
@@ -825,7 +1508,7 @@ paths:
 
   /api/v1/attendance-reconciliation/teacher-tracking/pending:
     get:
-      summary: List PENDING_TEACHER items in selected teacher scope without CSKH opinion fields
+      summary: List PENDING_TEACHER items in selected teacher scope without CVHT opinion fields
       tags: [Attendance Reconciliation]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -839,7 +1522,6 @@ paths:
         '200': { description: Privacy-safe paginated teacher pending items }
         '400': { description: ADMIN/MANAGE has not selected a teacher }
         '403': { description: Teacher attempted to access another teacher scope }
-
   /api/v1/attendance-reconciliation/teacher-tracking/count:
     get:
       summary: Count PENDING_TEACHER items in teacher scope independently of pagination
@@ -881,6 +1563,11 @@ paths:
   /api/v1/attendance-reconciliation/pending:
     get:
       summary: List pending attendance reconciliations in actor scope
+      description: >-
+        Search and allowlisted filters are combined with the actor scope before count and pagination.
+        ADMIN is unrestricted; plain CS sees enrollments owned by itself; MANAGE sees itself and members
+        of assigned CS groups. Search covers student name/code/phone/email, course code, package name/code,
+        and class name/code. JNPT is accepted only as a legacy alias and normalized to JLPT.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -892,6 +1579,7 @@ paths:
         - { name: startDate, in: query, schema: { type: string, format: date } }
         - { name: endDate, in: query, schema: { type: string, format: date } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: programType, in: query, description: JNPT is a legacy alias normalized to JLPT, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
       responses:
         '200':
           description: Paginated pending items
@@ -902,6 +1590,7 @@ paths:
   /api/v1/attendance-reconciliation/conflicts:
     get:
       summary: List attendance conflicts in actor scope
+      description: Uses the same scoped predicate and search fields as the pending, stats, and history endpoints before pagination.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -911,6 +1600,8 @@ paths:
         - { name: teacherId, in: query, schema: { type: integer } }
         - { name: startDate, in: query, schema: { type: string, format: date } }
         - { name: endDate, in: query, schema: { type: string, format: date } }
+        - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: programType, in: query, description: JNPT is a legacy alias normalized to JLPT, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
       responses:
         '200':
           description: Paginated conflict items
@@ -921,13 +1612,16 @@ paths:
   /api/v1/attendance-reconciliation/stats:
     get:
       summary: KPI counts for reconciliation header cards (independent of pagination)
+      description: Reuses the same actor-scoped, allowlisted predicate as the reconciliation lists.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: classId, in: query, schema: { type: integer } }
         - { name: csId, in: query, schema: { type: integer } }
+        - { name: teacherId, in: query, schema: { type: integer } }
         - { name: startDate, in: query, schema: { type: string, format: date } }
         - { name: endDate, in: query, schema: { type: string, format: date } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: programType, in: query, description: JNPT is a legacy alias normalized to JLPT, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
       responses:
         '200':
           description: Counts for conflict / pending CS / pending teacher
@@ -938,16 +1632,20 @@ paths:
   /api/v1/attendance-reconciliation/history:
     get:
       summary: Paginated reconciliation history (changes made after the first attendance report)
-      description: Returns attendance audit changes scoped to the actor (CS sees only assigned students). Only post-first-mark actions are included: CS mark, bulk approve, conflict resolve.
+      description: >-
+        Returns post-first-mark attendance audit changes after applying the same ADMIN/CS/MANAGE data
+        scope, search, program, class, and date predicates used by the reconciliation lists.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
         - { name: classId, in: query, schema: { type: integer } }
         - { name: csId, in: query, schema: { type: integer } }
+        - { name: teacherId, in: query, schema: { type: integer } }
         - { name: startDate, in: query, schema: { type: string, format: date } }
         - { name: endDate, in: query, schema: { type: string, format: date } }
         - { name: search, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: programType, in: query, description: JNPT is a legacy alias normalized to JLPT, schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
       responses:
         '200':
           description: Paginated history items
@@ -958,6 +1656,7 @@ paths:
   /api/v1/attendance-reconciliation/{attendanceId}/teacher-mark:
     post:
       summary: Record the teacher opinion for an attendance
+      description: Pure TEACHER responses contain the teacher attendance view. Staff receive the reconciliation record.
       tags: [Attendance Reconciliation]
       parameters:
         - { name: attendanceId, in: path, required: true, schema: { type: integer } }
@@ -971,7 +1670,13 @@ paths:
           description: Reconciliation updated
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ReconciliationItemResponse' }
+              schema:
+                anyOf:
+                  - { $ref: '#/components/schemas/ReconciliationItemResponse' }
+                  - type: object
+                    required: [data]
+                    properties:
+                      data: { $ref: '#/components/schemas/TeacherAttendanceView' }
         '403': { description: Attendance is outside teacher scope }
         '409': { description: Invalid reconciliation transition }
 
@@ -1099,6 +1804,344 @@ paths:
         '400': { description: Invalid workbook or import inputs }
         '403': { description: Requested scope is not allowed }
 
+  /api/v1/classes/{classId}/program:
+    patch:
+      summary: Change a class program
+      description: ADMIN or MANAGE in data scope. All JLPT classes use the global template implicitly; changing JLPT to KAIWA is rejected when learning records exist.
+      tags: [Classes, JLPT]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClassProgramInput' }
+      responses:
+        '200': { description: Updated class, content: { application/json: { schema: { $ref: '#/components/schemas/Class' } } } }
+        '400': { description: Invalid program input }
+        '403': { description: Role or data-scope restriction }
+        '404': { description: Class not found in scope }
+        '409': { description: Program invariant conflict }
+
+  /api/v1/classes/{classId}/jlpt-template-status:
+    get:
+      summary: Inspect a class against the global JLPT session template
+      tags: [Classes, JLPT]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Global-template match, mismatch and missing-session details }
+        '403': { description: Class is outside data scope }
+        '404': { description: Class or global template not found }
+        '409': { description: Class is not configured as JLPT }
+
+  /api/v1/classes/{classId}/jlpt-template/apply:
+    post:
+      summary: Apply global template metadata to existing class sessions
+      description: Updates only session_type and session_title for matching session numbers. It never creates/deletes sessions or changes dates/times.
+      tags: [Classes, JLPT]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Applied metadata and missing-session warnings }
+        '403': { description: ADMIN or MANAGE in scope required }
+        '404': { description: Class or global template not found }
+        '409': { description: Class is not JLPT }
+
+  /api/v1/jlpt/templates:
+    get:
+      summary: List the global JLPT session template
+      description: Returns an array containing zero or one template.
+      tags: [JLPT]
+      parameters:
+        - { name: active, in: query, schema: { type: boolean } }
+      responses:
+        '200': { description: Global template collection, content: { application/json: { schema: { type: array, maxItems: 1, items: { $ref: '#/components/schemas/JlptSessionTemplate' } } } } }
+        '403': { description: Role restriction }
+    post:
+      summary: Create the global JLPT session template (ADMIN only)
+      tags: [JLPT]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptTemplateInput' }
+      responses:
+        '201': { description: Created global template, content: { application/json: { schema: { $ref: '#/components/schemas/JlptSessionTemplate' } } } }
+        '400': { description: Invalid template or item }
+        '403': { description: ADMIN role required }
+        '409': { description: Global template already exists, or duplicate session number/TEST title }
+
+  /api/v1/jlpt/templates/{templateId}:
+    get:
+      summary: Get the global JLPT session template
+      tags: [JLPT]
+      parameters:
+        - { name: templateId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Global template detail, content: { application/json: { schema: { $ref: '#/components/schemas/JlptSessionTemplate' } } } }
+        '403': { description: Role restriction }
+        '404': { description: Global template not found }
+    patch:
+      summary: Update the global JLPT session template
+      description: ADMIN, or MANAGE only when every affected JLPT class is inside the manager scope.
+      tags: [JLPT]
+      parameters:
+        - { name: templateId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptTemplateInput' }
+      responses:
+        '200': { description: Updated global template }
+        '400': { description: Invalid template or item }
+        '403': { description: Role or all-affected-classes scope restriction }
+        '404': { description: Global template not found }
+        '409': { description: Duplicate session number/TEST title }
+    delete:
+      summary: Delete the global JLPT session template (ADMIN only)
+      tags: [JLPT]
+      parameters:
+        - { name: templateId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '204': { description: Global template deleted }
+        '403': { description: ADMIN role required }
+        '404': { description: Global template not found }
+        '409': { description: JLPT classes or learning data still depend on the global template }
+
+  /api/v1/jlpt/templates/{templateId}/apply-preview:
+    post:
+      summary: Preview applying global template metadata to selected JLPT classes
+      tags: [JLPT]
+      parameters:
+        - { name: templateId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [class_ids]
+              additionalProperties: false
+              properties:
+                class_ids: { type: array, minItems: 1, uniqueItems: true, items: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Per-class metadata diffs and missing sessions }
+        '403': { description: ADMIN or MANAGE in scope required }
+        '404': { description: Global template or class not found }
+        '409': { description: One or more classes are not JLPT }
+
+  /api/v1/jlpt/templates/{templateId}/change-requests:
+    post:
+      summary: Submit a global-template change request from an assigned teacher
+      tags: [JLPT]
+      parameters:
+        - { name: templateId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptTemplateChangeRequestInput' }
+      responses:
+        '201': { description: Pending request created, content: { application/json: { schema: { $ref: '#/components/schemas/JlptTemplateChangeRequest' } } } }
+        '400': { description: Invalid proposed items }
+        '403': { description: Teacher is not assigned to the source class }
+        '404': { description: Global template or class not found }
+        '409': { description: Source class is not JLPT }
+
+  /api/v1/jlpt/template-change-requests/{requestId}/approve:
+    post:
+      summary: Approve and apply a pending template change request
+      tags: [JLPT]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Approved request and missing-session warnings }
+        '403': { description: ADMIN or all-classes MANAGE scope required }
+        '404': { description: Request not found }
+        '409': { description: Request is not pending }
+
+  /api/v1/jlpt/template-change-requests/{requestId}/reject:
+    post:
+      summary: Reject a pending template change request
+      tags: [JLPT]
+      parameters:
+        - { name: requestId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [review_reason]
+              properties: { review_reason: { type: string, minLength: 1, maxLength: 1000 } }
+      responses:
+        '200': { description: Rejected request }
+        '403': { description: ADMIN or all-classes MANAGE scope required }
+        '404': { description: Request not found }
+        '409': { description: Request is not pending }
+
+  /api/v1/classes/{classId}/sessions/{sessionId}/jlpt-records:
+    get:
+      summary: List JLPT learning records for eligible enrollments in a class session
+      description: Includes ACTIVE enrollment classes and TRANSFERRED enrollment classes with non-deleted Attendance in this exact session. PATCH and bulk use the same eligibility; class scope, CS scope and effective teacher assignment remain enforced. No enrollment status is changed.
+      tags: [JLPT, Attendance]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: sessionId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Student rows with role-shaped attendance and nullable learning records, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/JlptLearningRecordRow' } } } } }
+        '403': { description: Role or data-scope restriction }
+        '404': { description: Class/session not found in scope }
+        '409': { description: Class is not JLPT }
+
+  /api/v1/classes/{classId}/sessions/{sessionId}/jlpt-records/{enrollmentClassId}:
+    patch:
+      summary: Autosave one JLPT learning-record field
+      tags: [JLPT, Attendance]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: sessionId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: enrollmentClassId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptLearningRecordPatchInput' }
+      responses:
+        '200': { description: Saved record, content: { application/json: { schema: { $ref: '#/components/schemas/JlptLearningRecord' } } } }
+        '400': { description: Field and value types do not match }
+        '403': { description: Write role or data-scope restriction }
+        '404': { description: Class/session/enrollment class not found in scope }
+        '409': { description: Cross-class relation or non-JLPT class }
+
+  /api/v1/classes/{classId}/sessions/{sessionId}/jlpt-records/bulk:
+    post:
+      summary: Confirmed all-or-nothing bulk update of one JLPT field
+      tags: [JLPT, Attendance]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: sessionId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptLearningRecordBulkInput' }
+      responses:
+        '200': { description: Updated record list }
+        '400': { description: Invalid field/value or empty selection }
+        '403': { description: Write role or data-scope restriction }
+        '409': { description: Any selected row violates the class/session invariant }
+
+  /api/v1/imports/jlpt/preview:
+    post:
+      summary: Preview a JLPT NKHT workbook without writing data (ADMIN only)
+      tags: [Imports, JLPT]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, target_year]
+              properties:
+                file: { type: string, format: binary }
+                target_year: { type: integer, minimum: 2020, maximum: 2100 }
+      responses:
+        '200': { description: Preview, conflicts, issues and can_confirm flag, content: { application/json: { schema: { $ref: '#/components/schemas/JlptImportPreview' } } } }
+        '400': { description: Invalid workbook or target year }
+        '403': { description: ADMIN role required }
+
+  /api/v1/imports/jlpt/confirm:
+    post:
+      summary: Re-preview and commit a resolved JLPT NKHT workbook (ADMIN only)
+      tags: [Imports, JLPT]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, target_year, preview_token, conflict_actions, normalization_resolutions]
+              properties:
+                file: { type: string, format: binary }
+                target_year: { type: integer, minimum: 2020, maximum: 2100 }
+                preview_token: { type: string }
+                conflict_actions: { type: string, description: JSON map of conflict IDs to OVERWRITE or KEEP_DATABASE }
+                normalization_resolutions: { type: string, description: JSON map of ambiguous issue IDs to an allowed absence status }
+      responses:
+        '200': { description: Import batch and commit summary }
+        '400': { description: Invalid workbook or actions }
+        '403': { description: ADMIN role required }
+        '409': { description: Preview changed or unresolved/error issues remain }
+
+  /api/v1/imports/export/jlpt:
+    get:
+      summary: Export scoped JLPT NKHT workbook using the global template
+      tags: [Imports, JLPT]
+      parameters:
+        - { name: year, in: query, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: teacher_ids, in: query, schema: { type: array, items: { type: integer, minimum: 1 } } }
+        - { name: class_ids, in: query, schema: { type: array, items: { type: integer, minimum: 1 } } }
+      responses:
+        '200': { description: Generated xlsx workbook, content: { application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } } } }
+        '400': { description: Missing year/filter or invalid level }
+        '403': { description: ADMIN, MANAGE or CS in scope required; TEACHER is denied }
+
+  /api/v1/imports/jlpt/normalization-tasks:
+    get:
+      summary: List scoped JLPT normalization tasks
+      tags: [Imports, JLPT]
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/JlptNormalizationStatus' } }
+        - { name: issue_type, in: query, schema: { $ref: '#/components/schemas/JlptNormalizationIssueType' } }
+        - { name: run_id, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: class_id, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Scoped task page, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/JlptNormalizationTask' } } } } }
+        '403': { description: ADMIN or MANAGE in scope required }
+
+  /api/v1/imports/jlpt/normalization-tasks/{taskId}/resolve:
+    post:
+      summary: Resolve one pending JLPT normalization task
+      tags: [Imports, JLPT]
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JlptNormalizationResolutionInput' }
+      responses:
+        '200': { description: Resolved task with reconciliation/metadata outcome }
+        '400': { description: Resolution does not match issue type }
+        '403': { description: ADMIN or MANAGE in scope required }
+        '404': { description: Task not found in scope }
+        '409': { description: Task is not pending or target session changed }
+
+  /api/v1/imports/jlpt/normalization-tasks/{taskId}/reject:
+    post:
+      summary: Reject one pending JLPT normalization task without changing learning data
+      tags: [Imports, JLPT]
+      parameters:
+        - { name: taskId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties: { reason: { type: string, minLength: 1, maxLength: 1000 } }
+      responses:
+        '200': { description: Rejected task }
+        '403': { description: ADMIN or MANAGE in scope required }
+        '404': { description: Task not found in scope }
+        '409': { description: Task is not pending }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1106,6 +2149,262 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    FilterOperator:
+      type: string
+      enum: [EXACT, RANGE]
+
+    ListMeta:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page: { type: integer, minimum: 1 }
+        pageSize: { type: integer, minimum: 1, maximum: 200 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 0 }
+        facets: { type: object, additionalProperties: true }
+        filterOptions: { type: object, additionalProperties: true }
+
+    StudentListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Student' } }
+        meta: { $ref: '#/components/schemas/ListMeta' }
+
+    ClassListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Class' } }
+        meta: { $ref: '#/components/schemas/ListMeta' }
+
+    EnrollmentListResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Enrollment' } }
+        meta: { $ref: '#/components/schemas/ListMeta' }
+
+    CareGroupLinkRequest:
+      type: object
+      required: [student_id]
+      properties:
+        student_id: { type: integer, minimum: 1 }
+        program_type: { type: string, enum: [ALL, KAIWA, JLPT], description: 'GROUP requires KAIWA/JLPT; USER defaults ALL' }
+        target_type: { type: string, enum: [USER, GROUP] }
+        zalo_account_id: { type: integer, minimum: 1 }
+        line_account_id: { type: integer, minimum: 1 }
+        zalo_group_id: { type: [integer, 'null'], minimum: 1 }
+        line_group_id: { type: [integer, 'null'], minimum: 1 }
+        relation_status: { type: string, enum: [FRIEND, STRANGER, UNKNOWN, BLOCKED], default: FRIEND }
+        display_name: { type: string, maxLength: 200 }
+        friend_zalo_uid: { type: string, maxLength: 64 }
+        friend_line_uid: { type: string, maxLength: 64 }
+    CareGroupReport:
+      type: object
+      required: [linkedItems, unlinkedItems, totalEligibleStudents, linkedStudentsCount, unlinkedStudentsCount]
+      properties:
+        totalEligibleStudents: { type: integer, description: Number of student/program/CS cohorts }
+        linkedStudentsCount: { type: integer }
+        unlinkedStudentsCount: { type: integer }
+        linkedItems:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/CareGroupCoverage' }
+              - type: object
+                properties:
+                  zaloLinked: { type: boolean }
+                  lineLinked: { type: boolean }
+                  zaloAccountId: { type: [integer, 'null'] }
+                  lineAccountId: { type: [integer, 'null'] }
+                  zaloGroupId: { type: [string, 'null'] }
+                  lineGroupId: { type: [string, 'null'] }
+                  zaloGroupName: { type: [string, 'null'] }
+                  lineGroupName: { type: [string, 'null'] }
+                  warnings: { type: array, items: { type: string } }
+                  newlyLinked: { type: boolean }
+        unlinkedItems:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/CareGroupCoverage' }
+              - type: object
+                properties:
+                  reason: { type: string }
+                  expectedGroupPrefix: { type: string }
+    CareGroupCoverage:
+      type: object
+      required: [studentId, programType, csId, studentName, suggestedGroupName]
+      properties:
+        studentId: { type: integer }
+        programType: { type: string, enum: [KAIWA, JLPT] }
+        studentExternalId: { type: [string, 'null'] }
+        studentName: { type: string }
+        studentPhone: { type: [string, 'null'] }
+        studentEmail: { type: [string, 'null'] }
+        csId: { type: [integer, 'null'] }
+        csName: { type: [string, 'null'] }
+        csCode: { type: [string, 'null'] }
+        suggestedGroupName: { type: [string, 'null'] }
+    CareGroupRules:
+      type: object
+      required: [kaiwaTemplate, jlptTemplate, jlptNotes, enabled]
+      properties:
+        kaiwaTemplate: { type: string, minLength: 10, maxLength: 200, description: 'Exactly one each of {csNumber}, {studentId}, {studentName}; no {level}' }
+        jlptTemplate: { type: string, minLength: 10, maxLength: 200, description: 'Exactly one each of {csNumber}, {studentId}, {studentName}, {level}; level must be the final token' }
+        jlptNotes: { type: array, maxItems: 50, items: { type: string, minLength: 1, maxLength: 40 } }
+        enabled: { type: boolean }
+    OmnichannelGroupAccount:
+      type: object
+      required: [id, platform, name, status]
+      properties:
+        id: { type: integer }
+        platform: { type: string, enum: [ZALO, LINE] }
+        name: { type: string }
+        status: { type: string }
+    OmnichannelGroup:
+      type: object
+      required: [key, id, platform, account, externalGroupId, name, avatarUrl, memberCount, lastSyncedAt, classLinks, programType, levelNote, needsProgramReview]
+      properties:
+        programType: { type: [string, 'null'], enum: [KAIWA, JLPT, null] }
+        levelNote: { type: [string, 'null'] }
+        needsProgramReview: { type: boolean }
+        key: { type: string }
+        id: { type: integer }
+        platform: { type: string, enum: [ZALO, LINE] }
+        account: { $ref: '#/components/schemas/OmnichannelGroupAccount' }
+        externalGroupId: { type: string }
+        name: { type: string }
+        avatarUrl: { type: [string, 'null'] }
+        memberCount: { type: [integer, 'null'] }
+        lastSyncedAt: { type: [string, 'null'], format: date-time }
+        classLinks:
+          type: array
+          items:
+            type: object
+            required: [studentId, studentName, studentExternalId, classId, className, classCode, programType]
+            properties:
+              programType: { type: string, enum: [KAIWA, JLPT] }
+              studentId: { type: integer }
+              studentName: { type: string }
+              studentExternalId: { type: [string, 'null'] }
+              classId: { type: integer }
+              className: { type: string }
+              classCode: { type: [string, 'null'] }
+
+    ActivityActor:
+      type: object
+      required: [id, name, code, email, roles, displayLabel]
+      properties:
+        id: { type: [integer, 'null'] }
+        name: { type: [string, 'null'] }
+        code: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        roles: { type: array, items: { type: string } }
+        displayLabel: { type: string }
+
+    ActivityAuditItem:
+      type: object
+      required: [id, createdAt, actor, module, action, entityType, entityId, summary, changedFields]
+      properties:
+        id: { type: integer }
+        createdAt: { type: string, format: date-time }
+        actor: { $ref: '#/components/schemas/ActivityActor' }
+        module: { type: string, enum: [ENROLLMENT, ATTENDANCE, CARE, MESSAGING, IMPORT_SYNC, SYSTEM] }
+        moduleLabel: { type: string }
+        action: { type: string }
+        actionLabel: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        entityLabel: { type: string }
+        summary: { type: string }
+        changedFields: { type: array, items: { type: object } }
+        beforeData: { type: [object, 'null'], description: Omitted/null for CS users }
+        afterData: { type: [object, 'null'], description: Omitted/null for CS users }
+        ipAddress: { type: [string, 'null'] }
+
+    ActivityAuditListResponse:
+      type: object
+      required: [success, stats, moduleCounts, items, total, page, pageSize, totalPages, refreshedAt]
+      properties:
+        success: { type: boolean }
+        stats: { type: object }
+        moduleCounts: { type: object, additionalProperties: { type: integer } }
+        items: { type: array, items: { $ref: '#/components/schemas/ActivityAuditItem' } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        refreshedAt: { type: string, format: date-time }
+
+    LoginAuditListResponse:
+      type: object
+      required: [success, stats, items, total, page, pageSize, totalPages, refreshedAt]
+      properties:
+        success: { type: boolean }
+        stats: { type: object }
+        items: { type: array, items: { type: object } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        refreshedAt: { type: string, format: date-time }
+
+    SheetSyncHistoryResponse:
+      type: object
+      required: [stats, items, total, page, pageSize, totalPages, refreshedAt, canRollback]
+      properties:
+        stats:
+          type: object
+          required: [todayTotal, todaySuccess, todayFailed, lastRunTime]
+          properties:
+            todayTotal: { type: integer }
+            todaySuccess: { type: integer }
+            todayFailed: { type: integer }
+            lastRunTime: { type: [string, 'null'], format: date-time }
+        items: { type: array, items: { type: object } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        refreshedAt: { type: string, format: date-time }
+        canRollback: { type: boolean, description: True only for ADMIN or MANAGE }
+
+    SheetBackupHistoryResponse:
+      type: object
+      required: [stats, batches, total, page, pageSize, totalPages, refreshedAt]
+      properties:
+        stats:
+          type: object
+          required: [todayTotal, todaySuccess, todayFailed, lastRunTime]
+          properties:
+            todayTotal: { type: integer }
+            todaySuccess: { type: integer }
+            todayFailed: { type: integer }
+            lastRunTime: { type: [string, 'null'] }
+        batches:
+          type: array
+          description: One item per backup batch; each batch contains its scoped backup books in items.
+          items: { type: object }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalPages: { type: integer }
+        refreshedAt: { type: string, format: date-time }
+
+    Teacher:
+      type: object
+      properties:
+        id: { type: integer }
+        code: { type: string }
+        name: { type: string }
+        phone: { type: [string, 'null'] }
+        email: { type: [string, 'null'] }
+        teacher_type: { type: string, enum: [VIETNAMESE, JAPANESE, OTHER] }
+        active: { type: boolean }
+        user: { $ref: '#/components/schemas/User' }
+
     User:
       type: object
       properties:
@@ -1172,8 +2471,31 @@ components:
           type: integer
         student_id:
           type: integer
+        program_type:
+          type: string
+          enum: [KAIWA, JLPT]
         package_id:
           type: integer
+          nullable: true
+          description: Source of truth cho Kaiwa Gói học và JLPT Gói SP.
+        package:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: integer
+            code:
+              type: string
+            name:
+              type: string
+        course_code:
+          type: string
+          nullable: true
+          description: JLPT Mã khóa học, tách biệt với package/Gói SP.
+        level:
+          type: string
+          nullable: true
+          description: Trình độ Kaiwa hoặc dữ liệu legacy; không dùng để ghi Gói SP JLPT mới.
         cs_id:
           type: integer
         status:
@@ -1193,22 +2515,30 @@ components:
 
     Class:
       type: object
+      required: [id, class_name, program_type, model_type, attendance_source, active]
       properties:
         id:
           type: integer
         class_code:
-          type: string
+          type: [string, 'null']
         class_name:
           type: string
+        level:
+          type: [string, 'null']
+        program_type:
+          $ref: '#/components/schemas/ProgramType'
         model_type:
           type: string
-          enum: [ONE_TO_ONE, GROUP]
+          enum: [ONE_TO_ONE, ONE_TO_TWO, ONE_TO_N]
         attendance_source:
           type: string
           enum: [LEARNING_SYSTEM, ZOOM]
         active:
           type: boolean
         created_at:
+          type: string
+          format: date-time
+        updated_at:
           type: string
           format: date-time
 
@@ -1229,6 +2559,7 @@ components:
 
     ClassSession:
       type: object
+      required: [id, class_id, session_number, session_date, session_type, status]
       properties:
         id:
           type: integer
@@ -1236,15 +2567,21 @@ components:
           type: integer
         session_number:
           type: integer
+          minimum: 1
         session_date:
           type: string
           format: date
         start_time:
-          type: string
+          type: [string, 'null']
         end_time:
-          type: string
+          type: [string, 'null']
         teacher_id:
-          type: integer
+          type: [integer, 'null']
+        session_type:
+          $ref: '#/components/schemas/ClassSessionType'
+        session_title:
+          type: [string, 'null']
+          maxLength: 120
         status:
           type: string
           enum: [SCHEDULED, COMPLETED, CANCELLED]
@@ -1256,6 +2593,199 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    ProgramType:
+      type: string
+      enum: [KAIWA, JLPT]
+
+    ClassSessionType:
+      type: string
+      enum: [LESSON, TEST]
+
+    JlptLevel:
+      type: string
+      enum: [N2, N3, N4, N5]
+
+    JlptRating:
+      type: string
+      enum: [A, B, C]
+
+    ClassProgramInput:
+      type: object
+      required: [program_type]
+      additionalProperties: false
+      properties:
+        program_type: { $ref: '#/components/schemas/ProgramType' }
+
+    JlptSessionTemplateSummary:
+      type: object
+      required: [id, name, total_sessions, active]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        total_sessions: { type: integer, minimum: 1 }
+        active: { type: boolean }
+
+    JlptSessionTemplateItem:
+      type: object
+      required: [session_number, session_type]
+      additionalProperties: false
+      properties:
+        id: { type: integer, readOnly: true }
+        session_number: { type: integer, minimum: 1 }
+        session_type: { $ref: '#/components/schemas/ClassSessionType' }
+        session_title: { type: [string, 'null'], maxLength: 120 }
+
+    JlptTemplateInput:
+      type: object
+      required: [name, total_sessions, items]
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 150 }
+        total_sessions: { type: integer, minimum: 1, maximum: 500 }
+        active: { type: boolean, default: true }
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/JlptSessionTemplateItem' }
+
+    JlptSessionTemplate:
+      allOf:
+        - { $ref: '#/components/schemas/JlptSessionTemplateSummary' }
+        - type: object
+          required: [items, created_at, updated_at]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/JlptSessionTemplateItem' } }
+            created_by_id: { type: integer }
+            updated_by_id: { type: integer }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+
+    JlptTemplateChangeRequestInput:
+      type: object
+      required: [class_id, proposed_items]
+      additionalProperties: false
+      properties:
+        class_id: { type: integer, minimum: 1 }
+        proposed_items: { type: array, minItems: 1, items: { $ref: '#/components/schemas/JlptSessionTemplateItem' } }
+        request_note: { type: [string, 'null'], maxLength: 1000 }
+
+    JlptTemplateChangeRequest:
+      type: object
+      required: [id, template_id, class_id, requested_by_id, before_snapshot, proposed_snapshot, status, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        template_id: { type: integer }
+        class_id: { type: integer }
+        requested_by_id: { type: integer }
+        before_snapshot: { type: object }
+        proposed_snapshot: { type: object }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        reviewed_by_id: { type: [integer, 'null'] }
+        review_reason: { type: [string, 'null'] }
+        reviewed_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    JlptLearningRecord:
+      type: object
+      required: [id, enrollment_class_id, class_session_id, created_by_id, updated_by_id, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        enrollment_class_id: { type: integer }
+        class_session_id: { type: integer }
+        preparation_rating:
+          oneOf: [{ $ref: '#/components/schemas/JlptRating' }, { type: 'null' }]
+        attitude_rating:
+          oneOf: [{ $ref: '#/components/schemas/JlptRating' }, { type: 'null' }]
+        homework_completed: { type: [boolean, 'null'] }
+        test_correct_answers: { type: [integer, 'null'], minimum: 0 }
+        created_by_id: { type: integer }
+        updated_by_id: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    JlptLearningRecordRow:
+      type: object
+      required: [enrollment_class_id, student, attendance, learning_record]
+      properties:
+        enrollment_class_id: { type: integer }
+        student: { $ref: '#/components/schemas/Student' }
+        attendance:
+          oneOf:
+            - { $ref: '#/components/schemas/Attendance' }
+            - { $ref: '#/components/schemas/TeacherAttendanceView' }
+            - { type: 'null' }
+        learning_record:
+          oneOf:
+            - { $ref: '#/components/schemas/JlptLearningRecord' }
+            - { type: 'null' }
+
+    JlptLearningRecordPatchInput:
+      type: object
+      required: [field, value]
+      additionalProperties: false
+      properties:
+        field: { type: string, enum: [preparation_rating, attitude_rating, homework_completed, test_correct_answers] }
+        value: { type: [string, integer, boolean, 'null'] }
+
+    JlptLearningRecordBulkInput:
+      allOf:
+        - { $ref: '#/components/schemas/JlptLearningRecordPatchInput' }
+        - type: object
+          required: [enrollment_class_ids]
+          properties:
+            enrollment_class_ids: { type: array, minItems: 1, uniqueItems: true, items: { type: integer, minimum: 1 } }
+
+    JlptNormalizationIssueType:
+      type: string
+      enum: [AMBIGUOUS_ABSENCE, SESSION_HEADER_MISMATCH]
+
+    JlptNormalizationStatus:
+      type: string
+      enum: [PENDING, RESOLVED, REJECTED]
+
+    JlptNormalizationTask:
+      type: object
+      required: [id, source_type, issue_type, status, raw_payload, created_at, updated_at]
+      properties:
+        id: { type: integer }
+        source_type: { type: string, enum: [MANUAL_IMPORT, GOOGLE_SHEET_SYNC] }
+        issue_type: { $ref: '#/components/schemas/JlptNormalizationIssueType' }
+        status: { $ref: '#/components/schemas/JlptNormalizationStatus' }
+        import_batch_id: { type: [integer, 'null'] }
+        sync_run_item_id: { type: [integer, 'null'] }
+        class_id: { type: [integer, 'null'] }
+        enrollment_class_id: { type: [integer, 'null'] }
+        class_session_id: { type: [integer, 'null'] }
+        raw_payload: { type: object }
+        source_note: { type: [string, 'null'] }
+        proposed_metadata: { type: [object, 'null'] }
+        resolution: { type: [object, 'null'] }
+        resolved_by_id: { type: [integer, 'null'] }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    JlptNormalizationResolutionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        resolution_status: { type: string, enum: [ABSENT_APPROVED_A, ABSENT_UNAPPROVED_C] }
+        session_type: { $ref: '#/components/schemas/ClassSessionType' }
+        session_title: { type: [string, 'null'], maxLength: 120 }
+        note: { type: [string, 'null'], maxLength: 1000 }
+
+    JlptImportPreview:
+      type: object
+      required: [preview_token, summary, items, conflicts, normalization_issues, can_confirm]
+      properties:
+        preview_token: { type: string }
+        summary: { type: object }
+        items: { type: array, items: { type: object } }
+        conflicts: { type: array, items: { type: object } }
+        normalization_issues: { type: array, items: { type: object } }
+        can_confirm: { type: boolean }
 
     Attendance:
       type: object
@@ -1281,6 +2811,26 @@ components:
           type: string
           format: date-time
 
+    TeacherAttendanceView:
+      type: object
+      description: Allow-listed Attendance projection returned to a pure TEACHER account.
+      properties:
+        id: { type: integer }
+        enrollment_class_id: { type: integer }
+        class_session_id: { type: integer }
+        source:
+          type: string
+          enum: [MANUAL, EXCEL_IMPORT, TEACHER_UPLOAD, AUTO_SCHEDULE]
+        teacher_status:
+          type: [string, 'null']
+          enum: [ATTENDED, ABSENT_APPROVED_A, LEAVE_B, ABSENT_UNAPPROVED_C, TEACHER_ABSENT_D, TECH_ERROR_E, null]
+        lesson_topic: { type: [string, 'null'] }
+        teacher_note: { type: [string, 'null'] }
+        cs_note: { type: [string, 'null'] }
+        teacher_submitted_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
     ImportBatch:
       type: object
       properties:
@@ -1292,7 +2842,7 @@ components:
           type: string
         import_type:
           type: string
-          enum: [STUDENT_ENROLLMENT, ATTENDANCE, TEACHER_ATTENDANCE]
+          enum: [WORKBOOK, STUDENT_ENROLLMENT, ATTENDANCE, TEACHER_ATTENDANCE, JLPT_LEARNING_LOG, GOOGLE_SHEET_SYNC, GOOGLE_SHEET_BACKUP]
         total_rows:
           type: integer
         success_rows:
@@ -1535,6 +3085,48 @@ components:
             sessionDate: { type: string, format: date }
             startTime: { type: [string, 'null'] }
             endTime: { type: [string, 'null'] }
+
+    TeacherStudentInfoResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: object
+          required: [items, total, page, pageSize, totalPages, maxRecordedSessions, maxTotalSessions]
+          properties:
+            items:
+              type: array
+              description: Rows already filtered and paginated by the backend.
+              items:
+                type: object
+                required: [enrollmentClassId, studentId, studentName, classId, sessions]
+                properties:
+                  enrollmentClassId: { type: integer }
+                  enrollmentId: { type: integer }
+                  studentId: { type: integer }
+                  studentCode: { type: string }
+                  studentName: { type: string }
+                  classId: { type: integer }
+                  classCode: { type: string }
+                  className: { type: string }
+                  courseType: { type: string }
+                  level: { type: string }
+                  totalSessions: { type: integer }
+                  note: { type: string }
+                  startDate: { type: [string, 'null'], format: date }
+                  csCode: { type: string }
+                  csName: { type: string }
+                  scheduleDays: { type: string }
+                  scheduleTime: { type: string }
+                  studyReportUrl: { type: string }
+                  sessions: { type: array, items: { type: object, additionalProperties: true } }
+            total: { type: integer, minimum: 0 }
+            page: { type: integer, minimum: 1 }
+            pageSize: { type: integer, minimum: 1, maximum: 200 }
+            totalPages: { type: integer, minimum: 0 }
+            maxRecordedSessions: { type: integer, minimum: 0 }
+            maxTotalSessions: { type: integer, minimum: 0 }
+        meta: { type: [object, 'null'] }
 
     TeacherSessionListResponse:
       type: object

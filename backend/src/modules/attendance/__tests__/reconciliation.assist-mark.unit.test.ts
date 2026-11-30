@@ -304,7 +304,11 @@ describe('markByTeacher — non-privileged path unchanged', () => {
 
     const result = await service.markByTeacher(attendanceId, { status: AttendanceStatus.ATTENDED }, TEACHER);
 
-    expect(result.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(result).not.toHaveProperty('reconciliation_state');
+    expect(mockPrisma.attendance.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: attendanceId },
+      data: expect.objectContaining({ reconciliation_state: ReconciliationState.PENDING_CS }),
+    }));
     // assertTeacherScope selects candidates for the actor's own user id.
     expect(mockPrisma.classTeacher.findMany).toHaveBeenCalledWith({
       where: { class_id: 5, teacher: { user_id: TEACHER.id } },

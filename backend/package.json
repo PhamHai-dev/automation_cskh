@@ -13,7 +13,7 @@
     "test:coverage": "node ./node_modules/jest/bin/jest.js --coverage",
     "test:zalo": "node ./node_modules/jest/bin/jest.js tests/__tests__/zalo-pool-fixes.test.ts tests/__tests__/zalo-service-fixes.test.ts --no-coverage",
     "verify:zalo": "node ./node_modules/ts-node/dist/bin.js --transpile-only scripts/verify-zalo-sync.ts",
-    "postinstall": "node ./node_modules/prisma/build/index.js generate"
+    "postinstall": "node ./node_modules/prisma/build/index.js generate --schema=./prisma/schema.prisma"
   },
   "dependencies": {
     "@evex/linejs": "npm:@jsr/evex__linejs@^3.5.0",
@@ -33,7 +33,9 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.4.0",
     "node-cron": "^4.6.0",
+    "qrcode": "1.5.4",
     "socket.io": "^4.8.3",
+    "undici": "7.30.1",
     "zca-js": "^2.2.0",
     "zod": "^3.22.2"
   },
@@ -47,9 +49,11 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.2.0",
     "@types/node": "^20.5.9",
+    "@types/qrcode": "1.5.6",
     "@types/supertest": "^7.2.1",
     "jest": "^30.5.1",
     "prisma": "^5.0.0",
+    "socket.io-client": "4.8.3",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.12",
     "ts-node-dev": "^2.0.0",

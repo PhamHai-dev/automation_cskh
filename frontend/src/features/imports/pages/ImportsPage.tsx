@@ -11,19 +11,19 @@ import { CsSheetBackupPanel } from '../components/CsSheetBackupPanel';
 import { AttendanceExcelImportPanel } from '../../attendance/components/AttendanceExcelImportPanel';
 import { importsApi } from '../api/imports.api';
 import { useAuth } from '../../../contexts/AuthContext';
-import { ChevronRight, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 
-type ImportTabValue = 'sheet-sync' | 'sheet-backup' | 'wizard' | 'attendance' | 'approval' | 'history';
+type ImportTabValue = 'sheet-backup' | 'wizard' | 'attendance' | 'approval' | 'history' | 'sheet-sync';
 
-const TAB_ORDER: ImportTabValue[] = ['sheet-sync', 'sheet-backup', 'wizard', 'attendance', 'approval', 'history'];
+const TAB_ORDER: ImportTabValue[] = ['sheet-backup', 'wizard', 'attendance', 'approval', 'history', 'sheet-sync'];
 
 const TAB_META: Record<ImportTabValue, { label: string; subtitle: string }> = {
   'sheet-sync': {
-    label: 'Đồng bộ dữ liệu học viên',
-    subtitle: 'Quản lý đồng bộ danh sách học viên từ Google Sheet về hệ thống theo mã CSKH',
+    label: 'Đồng bộ dữ liệu',
+    subtitle: 'Quản lý đồng bộ dữ liệu 4 luồng từ Google Sheet & File Excel',
   },
   'sheet-backup': {
-    label: 'Backup sổ CSKH & GV',
+    label: 'Sao lưu sổ CSKH & GV',
     subtitle: 'Quản lý sao lưu dữ liệu học viên, điểm danh CSKH và lịch dạy Giáo viên',
   },
   wizard: {
@@ -36,7 +36,7 @@ const TAB_META: Record<ImportTabValue, { label: string; subtitle: string }> = {
   },
   approval: {
     label: 'Phê duyệt nhập liệu',
-    subtitle: 'Xét duyệt các yêu cầu tạo mới và điều chuyển học viên từ nhân viên CSKH',
+    subtitle: 'Xét duyệt các yêu cầu tạo mới và điều chuyển học viên từ nhân viên CVHT',
   },
   history: {
     label: 'Lịch sử nhập',
@@ -57,11 +57,11 @@ export const ImportsPage: React.FC = () => {
 
   const allowedTabs = useMemo<ImportTabValue[]>(() => {
     if (isAdminOrManage) return TAB_ORDER;
-    if (isCS) return ['sheet-backup', 'wizard', 'attendance', 'history'];
+    if (isCS) return ['sheet-backup', 'wizard', 'attendance', 'history', 'sheet-sync'];
     return ['sheet-backup', 'attendance', 'history'];
   }, [isAdminOrManage, isCS]);
 
-  const defaultTab = allowedTabs[0];
+  const defaultTab: ImportTabValue = 'sheet-backup';
 
   const resolveAllowedTab = useCallback(
     (rawTab: string | null): ImportTabValue => {
@@ -140,18 +140,12 @@ export const ImportsPage: React.FC = () => {
   return (
     <PageContainer>
       <div className="space-y-5">
-        {/* Breadcrumb & Header */}
+        {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <nav className="flex items-center gap-1.5 text-xs text-slate-500 font-medium mb-1">
-              <span>Nhập xuất dữ liệu</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-slate-700 font-semibold">{currentMeta.label}</span>
-            </nav>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            <h1 className="text-2xl font-bold text-text-primary tracking-tight">
               {currentMeta.label}
             </h1>
-            <p className="text-sm text-slate-500 mt-0.5">{currentMeta.subtitle}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

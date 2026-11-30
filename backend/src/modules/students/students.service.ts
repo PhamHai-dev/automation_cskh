@@ -4,6 +4,8 @@ import {
   UpdateStudentDTO,
   StudentListQueryOptions,
   StudentListResult,
+  JlptAttendanceReportQueryOptions,
+  UpdateJlptAttendanceReportDTO,
 } from './students.types';
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { Prisma } from '@prisma/client';
@@ -13,6 +15,7 @@ import {
   normalizeScheduleTime,
 } from '../../shared/schedule/schedule-pattern';
 import { runStudentCareGroupAutoSync } from '../zalo/student-care-group.contract';
+import { recordAuditLogSafe } from '../activity-logs/audit-helper';
 
 class CustomError extends Error {
   status: number;
@@ -139,6 +142,21 @@ export class StudentsService {
         refreshLiveGroups: false,
         studentIds: [created.id],
       }).catch(() => null);
+
+      if (actor?.id) {
+        await recordAuditLogSafe({
+          userId: actor.id,
+          action: 'STUDENT_CREATED',
+          entityType: 'Student',
+          entityId: created.id,
+          afterData: {
+            full_name: created.full_name,
+            phone: created.phone ?? null,
+            email: created.email ?? null,
+            external_id: created.external_id ?? null,
+          },
+        });
+      }
     }
     return created;
   }
@@ -167,10 +185,89 @@ export class StudentsService {
         refreshLiveGroups: false,
         studentIds: [id],
       }).catch(() => null);
+
+      if (actor?.id && updated) {
+        await recordAuditLogSafe({
+          userId: actor.id,
+          action: 'STUDENT_UPDATED',
+          entityType: 'Student',
+          entityId: id,
+          beforeData: {
+            full_name: existing.full_name,
+            phone: existing.phone ?? null,
+            email: existing.email ?? null,
+            external_id: existing.external_id ?? null,
+            gender: existing.gender ?? null,
+            occupation: existing.occupation ?? null,
+            note: existing.note ?? null,
+          },
+          afterData: {
+            full_name: updated.full_name ?? existing.full_name,
+            phone: updated.phone ?? existing.phone ?? null,
+            email: updated.email ?? existing.email ?? null,
+            external_id: updated.external_id ?? existing.external_id ?? null,
+            gender: updated.gender ?? existing.gender ?? null,
+            occupation: updated.occupation ?? existing.occupation ?? null,
+            note: updated.note ?? existing.note ?? null,
+          },
+        });
+      }
       return updated;
     } catch (error) {
       if (isAccessDenied(error)) {
         await recordAccessDenied(actor, id, 'UPDATE', error);
+      }
+      throw error;
+    }
+  }
+
+  async softDeleteStudent(id: number, actor: AuthUser) {
+    if (!actor.roles.includes('ADMIN')) {
+      throw new CustomError('Chỉ Quản trị viên được xóa học viên', 403);
+    }
+
+    const existing = await this.repository.findById(id, actor);
+    if (!existing) {
+      throw new CustomError('Không tìm thấy học viên', 404);
+    }
+
+    const result = await this.repository.softDelete(id, actor.id);
+    await recordAuditLogSafe({
+      userId: actor.id,
+      action: 'STUDENT_SOFT_DELETED',
+      entityType: 'Student',
+      entityId: id,
+      beforeData: {
+        full_name: existing.full_name,
+        phone: existing.phone ?? null,
+        email: existing.email ?? null,
+        external_id: existing.external_id ?? null,
+        enrollment_ids: Array.isArray(existing.enrollments)
+          ? existing.enrollments.map((enrollment: any) => enrollment.id)
+          : [],
+      },
+      afterData: {
+        archived: true,
+        deleted_by_id: actor.id,
+      },
+    });
+    return result;
+  }
+
+  async getJlptAttendanceReport(options: JlptAttendanceReportQueryOptions) {
+    return this.repository.getJlptAttendanceReport(options);
+  }
+
+  async updateJlptAttendanceReport(
+    studentId: number,
+    data: UpdateJlptAttendanceReportDTO,
+    actor: AuthUser,
+  ) {
+    try {
+      return await this.repository.updateJlptAttendanceReport(studentId, data, actor);
+    } catch (error) {
+      if (isAccessDenied(error)) {
+        await recordAccessDenied(actor, studentId, 'UPDATE', error);
       }
       throw error;
     }

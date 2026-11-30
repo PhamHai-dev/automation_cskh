@@ -50,6 +50,7 @@ describe('care-group sync never deletes relations (owner ruling 2026-10-26)', ()
     if (staleStudents.length > 0) {
       const staleIds = staleStudents.map((s) => s.id);
       await prisma.zaloContactRelation.deleteMany({ where: { student_id: { in: staleIds } } });
+      await prisma.enrollment.deleteMany({ where: { student_id: { in: staleIds } } });
       await prisma.student.deleteMany({ where: { id: { in: staleIds } } });
     }
     await prisma.zaloAccount.deleteMany({
@@ -100,6 +101,16 @@ describe('care-group sync never deletes relations (owner ruling 2026-10-26)', ()
     studentAId = studentA.id;
     studentBId = studentB.id;
 
+    await prisma.enrollment.createMany({
+      data: [studentAId, studentBId].map(student_id => ({
+        student_id,
+        cs_id: csUserId,
+        program_type: 'KAIWA',
+        status: 'STUDYING',
+        total_sessions: 12,
+      })),
+    });
+
     // Three-null metadata FRIEND relations — the exact shape the old sweep
     // deleted (freshly created, not yet backfilled). Same student + different
     // student, plus one on the archived account (old sweep's second OR branch).
@@ -143,6 +154,7 @@ describe('care-group sync never deletes relations (owner ruling 2026-10-26)', ()
     }
     const studentIds = [studentAId, studentBId].filter((n) => n > 0);
     if (studentIds.length > 0) {
+      await prisma.enrollment.deleteMany({ where: { student_id: { in: studentIds } } });
       await prisma.student.deleteMany({ where: { id: { in: studentIds } } });
     }
     if (csUserId > 0) {

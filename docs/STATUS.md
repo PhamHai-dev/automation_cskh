@@ -1,5 +1,161 @@
 # Project Status
 
+## Tích hợp develop vào main — 2026-11-30
+
+- Migration `20261113064000_add_sheet_sync_history_prerequisites` bổ sung bảng và cột còn thiếu trước khi chuỗi migration cũ tạo index và khóa ngoại. Migration `20261130000000_add_enrollment_class_status_index` đồng bộ chỉ mục còn thiếu với Prisma schema.
+- Migration `20261120032000_align_excel_web_columns` xóa các cột đã bỏ khỏi hợp đồng import. Cần sao lưu database đích trước khi áp dụng. Các môi trường từng chạy DDL thủ công hoặc có migration thất bại cần đối chiếu schema và lịch sử Prisma trước khi triển khai.
+- Workbook dữ liệu nguồn được lưu ngoài Git. Để chạy đồng bộ file local, cung cấp workbook từ nguồn nội bộ hoặc tải lên qua cấu hình đồng bộ. Các workbook trong `docs/data/import/` và `docs/data/import_test/` là dữ liệu mẫu.
+- Xác minh trên MySQL 8 thử nghiệm: áp dụng đủ 30 migration, nâng cấp từ schema của main sau khi bổ sung prerequisite tháng 10, và giữ được dữ liệu kiểm chứng. Trên bản sao tái hiện migration index tháng 10 bị dở, dọn bốn index đã tạo từ lần lỗi trước, đánh dấu migration rollback và chạy lại thành công.
+- Backend 884/884 test, frontend 61/61 test, build hai ứng dụng và kiểm tra tham chiếu OpenAPI đều đạt. Chrome kiểm tra màn lịch dạy với dữ liệu mẫu ở 1440, 768 và 390 px.
+
+## Sửa tương thích frontend sau merge — 2026-11-25
+
+- Giữ bộ lọc learning/toolbar và menu cột absolute của local; bổ sung `embedded`/`showHeader` cho nơi dùng từ remote, bỏ phần fixed positioning ghép dở không được sử dụng.
+- Bổ sung align/wrap cho cột đối soát; scope và metadata bảng tại điểm danh/JLPT/đồng bộ. Giữ handler, quyền, rule lưu/xóa điểm danh và cấu trúc lớp/học viên.
+- Frontend production build (gồm TypeScript), 61/61 regression tests và `git diff --check` đạt. Thêm 2 test tương thích FilterBar; không bỏ hay nới lỏng test layout.
+- Lint vẫn bị chặn vì thiếu ESLint config từ trước; build cảnh báo bundle lớn hơn 500 kB. Không đổi backend/API/schema, không chạy migration, không push.
+- Browser read-only bằng phiên TEACHER: trang điểm danh tải được, menu cột mở/đóng, console không lỗi. Chỉ xác minh tại viewport thực tế 1604/942/626px; công cụ resize không đạt đúng 1440/768/390px, Inbox/admin không truy cập bằng role hiện tại. Chưa nghiệm thu responsive đầy đủ hoặc clipping menu ở viewport hẹp.
+
+## Thứ tự và khoảng cách bộ lọc — 2026-11-25
+
+- Hàng 2 ưu tiên Hiển thị + Cột hiển thị ở đầu, ngày/kỳ ở cuối và căn phải; bỏ nút khớp GV khỏi hàng 2 của hai chế độ điểm danh.
+- Hàng 1 dùng gap cố định và độ rộng co giãn, search rộng hơn điều kiện; không giãn khoảng trắng bằng space-between giữa từng ô.
+- Frontend regression 42/42 và production build (gồm TypeScript) đạt; menu cột trong learning panel mở từ đầu nhóm, có giới hạn chiều rộng. Lint vẫn bị chặn bởi ESLint config còn thiếu. Browser responsive chưa trực tiếp xác minh do lỗi navigation timeout ở lượt trước, không tự retry.
+- Không đổi backend/API/phân quyền hoặc dữ liệu nghiệp vụ trong lượt chỉnh layout này.
+
+## Bộ lọc học tập — cập nhật 2026-11-25
+
+- Một tiêu đề `Tìm kiếm & Bộ lọc`; công cụ ngay trên bảng đã chuyển vào hàng 2 chung với chế độ xem/thời gian, bao gồm tùy chọn cột theo yêu cầu bổ sung.
+- Hai điều kiện lịch/ngày học dùng checkbox có nhãn; hàng 3 luôn hiển thị cả khi chưa lọc. Điều kiện checkbox/chuyên cần có chip và reset chung.
+- Phạm vi: Học viên, Báo cáo học tập/JLPT, Học viên của tôi, Lớp học/Điểm danh. Các toolbar/filter ngoài nhóm không đổi.
+- Kiểm tra đạt: 39/39 frontend regression tests, 5/5 backend class-scope unit tests, backend typecheck, frontend production build và `git diff --check`. Browser desktop/tablet/mobile chưa thể mở do navigation timeout; lint chưa chạy được vì frontend thiếu ESLint config và backend thiếu executable `eslint` trong dependency hiện tại.
+- Không migration, không thay dữ liệu nghiệp vụ; tác vụ độc lập không bắt đầu/chuyển phase Zalo.
+
+## Điểm danh Theo lớp học — đồng nhất lớp 1:1 — 2026-11-24
+
+- Theo yêu cầu user, lớp 1:1 không còn gộp lớp/học viên vào một dòng: mọi mô hình có dòng lớp với số học viên + mở/thu gọn và dòng học viên bên dưới.
+- Điểm danh/ghi chú/JLPT nhập ở dòng học viên; dòng lớp giữ tổng hợp, bài học chung và thao tác lớp. Nút mở/thu gọn tất cả bao gồm 1:1; badge mô hình và dữ liệu giữ nguyên.
+- 22/22 frontend regression tests đạt (2 test mới cho hierarchy/expand all). Browser desktop/tablet/mobile chưa trực tiếp xác minh do lỗi CDP trước đó; không đánh dấu UI acceptance pass.
+
+## JLPT — sửa ô bị khóa với học viên đã chuyển lớp — 2026-11-24
+
+- Root cause đã xác minh: học viên trong ảnh thuộc EnrollmentClass TRANSFERRED nhưng API chỉ trả ACTIVE. User duyệt cho nhập tại đúng ca đã có Attendance chưa xóa.
+- Đã đồng bộ list/PATCH/bulk theo điều kiện ACTIVE hoặc TRANSFERRED + Attendance đúng session; giữ trạng thái xếp lớp, quyền lớp/CS và teacher assignment theo ngày ca.
+- Live teacher API trên clone QA: GET 200 chứa đúng dòng; PATCH 200, GET đọc lại đúng; khôi phục giá trị ban đầu 200 và xác nhận vẫn TRANSFERRED. Không chạm DB gốc.
+- Backend typecheck và 40/40 JLPT tests đạt. Browser UI vẫn chưa trực tiếp xác minh; cần tải lại trang để bỏ cache eligibility cũ.
+
+## JLPT — tiêu chí nhập trực tiếp trong bảng điểm danh — 2026-11-24
+
+- Theo yêu cầu mới, bỏ nút/modal Nhật ký JLPT khỏi màn điểm danh; thêm Chuẩn bị bài, Thái độ học tập, Bài tập về nhà, Số câu đúng ở cả Theo học viên và Theo lớp học (bao gồm dòng học viên con).
+- Mỗi ô dùng đúng class/session/enrollment-class, tự lưu một field; dùng chung dữ liệu tải một lần mỗi ca, nullable values, trạng thái lưu/lỗi/thử lại. Không tự tạo ca từ tiêu chí học tập.
+- CS/chế độ chỉ xem không sửa; khóa khi GV đánh dấu A/B/C/D/E hoặc ca bị hủy, giữ dữ liệu cũ. Kaiwa không có các cột mới khi lọc riêng.
+- Local dev hiện dùng DB clone `automation_cskh_jlpt_qa` đã migrate/backfill an toàn và bật feature flag; DB gốc chưa migrate. Các mục bên dưới là checkpoint lịch sử trước rollout clone.
+- Frontend typecheck/build đạt; 20/20 frontend tests đạt (6 regression mới). Lint bị chặn do thiếu ESLint config sẵn có.
+- Browser QA/persistence và desktop/tablet/mobile **chưa xác minh**: công cụ đọc DOM/chụp ảnh lỗi CDP/Playwright timeout. Không coi đây là bằng chứng UI đã pass.
+
+## Nhật ký học tập JLPT — Hoàn tất kế hoạch A–F — 2026-11-24
+
+- Đã hoàn tất contract/schema/template/ClassSession/learning record/UI và NKHT manual preview→resolve→confirm/export.
+- Google Sheet có flow `JLPT_LEARNING_LOG` multi-sheet với absolute-source semantics, run history/audit và hàng chờ chuẩn hóa theo data scope.
+- Sync history có tab Chờ chuẩn hóa; export round-trip dùng `O/X` + `[STATUS:...]`, không xuất `0.5X`; TEACHER bị cấm export/import.
+- Hardening cuối bổ sung task idempotency bằng unique pending key, rollback-safe transaction, shared Attendance post-commit lifecycle và ADMIN-only config/run sync; MANAGE chỉ resolve task trong scope.
+- Xác minh: backend typecheck, frontend build, Prisma validate, OpenAPI 83 paths/65 schemas/104 refs, 17/17 import-sync hardening tests và 51/51 JLPT/ClassSession regression tests, `git diff --check` đạt.
+- Rollout vẫn an toàn: `VITE_ENABLE_JLPT_LEARNING_LOG=false`; migration chưa apply và không ghi business data lên DB hiện tại.
+
+## Nhật ký học tập JLPT — Chặng C learning record & UI — 2026-11-24
+
+- Đã triển khai API list/PATCH một field/bulk transaction cho `JlptLearningRecord`, với AuditLog cùng transaction và không kích hoạt Attendance automation.
+- Enforce row-level scope cho CS/MANAGE, attendance privacy cho pure TEACHER, teacher assignment hiệu lực theo ngày buổi học và invariant class/session/enrollment.
+- UI JLPT có chế độ Theo buổi và Toàn khóa, autosave trạng thái từng ô, bulk có xác nhận, TEST highlight, CS read-only và khóa/ẩn tiêu chí khi vắng nhưng giữ dữ liệu DB.
+- Feature được gate mặc định bằng `VITE_ENABLE_JLPT_LEARNING_LOG=false`; migration JLPT vẫn chưa apply trên DB hiện tại.
+- Xác minh: backend typecheck, 44/44 regression test JLPT/ClassSession trong 3 suite, frontend production build, OpenAPI parse và diff check đạt. Browser responsive/Kaiwa QA còn chờ isolated migrated environment; frontend lint bị chặn vì chưa có ESLint config.
+
+## Nhật ký học tập JLPT — Chặng B template & ClassSession backend — 2026-11-24
+
+- Đã triển khai backend cho singleton template toàn cục: CRUD, preview/apply theo lớp, class template status, change request/approve/reject và chuyển `Class.program_type`.
+- Apply/approval chỉ cập nhật `ClassSession.session_type/session_title` đã tồn tại; không tạo/xóa session hoặc đổi ngày/giờ. Session thiếu/thừa được trả dưới dạng diff/cảnh báo.
+- RBAC/data scope đã enforce: ADMIN tạo/xóa; MANAGE chỉ đổi/duyệt template khi bao phủ mọi lớp JLPT; TEACHER chỉ gửi change request từ lớp được phân công; CS/TEACHER không sửa trực tiếp metadata template.
+- Bổ sung AuditLog cho tạo/sửa/xóa template, apply metadata, program transition và review request; khóa đổi `session_number` hoặc xóa session khi đã có dữ liệu JLPT.
+- Xác minh đạt: backend typecheck, 42/42 test trong 4 suite và `git diff --check`. Test persistence mới dùng mock vì database hiện tại chưa có migration JLPT.
+- Migration `20261123103000_add_jlpt_learning_log_foundation` vẫn **chưa chạy**; không ghi dữ liệu nghiệp vụ trên database hiện tại.
+
+## Nhật ký học tập JLPT — Chặng A contract & data foundation — 2026-11-23
+
+- Chặng A hoàn tất theo thiết kế một template JLPT singleton toàn cục: source-of-truth docs, OpenAPI, Prisma schema, migration thủ công và dry-run audit đã đồng bộ.
+- Q-017 đã RESOLVED: course code chỉ xét EnrollmentClass ACTIVE; level chỉ tự đề xuất khi class code và mọi active course code cùng chỉ về một N2–N5, ngoại lệ xử lý thủ công.
+- Audit chỉ đọc 1.399 lớp: 1.071 Kaiwa, 328 JLPT, 0 mixed/unknown; 7 level chuẩn, 243 level đề xuất an toàn, 78 level cần xử lý thủ công; active course code gồm 270 unique, 2 missing và 56 multiple.
+- Prisma format/validate, OpenAPI parse/ref, backend typecheck, 4/4 unit test, migration/write safety scan và `git diff --check` đều đạt. Tại thời điểm checkpoint Chặng A, các chặng API implementation, UI, import/export và Google Sheet sync chưa bắt đầu; hiện đã hoàn tất trong mục A–F phía trên.
+- Migration `20261123103000_add_jlpt_learning_log_foundation` **chưa chạy trên database hiện tại**; không có dữ liệu nghiệp vụ nào được ghi bởi Chặng A.
+
+## Lịch sử điểm danh riêng tư cho Giáo viên — 2026-11-23
+
+- Tài khoản thuần `TEACHER` chỉ thấy trạng thái do mình chấm trong `Lịch sử điểm danh`; bảng tháng dùng `1/A/B/C/D/E`, `–` khi ca đã có nhưng GV chưa chấm và `·` khi không có ca.
+- Nhật ký chỉ còn `Trạng thái của tôi`; drawer chỉ đọc hiển thị trạng thái GV, bài học, ghi chú GV và `cs_note`. Không có CSKH/final/reconciliation/admin resolution hoặc thao tác tạo/sửa/xóa/hàng loạt trong lịch sử.
+- Backend role-shape dữ liệu ở class/session/attendance và teacher tracking/write responses nên trường nhạy cảm không xuất hiện trong Network. Tài khoản đa vai trò giữ response/UI đặc quyền hiện hành.
+- Xác minh: presenter privacy 4/4 test pass; teacher-student-info 13/13 test pass. Backend typecheck và frontend build được chạy lại sau thay đổi cuối.
+
+
+## Phân cụm sidebar staff — 2026-11-20
+
+- Sidebar ADMIN được phân thành tám cụm: Tổng quan, Chăm sóc khách hàng, Đào tạo, Giáo viên, Đa kênh, Tự động hóa & Chiến dịch, Dữ liệu và Quản trị hệ thống.
+- MANAGE dùng cùng cấu trúc nhưng không có Người dùng & Phân quyền/Cấu hình hệ thống; CS không có Gói học và nhóm Giáo viên. Sidebar tài khoản chỉ có TEACHER giữ nguyên.
+- Thêm route `/teachers/schedule` và `/teachers/tasks` cho ADMIN/MANAGE; cả hai tái sử dụng màn hình hiện có và bắt buộc chọn giáo viên trước khi tải dữ liệu.
+- Route `/imports` vẫn hoạt động nhưng không xuất hiện trong sidebar theo quyết định sản phẩm.
+
+## Lưu trữ mềm học viên & chỉnh cột Thao tác — 2026-11-20
+
+- Trang Hồ sơ học viên đã bỏ nút `Chuyển CVHT` ở header và nút `Đổi CVHT` từng dòng; cột Thao tác không còn sticky.
+- Chỉ ADMIN thấy icon xóa và phải xác nhận. Backend `DELETE /api/v1/students/{studentId}` lưu `deleted_at/deleted_by_id`, không xóa Enrollment/Class/Attendance/Care/Messaging.
+- Các truy vấn product, dashboard, import điểm danh, Zalo/LINE và automation đã lọc Student lưu trữ; worker không lấy delivery đang chờ của học viên đã lưu trữ.
+- Import/Sheet Sync phát hiện mã học viên đã lưu trữ, đánh dấu lỗi hoặc từ chối thay vì cập nhật/phục hồi/tạo trùng; API tạo liên kết Zalo/LINE cũng kiểm tra Student active cho mọi vai trò.
+- Migration `20261120045500_add_student_soft_delete` đã được áp dụng riêng và đánh dấu hoàn tất ngày 2026-11-20 để sửa lỗi `GET /api/v1/students` trả `500` do database thiếu `deleted_at/deleted_by_id`; không chạy gộp các migration cũ đang chờ.
+- Xác minh sau sửa: đăng nhập ADMIN thành công; `GET /api/v1/students?page=1&pageSize=25` trả `200` với 25/2383 bản ghi; backend typecheck pass. Ba migration cũ `20261113064500_add_activity_history_indexes`, `20261117024000_unify_enrollment_package`, `20261120032000_align_excel_web_columns` vẫn chưa áp dụng.
+
+## Zalo/LINE: sửa kết nối và kiểm thử product — 2026-11-19
+
+- Đã chạy product local với MySQL hiện có, tắt worker/scheduler gửi tin. Không thay schema, migration hoặc dữ liệu nghiệp vụ.
+- QR LINE tạo PNG tại backend; lỗi tạo QR, timeout, hủy/thay thế phiên được xử lý rõ ràng. Sửa listener Zalo/LINE, định dạng tin LINE, room realtime và khôi phục subscription sau reconnect.
+- Bắt buộc token cho socket, tách room giữa hai nền tảng và bắt buộc chữ ký webhook OA; giữ nguyên scope chủ tài khoản.
+- 113/113 test liên quan pass; backend/frontend typecheck/build pass. Browser kiểm chứng gửi/nhận/reconnect Zalo và LINE, hai tab LINE, và Omnichannel với provider giả lập + DB/API/Socket.IO thật; QR LINE kiểm chứng bằng SDK thật, chưa quét QR/PIN.
+- Lint chưa chạy được do hạ tầng có sẵn: backend thiếu ESLint, frontend thiếu config. OpenAPI YAML đã parse thành công sau sửa một scalar mô tả cũ thiếu dấu nháy.
+- Chưa xác nhận delivery tới điện thoại thật, bù lịch sử mất kết nối, đồng bộ reaction/read receipt, dedup counters hay recovery DB → queue/broadcast. Chưa bật production automation.
+- Báo cáo chi tiết: `khao-sat/AI_REVIEW/10_ZALO_LINE_PRODUCT_FIX_VERIFICATION_2026-11-19.md`.
+
+## Không gian Giáo viên — 2026-11-17
+
+- Tài khoản chỉ có role `TEACHER` dùng sidebar riêng gồm Dashboard; Giảng dạy (Điểm danh, Lịch dạy, Việc cần xử lý, Học viên của tôi); Cá nhân (Thông báo, Hồ sơ giáo viên). Tài khoản đa vai trò giữ sidebar đầy đủ.
+- Dashboard giáo viên tổng hợp lịch hôm nay/buổi tiếp theo, việc chờ xác nhận, thông báo mới, số lớp và số học viên đang phụ trách từ API có scope hiện hành.
+- Route giáo viên chuẩn hóa dưới `/teacher/*`; alias route cũ vẫn redirect để giữ tương thích.
+- Thêm `GET/PATCH /api/v1/teachers/me`; giáo viên chỉ tự sửa `phone` và `email`, thay đổi có AuditLog.
+- Xác minh: backend typecheck pass; frontend production build pass; 5/5 unit test teachers pass; `git diff --check` pass. Browser QA pass ở desktop 1440×900, tablet 732px và viewport hẹp nhất công cụ hỗ trợ 627px; route mới, alias cũ, header link và drawer đều hoạt động, không có lỗi console hay tràn ngang. Frontend lint chưa chạy được vì repository chưa có ESLint config; build còn cảnh báo bundle lớn có sẵn.
+
+## Chuẩn hóa Gói học Kaiwa/JLPT — 2026-11-17
+
+- Đã thống nhất Kaiwa `Gói học` và JLPT `Gói SP` qua `Enrollment.package_id -> Package`; JLPT `Mã khóa học` lưu riêng tại `Enrollment.course_code`.
+- Đã cập nhật API tạo/sửa, import/backup workbook và cột Gói học chung ở cả Hồ sơ Học viên lẫn Báo cáo Học tập & Chăm sóc.
+- Migration dữ liệu đã được áp dụng ngày 2026-11-20 sau snapshot/preflight để xử lý lỗi tải dữ liệu. Đã đối chiếu đầy đủ field gốc/mã khóa học và package mapping; không reset DB, xem mục khôi phục ở đầu tài liệu.
+- Prisma schema format/validate đạt; bước generate từng bị chặn do DLL Prisma đang được process khác sử dụng. Backend/frontend/tests đang được xác minh lại sau chỉnh sửa.
+
+## Trung tâm Lịch sử hoạt động — 2026-11-13
+
+- Đã tái thiết kế `/activity-logs` thành trung tâm bốn view: thao tác Web, đồng bộ, sao lưu và đăng nhập; desktop dùng bảng, mobile dùng card, modal chi tiết responsive.
+- Filter, tab, trang, page size và từ khóa được lưu trong URL; từ khóa debounce 400ms; mặc định 7 ngày; preset Hôm nay/7/30 ngày/tùy chỉnh; page size 25/50/100.
+- Backend áp dụng data scope ADMIN/MANAGE/CS, chặn TEACHER; login chỉ ADMIN/MANAGE; rollback sync chỉ ADMIN/MANAGE và kiểm tra scope.
+- CSV xuất toàn bộ dữ liệu đã lọc của view hiện tại từ server, không chỉ trang đang xem; thời gian ghi rõ UTC+7.
+- Retention vật lý 30 ngày chạy 02:30 theo `Asia/Ho_Chi_Minh` cho audit/login/sync; không xóa file sao lưu vật lý; ghi một audit tổng hợp.
+- Đã thêm index Prisma và migration nhưng chưa chạy migration trên database.
+- Xác minh: backend typecheck pass; 14/14 activity backend tests pass; frontend production build pass; 14/14 frontend feature regression tests pass; `git diff --check` pass.
+- Browser QA pass ở desktop 1440×900, tablet khoảng 768px và mobile khoảng 390px cho bốn view, modal, refresh/export và responsive. Lint frontend chưa chạy được vì repository chưa có ESLint config.
+
+## Cập nhật nhãn sao lưu — 2026-11-10
+
+- Đã đổi nhãn hiển thị Backup → Sao lưu trong các trang Sheet/Excel liên quan; không đổi URL/API/logic/quyền hoặc dữ liệu.
+- Đã triển khai UI theo Q-014 được duyệt: sidebar/submenu là điều hướng chính, bảng phẳng theo cột, menu thao tác phụ, bộ lọc thu gọn, form và lịch sử đồng nhất.
+- Thiết kế hiện tại dùng header xanh nhạt, 4 KPI pastel và badge nhận diện luồng; không còn viền dọc màu hoặc dòng chi tiết xổ xuống. Thông tin kết nối/nơi lưu và phạm vi được đưa thành cột; cột Tự động chỉ còn công tắc.
+- Frontend typecheck + production build pass; có cảnh báo bundle lớn. Lint chưa chạy được vì repository chưa có cấu hình ESLint.
+- 9 kiểm thử render/static regression đạt; không thay thế kiểm thử E2E. Browser CDP timeout nên responsive/tương tác thực tế chưa xác minh. Không chạy đồng bộ/sao lưu thật.
+- Đây là tác vụ UI riêng, không chuyển trạng thái hoặc bắt đầu phase Zalo.
+
 ## Cập nhật đối soát điểm danh — 2026-10-11
 
 - Hàng chờ đối soát giờ được xác định đồng thời từ `reconciliation_state` và trạng thái thực tế hai phía, tránh hiển thị nhầm bản ghi cả GV lẫn CSKH chưa nhập trong Chờ CSKH.
@@ -24,6 +180,16 @@
 ## Blockers hiện tại
 
 Không có blocker kỹ thuật cho Phase 7.
+
+## Program-scoped care groups — 2026-11-20
+
+- Sau khi ghép commit remote `f1c410b`: giữ thay đổi cột học viên/CVHT và căn chỉnh bảng. Đã backup 2.374 students, 2.390 enrollments, 1.363 class_schedules trước migration remote `20261120032000_align_excel_web_columns` (thêm birth_year; bỏ các trường ngoài contract theo remote). Snapshot `scratch/db-recovery-2026-11-20/before-remote-column-migration.json` được giữ local; DB có 26 migrations.
+
+- Đã tách liên kết nhóm Zalo/LINE theo `student + account + program_type`: Kaiwa và JLPT không ghi đè nhau. Liên kết `ALL` chỉ dùng cho USER cá nhân dùng chung; GROUP legacy được đánh dấu cần xác định chương trình.
+- Matcher đọc mẫu tên từ AppSetting: Kaiwa mặc định `{csNumber} - {studentId} {studentName}`, JLPT thêm hậu tố tự do ở cuối. `VIPN4N5`, `N54Video` và nội dung tương tự đều hợp lệ; hậu tố không so với `Enrollment.level` hay trường học viên nào. Match dùng lõi CSKH + mã + tên học viên đã biết để xác định ranh giới hậu tố. Nhiều nhóm cùng khóa chuyển sang chọn thủ công.
+- Admin/Manage có hộp thoại cấu hình, xem trước và optimistic version; lưu có audit, không tự đổi tên nhóm, gửi tin hoặc chạy đồng bộ. Bảng Liên kết học viên và Danh bạ nhóm có lọc Kaiwa/JLPT, dòng theo chương trình, cảnh báo legacy/trùng và căn chỉnh cố định responsive.
+- Automation trigger/worker/broadcast chỉ dùng liên kết đúng chương trình hoặc USER dùng chung; queued group target được kiểm tra lại trước gửi. Manual selection được bảo vệ trong transaction và không ghi đè bởi matcher.
+- Migration `20261120080000_program_scoped_care_groups` đã backup và áp dụng; giữ nguyên ID/dữ liệu quan hệ cũ. Prisma format/validate/migrate status, backend typecheck/build, frontend build, 105 backend tests, 28 frontend tests và browser QA 1440/768/390 pass. Không bật worker, không gửi tin thật; đã khôi phục phiên local Zalo 5/LINE 13.
 
 ## Phase summary
 
@@ -52,3 +218,21 @@ Không có blocker kỹ thuật cho Phase 7.
 
 - API contract documentation: READY (`docs/api/openapi.yaml`, `docs/api/care.md`, `docs/api/dashboard.md`, `docs/api/imports.md`).
 - Sẵn sàng chuyển tiếp sang Phase 7 (Zalo technical spike).
+
+## 2026-11-25 — Dropdown nhập điểm danh đồng nhất
+
+- Theo học viên và Theo lớp dùng chung dropdown sáu trạng thái + `-`; không icon, màu theo trạng thái, trigger gọn theo nội dung.
+- Ô chưa chấm là `+`; bấm chỉ mở menu. Chọn trạng thái mới tạo/tái sử dụng ca và ghi điểm danh. Chọn `-` gỡ ca của học viên/phía hiện tại, giữ dữ liệu phía khác và học viên khác.
+- Typecheck pass; 38/38 frontend regression tests pass, gồm 5 test dropdown mới; git diff --check pass.
+- Lint bị chặn vì repository chưa có ESLint config. Browser desktop/tablet/mobile chưa nghiệm thu do navigation/CDP timeout. Không thay API/schema, không chạy migration hoặc thao tác dữ liệu thật.
+
+- Bổ sung kết quả: frontend production build PASS (cảnh báo bundle >500kB hiện hữu).
+
+### Chốt hiển thị mặc định — 2026-11-25
+
+Theo yêu cầu mới nhất, ô chưa điểm danh mặc định hiển thị `-` thay cho `+`. Bấm `-` mở dropdown; chọn trạng thái để lưu, chọn `-` để gỡ ca của học viên/phía hiện tại. Quy tắc này thay thế mô tả dấu + ở cập nhật trước, không đổi logic tạo/xóa hoặc phạm vi dữ liệu.
+
+### Cập nhật hiển thị trạng thái — 2026-11-25
+
+- Khi chưa điểm danh: chỉ hiển thị `-`.
+- Khi đã chọn trạng thái: hiển thị trạng thái đã chọn và thêm một `+` ngay bên cạnh để mở dropdown thêm ca tiếp theo.

@@ -13,6 +13,7 @@ import { CareTaskPriority, CareTaskStatus, CareLogOutcome, CareTaskType } from '
 import { AppError } from '../../middlewares/error.middleware';
 import { prisma } from '../../prisma/client';
 import { createHash } from 'crypto';
+import { recordAuditLogSafe } from '../activity-logs/audit-helper';
 
 /**
  * Deterministic, bounded dedupe key for note-driven auto tasks (C.6 idempotency).
@@ -24,6 +25,14 @@ import { createHash } from 'crypto';
 function noteTaskIdempotencyKey(enrollmentId: number, type: CareTaskType, note: string): string {
   const digest = createHash('sha1').update(note.trim()).digest('hex');
   return `auto-note:${type}:${enrollmentId}:${digest}`;
+}
+
+function utcStartOfDay(value?: string): Date | undefined {
+  return value ? new Date(`${value}T00:00:00.000Z`) : undefined;
+}
+
+function utcEndOfDay(value?: string): Date | undefined {
+  return value ? new Date(`${value}T23:59:59.999Z`) : undefined;
 }
 
 export class CareService {
@@ -64,15 +73,37 @@ export class CareService {
     throw new AppError(403, 'Bạn không có quyền truy cập dữ liệu chăm sóc học viên');
   }
 
-  private async assertEnrollmentAccess(enrollmentId: number, userId: number, roles: string[]) {
+  private async assertEnrollmentAccess(
+    enrollmentId: number,
+    userId: number,
+    roles: string[],
+    mode: 'READ' | 'WRITE' = 'WRITE',
+  ) {
     const enrollment = await this.repo.findEnrollmentById(enrollmentId);
     if (!enrollment) {
       throw new AppError(404, 'Không tìm thấy thông tin gói học');
     }
 
     const accessibleCSIds = await this.getAccessibleCSIds(userId, roles);
-    if (accessibleCSIds !== null && !accessibleCSIds.includes(enrollment.cs_id)) {
-      throw new AppError(403, 'Bạn không có quyền truy cập gói học này');
+    if (accessibleCSIds !== null) {
+      const isOwnerInScope = accessibleCSIds.includes(enrollment.cs_id);
+      const viewerIds: number[] = Array.isArray((enrollment as any).cs_viewers)
+        ? (enrollment as any).cs_viewers.map((v: any) => Number(v.cs_id))
+        : [];
+      const isViewerInScope = viewerIds.some((vid) => accessibleCSIds.includes(vid));
+
+      if (mode === 'READ') {
+        if (!isOwnerInScope && !isViewerInScope) {
+          throw new AppError(403, 'Bạn không có quyền truy cập gói học này');
+        }
+      } else {
+        if (!isOwnerInScope) {
+          if (isViewerInScope) {
+            throw new AppError(403, 'Học viên đã bàn giao sang CSKH khác, bạn chỉ có quyền xem');
+          }
+          throw new AppError(403, 'Bạn không có quyền truy cập gói học này');
+        }
+      }
     }
 
     return enrollment;
@@ -81,14 +112,14 @@ export class CareService {
   // --- CareLog Methods ---
 
   async getCareLogs(enrollmentId: number, userId: number, roles: string[]) {
-    await this.assertEnrollmentAccess(enrollmentId, userId, roles);
+    await this.assertEnrollmentAccess(enrollmentId, userId, roles, 'READ');
     return this.repo.findCareLogsByEnrollmentId(enrollmentId);
   }
 
   async createCareLog(enrollmentId: number, dto: CreateCareLogDTO, userId: number, roles: string[]) {
-    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles);
+    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles, 'WRITE');
 
-    return this.repo.createCareLog({
+    const created = await this.repo.createCareLog({
       enrollment_id: enrollmentId,
       cs_id: enrollment.cs_id,
       after_session_number: dto.after_session_number,
@@ -96,6 +127,23 @@ export class CareService {
       content: dto.content,
       created_by_id: userId,
     });
+
+    if (created?.id && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_LOG_CREATED',
+        entityType: 'CareLog',
+        entityId: created.id,
+        afterData: {
+          enrollment_id: enrollmentId,
+          after_session_number: dto.after_session_number ?? null,
+          outcome: dto.outcome ?? null,
+          content: dto.content ?? null,
+        },
+      });
+    }
+
+    return created;
   }
 
   // --- CareTask Methods ---
@@ -116,15 +164,15 @@ export class CareService {
       assignedToIds = [filter.assigned_to_id];
     }
 
-    let dueBefore: Date | undefined;
-    let dueAfter: Date | undefined;
+    let dueBefore = utcEndOfDay(filter.due_to);
+    let dueAfter = utcStartOfDay(filter.due_from);
     const now = new Date();
 
     if (filter.due_filter === 'overdue') {
       dueBefore = now;
     } else if (filter.due_filter === 'today') {
       const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+      const endOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
       dueAfter = startOfDay;
       dueBefore = endOfDay;
     } else if (filter.due_filter === 'this_week') {
@@ -132,30 +180,34 @@ export class CareService {
       dueBefore = endOfWeek;
     }
 
+    const repositoryFilter = {
+      assignedToIds,
+      enrollmentIds: filter.enrollment_id ? [filter.enrollment_id] : undefined,
+      search: filter.search,
+      programType: filter.program_type,
+      status: filter.status,
+      priority: filter.priority,
+      type: filter.type,
+      dueBefore,
+      dueAfter,
+      createdBefore: utcEndOfDay(filter.created_to),
+      createdAfter: utcStartOfDay(filter.created_from),
+    };
+    const limit = filter.pageSize || filter.limit || 25;
+    const offset = filter.offset || 0;
+
     const [items, total] = await Promise.all([
-      this.repo.findCareTasks({
-        assignedToIds,
-        enrollmentIds: filter.enrollment_id ? [filter.enrollment_id] : undefined,
-        status: filter.status,
-        priority: filter.priority,
-        type: filter.type,
-        dueBefore,
-        dueAfter,
-        limit: filter.limit || 20,
-        offset: filter.offset || 0,
-      }),
-      this.repo.countCareTasks({
-        assignedToIds,
-        enrollmentIds: filter.enrollment_id ? [filter.enrollment_id] : undefined,
-        status: filter.status,
-        priority: filter.priority,
-        type: filter.type,
-        dueBefore,
-        dueAfter,
-      }),
+      this.repo.findCareTasks({ ...repositoryFilter, limit, offset }),
+      this.repo.countCareTasks(repositoryFilter),
     ]);
 
-    return { items, total };
+    return {
+      items,
+      total,
+      page: filter.page || Math.floor(offset / limit) + 1,
+      pageSize: limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
   }
 
   async getCareTaskById(id: number, userId: number, roles: string[]) {
@@ -173,12 +225,12 @@ export class CareService {
   }
 
   async createCareTask(dto: CreateCareTaskDTO, userId: number, roles: string[]) {
-    const enrollment = await this.assertEnrollmentAccess(dto.enrollment_id, userId, roles);
+    const enrollment = await this.assertEnrollmentAccess(dto.enrollment_id, userId, roles, 'WRITE');
 
     const assignedToId = dto.assigned_to_id || enrollment.cs_id || userId;
     const dueAt = dto.due_at ? new Date(dto.due_at) : undefined;
 
-    return this.repo.createCareTask({
+    const created = await this.repo.createCareTask({
       enrollment_id: dto.enrollment_id,
       assigned_to_id: assignedToId,
       type: dto.type,
@@ -187,10 +239,29 @@ export class CareService {
       due_at: dueAt,
       priority: dto.priority || CareTaskPriority.NORMAL,
     });
+
+    if (created?.id && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_TASK_CREATED',
+        entityType: 'CareTask',
+        entityId: created.id,
+        afterData: {
+          enrollment_id: dto.enrollment_id,
+          assigned_to_id: assignedToId,
+          type: dto.type,
+          title: dto.title ?? null,
+          note: dto.note ?? null,
+          priority: dto.priority || CareTaskPriority.NORMAL,
+        },
+      });
+    }
+
+    return created;
   }
 
   async updateCareTask(id: number, dto: UpdateCareTaskDTO, userId: number, roles: string[]) {
-    await this.getCareTaskById(id, userId, roles);
+    const before = await this.getCareTaskById(id, userId, roles);
 
     const updateData: any = {};
     if (dto.assigned_to_id !== undefined) updateData.assigned_to_id = dto.assigned_to_id;
@@ -201,22 +272,55 @@ export class CareService {
     if (dto.priority !== undefined) updateData.priority = dto.priority;
     if (dto.status !== undefined) updateData.status = dto.status;
 
-    return this.repo.updateCareTask(id, updateData);
+    const updated = await this.repo.updateCareTask(id, updateData);
+    if (updated && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_TASK_UPDATED',
+        entityType: 'CareTask',
+        entityId: id,
+        beforeData: before,
+        afterData: updated,
+      });
+    }
+    return updated;
   }
 
   async completeCareTask(id: number, userId: number, roles: string[]) {
-    await this.getCareTaskById(id, userId, roles);
-    return this.repo.updateCareTask(id, {
+    const before = await this.getCareTaskById(id, userId, roles);
+    const updated = await this.repo.updateCareTask(id, {
       status: CareTaskStatus.DONE,
       completed_at: new Date(),
     });
+    if (updated && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_TASK_COMPLETED',
+        entityType: 'CareTask',
+        entityId: id,
+        beforeData: { status: before.status, enrollment_id: before.enrollment_id },
+        afterData: { status: CareTaskStatus.DONE, enrollment_id: before.enrollment_id },
+      });
+    }
+    return updated;
   }
 
   async cancelCareTask(id: number, userId: number, roles: string[]) {
-    await this.getCareTaskById(id, userId, roles);
-    return this.repo.updateCareTask(id, {
+    const before = await this.getCareTaskById(id, userId, roles);
+    const updated = await this.repo.updateCareTask(id, {
       status: CareTaskStatus.CANCELLED,
     });
+    if (updated && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_TASK_CANCELLED',
+        entityType: 'CareTask',
+        entityId: id,
+        beforeData: { status: before.status, enrollment_id: before.enrollment_id },
+        afterData: { status: CareTaskStatus.CANCELLED, enrollment_id: before.enrollment_id },
+      });
+    }
+    return updated;
   }
 
   // --- CareMilestoneConfig Methods ---
@@ -241,8 +345,8 @@ export class CareService {
     userId: number,
     roles: string[]
   ) {
-    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles);
-    return this.repo.upsertCareLogBySession({
+    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles, 'WRITE');
+    const saved = await this.repo.upsertCareLogBySession({
       enrollment_id: enrollmentId,
       after_session_number: sessionNumber,
       content: dto.content,
@@ -250,6 +354,23 @@ export class CareService {
       userId,
       csId: enrollment.cs_id,
     });
+
+    if (saved?.id && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'CARE_LOG_UPSERTED',
+        entityType: 'CareLog',
+        entityId: saved.id,
+        afterData: {
+          enrollment_id: enrollmentId,
+          after_session_number: sessionNumber,
+          outcome: dto.outcome ?? null,
+          content: dto.content ?? null,
+        },
+      });
+    }
+
+    return saved;
   }
 
   // --- Update Enrollment Care Fields ---
@@ -260,7 +381,7 @@ export class CareService {
     userId: number,
     roles: string[]
   ) {
-    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles);
+    const enrollment = await this.assertEnrollmentAccess(enrollmentId, userId, roles, 'WRITE');
 
     const updateData: any = {};
     if (dto.study_report_url !== undefined) updateData.study_report_url = dto.study_report_url;
@@ -305,7 +426,27 @@ export class CareService {
       }
     }
 
-    return this.repo.updateEnrollmentCareFields(enrollmentId, updateData);
+    const updated = await this.repo.updateEnrollmentCareFields(enrollmentId, updateData);
+    if (updated && userId) {
+      await recordAuditLogSafe({
+        userId,
+        action: 'ENROLLMENT_CARE_UPDATED',
+        entityType: 'Enrollment',
+        entityId: enrollmentId,
+        beforeData: {
+          study_report_url: enrollment.study_report_url ?? null,
+          exchange_info: enrollment.exchange_info ?? null,
+          callback_note: enrollment.callback_note ?? null,
+          hot_issue_note: enrollment.hot_issue_note ?? null,
+          post_course_care: enrollment.post_course_care ?? null,
+        },
+        afterData: {
+          ...updateData,
+          enrollment_id: enrollmentId,
+        },
+      });
+    }
+    return updated;
   }
 
   // --- Attendance Notification Methods ---

@@ -3,6 +3,7 @@ import path from 'path';
 import ExcelJS from 'exceljs';
 import { ImportBatchStatus, ImportRowStatus, ImportType, AttendanceStatus, AttendanceSource, EnrollmentStatus, EnrollmentClassStatus, ImportCreateRequestStatus, Prisma, CareLogOutcome, ReconciliationState } from '@prisma/client';
 import { prisma } from '../../prisma/client';
+import { LEGACY_CLASS_SCALAR_SELECT, LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
 import { ImportsRepository } from './imports.repository';
 import { SheetPreviewData, UploadResponse, ValidationReport, ValidationErrorItem, ValidationWarningItem, SaveMappingDTO, ImportBatchSummary, RequestActor, ReconcileItem, ReconcileClassification, LogicalSheet, MonthAttendanceBlock } from './imports.types';
 import { AppError } from '../../middlewares/error.middleware';
@@ -17,7 +18,6 @@ import {
   inferCareLogOutcome,
   normalizeExternalId,
   normalizePhone,
-  parseJlptAttendedSessions,
   parseJlptSettingsSheet,
 } from './sheet-sync.parser';
 
@@ -182,18 +182,12 @@ export class ImportsService {
       } else if (lower === 'cvht' || lower.includes('cvht') || lower.includes('cố vấn')) {
         suggestedMapping['cvht_code'] = colLetter;
       } else if (lower.includes('mã khóa học') || lower.includes('mã khoá học')) {
-        suggestedMapping['package_code'] = colLetter;
+        suggestedMapping['course_code'] = colLetter;
       } else if (lower.includes('gói sp') || lower.includes('gói sản phẩm')) {
-        suggestedMapping['level'] = colLetter;
-        if (!suggestedMapping['package_code']) {
-          suggestedMapping['package_code'] = colLetter;
-        }
+        suggestedMapping['package_code'] = colLetter;
       } else if (lower === 'mã gói') {
         if (!suggestedMapping['class_model']) {
           suggestedMapping['class_model'] = colLetter;
-        }
-        if (!suggestedMapping['package_code']) {
-          suggestedMapping['package_code'] = colLetter;
         }
       } else if (lower.includes('gói học') || lower === 'gói' || lower.startsWith('gói')) {
         suggestedMapping['package_code'] = colLetter;
@@ -231,9 +225,6 @@ export class ImportsService {
         suggestedMapping['paid_at'] = colLetter;
       } else if (lower === 'mã lớp') {
         suggestedMapping['class_code'] = colLetter;
-        if (!suggestedMapping['class_name']) {
-          suggestedMapping['class_name'] = colLetter;
-        }
       } else if (lower.includes('tên lớp') || lower === 'lớp' || lower.includes('lớp học') || lower.startsWith('lớp')) {
         suggestedMapping['class_name'] = colLetter;
       } else if (lower.includes('báo cáo học tập')) {
@@ -1042,16 +1033,32 @@ export class ImportsService {
         }
       }
 
-      const student = externalId ? await prisma.student.findUnique({
+      const matchedStudent = externalId ? await prisma.student.findUnique({
         where: { external_id: externalId },
         include: {
           enrollments: {
             where: { package: { code: packageCode } },
-            include: { package: true, cs: true, enrollment_classes: { include: { class: { include: { class_teachers: { include: { teacher: true } } } } } } },
+            include: {
+              package: true,
+              cs: true,
+              enrollment_classes: {
+                include: {
+                  class: {
+                    select: {
+                      ...LEGACY_CLASS_SCALAR_SELECT,
+                      class_teachers: { include: { teacher: true } },
+                    },
+                  },
+                },
+              },
+            },
             orderBy: { created_at: 'desc' },
           },
         },
       }) : null;
+      const archivedStudent = matchedStudent?.deleted_at ? matchedStudent : null;
+      const student = matchedStudent && !matchedStudent.deleted_at ? matchedStudent : null;
+      if (archivedStudent) errors.push('Học viên đã được lưu trữ, không thể nhập hoặc cập nhật');
       const pkg = packageCode ? await prisma.package.findUnique({ where: { code: packageCode } }) : null;
       const enrollment = student?.enrollments[0];
       if (student && student.enrollments.length > 1) errors.push('Có nhiều ghi danh cùng ID + Gói học');
@@ -1464,7 +1471,12 @@ export class ImportsService {
           const snap: any = item.snapshot;
 
           // 1. Student
-          let student = await tx.student.findUnique({ where: { external_id: item.externalId } });
+          let student = await tx.student.findUnique({
+            where: { external_id: item.externalId },
+          });
+          if (student?.deleted_at) {
+            throw new AppError(409, 'Học viên đã được lưu trữ, không thể nhập hoặc cập nhật');
+          }
           if (!student) {
             student = await tx.student.create({
               data: {
@@ -1492,8 +1504,8 @@ export class ImportsService {
             });
           }
 
-          // 2. Package
-          const courseSetting = jlptSettingsMap.get(item.packageCode.toUpperCase());
+          const courseSettingKey = String(snap.course_code || item.packageCode).trim().toUpperCase();
+          const courseSetting = jlptSettingsMap.get(courseSettingKey);
           const resolvedTotalSessions = Number(snap.total_sessions) || courseSetting?.totalSessions || 30;
           let pkg = await tx.package.findUnique({ where: { code: item.packageCode } });
           if (!pkg) {
@@ -1525,7 +1537,7 @@ export class ImportsService {
           // 5. Enrollment
           let enrollment = await tx.enrollment.findFirst({
             where: { student_id: student.id, package_id: pkg.id },
-            include: { enrollment_classes: { include: { class: true }, orderBy: { sequence_no: 'desc' } } },
+            include: { enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } }, orderBy: { sequence_no: 'desc' } } },
             orderBy: { created_at: 'desc' },
           });
 
@@ -1544,7 +1556,8 @@ export class ImportsService {
                 course_content: snap.course_content || null,
                 payment_status: snap.payment_status || null,
                 course_teacher_type: snap.course_teacher_type || null,
-                level: snap.level || null,
+                level: detectedProgramType === 'JLPT' ? null : snap.level || null,
+                course_code: detectedProgramType === 'JLPT' && snap.course_code ? String(snap.course_code).trim() : null,
                 total_sessions: resolvedTotalSessions,
                 class_model: snap.class_model || null,
                 sales_note: snap.sales_note || null,
@@ -1562,7 +1575,7 @@ export class ImportsService {
                 attended_previous_years: snap.attended_previous_years !== undefined && snap.attended_previous_years !== '' ? Number(snap.attended_previous_years) : 0,
                 external_synced_at: new Date(),
               },
-              include: { enrollment_classes: { include: { class: true } } },
+              include: { enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } } },
             });
           } else {
             // Overwrite enrollment: blank cell sets to null per Decision 4
@@ -1571,7 +1584,12 @@ export class ImportsService {
               total_sessions: Number(snap.total_sessions) || courseSetting?.totalSessions || enrollment.total_sessions,
               external_remaining_sessions: snap.remaining_sessions !== undefined && snap.remaining_sessions !== '' ? Number(snap.remaining_sessions) : null,
               attended_previous_years: snap.attended_previous_years !== undefined && snap.attended_previous_years !== '' ? Number(snap.attended_previous_years) : enrollment.attended_previous_years,
-              level: snap.level !== undefined ? (snap.level || null) : enrollment.level,
+              level: detectedProgramType === 'JLPT'
+                ? enrollment.level
+                : snap.level !== undefined ? (snap.level || null) : enrollment.level,
+              course_code: detectedProgramType === 'JLPT' && snap.course_code !== undefined
+                ? (snap.course_code ? String(snap.course_code).trim() : null)
+                : enrollment.course_code,
               status: snap.status ? this.statusFromText(snap.status) : enrollment.status,
               start_date: snap.start_date !== undefined ? this.parseExcelDate(snap.start_date) : enrollment.start_date,
               end_date: snap.end_date !== undefined ? this.parseExcelDate(snap.end_date) : enrollment.end_date,
@@ -1626,7 +1644,7 @@ export class ImportsService {
                 sequence_no: (ec?.sequence_no || 0) + 1,
                 status: EnrollmentClassStatus.ACTIVE,
               },
-              include: { class: true },
+              include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } },
             });
           }
 
@@ -1793,7 +1811,6 @@ export class ImportsService {
       }
 
       const jlptSettingsMap = parseJlptSettingsSheet(workbook);
-      const jlptAttendedMap = parseJlptAttendedSessions(workbook);
       const isJlptSheet = Boolean(
         worksheet.name.toLowerCase().includes('jlpt') ||
         workbook.getWorksheet('Data JLPT_Inhouse')
@@ -1858,9 +1875,9 @@ export class ImportsService {
             note,
           });
 
-          // 2. Package & total sessions (check JLPT Setting sheet if available)
-          const packageCode = getColVal('package_code') || getColVal('level') || 'DEFAULT';
-          const courseSetting = jlptSettingsMap.get(packageCode.toUpperCase());
+          const packageCode = getColVal('package_code') || 'DEFAULT';
+          const courseCode = getColVal('course_code');
+          const courseSetting = jlptSettingsMap.get((courseCode || packageCode).toUpperCase());
           const totalSessionsRaw = parseInt(getColVal('total_sessions') || '', 10);
           const totalSessions = !isNaN(totalSessionsRaw) && totalSessionsRaw > 0
             ? totalSessionsRaw
@@ -1881,10 +1898,9 @@ export class ImportsService {
           const endDate = this.parseExcelDate(getColVal('end_date'));
           const paidAt = this.parseExcelDate(getColVal('paid_at'));
           const remainingSessionsRaw = parseInt(getColVal('remaining_sessions') || '', 10);
-          const jlptAttended = extId ? jlptAttendedMap.get(extId) : undefined;
           const remainingSessions = !isNaN(remainingSessionsRaw)
             ? remainingSessionsRaw
-            : (jlptAttended !== undefined ? Math.max(0, totalSessions - jlptAttended) : totalSessions);
+            : null;
 
           // 4. Create Enrollment
           const saleRaw = getColVal('sale_name');
@@ -1896,7 +1912,9 @@ export class ImportsService {
 
           const courseContent = getColVal('course_content');
           const programMetadata: Record<string, any> = {};
-          if (courseContent) programMetadata.tuition_fee = courseContent;
+          if (detectedProgramType === 'JLPT' && courseContent) {
+            programMetadata.tuition_fee = courseContent;
+          }
 
           const enrollment = await this.repo.createEnrollment({
             external_id: extId || undefined,
@@ -1909,10 +1927,11 @@ export class ImportsService {
             sale_id: saleId,
             sale_name: saleRaw,
             student_source_status: getColVal('student_source_status'),
-            course_content: courseContent,
+            course_content: detectedProgramType === 'KAIWA' ? courseContent : null,
             payment_status: getColVal('payment_status'),
             course_teacher_type: getColVal('course_teacher_type'),
-            level: getColVal('level'),
+            level: detectedProgramType === 'JLPT' ? null : getColVal('level'),
+            course_code: detectedProgramType === 'JLPT' ? (courseCode || null) : null,
             total_sessions: totalSessions,
             class_model: getColVal('class_model'),
             sales_note: salesNote,
@@ -1930,8 +1949,15 @@ export class ImportsService {
           });
 
           // 5. Class & EnrollmentClass
-          const className = getColVal('class_name') || getColVal('class_code') || `Lớp ${student.full_name}`;
-          const cls = await this.repo.createClassIfNotExist(className, getColVal('level') || undefined, classifyClassModel(getColVal('class_model')));
+          const sourceClassName = getColVal('class_name');
+          const sourceClassCode = getColVal('class_code');
+          const className = sourceClassName || `Lớp nhập ${extId || student.id}-${r}`;
+          const cls = await this.repo.createClassIfNotExist(
+            className,
+            getColVal('level') || undefined,
+            classifyClassModel(getColVal('class_model')),
+            sourceClassCode
+          );
 
           await this.repo.createEnrollmentClass({
             enrollment_id: enrollment.id,
@@ -2495,15 +2521,19 @@ export class ImportsService {
     const saleId = saleRecord ? saleRecord.id : null;
     const saleName = snapshot?.sale_name ? String(snapshot.sale_name).trim() : null;
 
-    const existing = await prisma.student.findUnique({
+    const matchedStudent = await prisma.student.findUnique({
       where: { external_id: before.external_id },
       include: {
         enrollments: {
           where: { package_id: pkg.id },
-          include: { enrollment_classes: { include: { class: true } } },
+          include: { enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } } },
         },
       },
     });
+    if (matchedStudent?.deleted_at) {
+      throw new AppError(409, 'Học viên đã được lưu trữ, không thể phê duyệt yêu cầu nhập');
+    }
+    const existing = matchedStudent;
 
     if (existing && existing.enrollments.length > 0) {
       // Approved transfer of existing enrollment

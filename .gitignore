@@ -1,4 +1,5 @@
 node_modules/
+/scratch/db-recovery-*/
 dist/
 build/
 .env
@@ -22,3 +23,10 @@ backups/
 docs/khao-sat.zip
 docs/khao-sat/**/*.zip
 backend/out/
+/.tmp_token
+/backend/.test-token
+/jlpt-audit-latest.json
+/docs/data/import_data/*.xlsx
+/frontend/*.tsbuildinfo
+/frontend/vite.config.js
+/frontend/vite.config.d.ts

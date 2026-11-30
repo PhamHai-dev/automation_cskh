@@ -19,7 +19,7 @@ describe('student workbook export scope (mock DB)', () => {
     db.classTeacher.findMany.mockResolvedValue([{ class_id: 7 }]);
     db.manageAssignment.findMany.mockResolvedValue([{ cs_group: { members: [{ user_id: 11 }] } }]);
     db.student.findMany.mockImplementation(async ({ where }: any) => {
-      const scope = where?.enrollments.some;
+      const scope = where?.enrollments?.some;
       if (!scope) return fixtures;
       return fixtures.filter(s => s.enrollments.some(e => {
         if (scope.cs_id !== undefined) return typeof scope.cs_id === 'number' ? e.cs_id === scope.cs_id : scope.cs_id.in.includes(e.cs_id);

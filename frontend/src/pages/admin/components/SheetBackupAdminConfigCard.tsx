@@ -1,3 +1,4 @@
+import '../../../features/imports/styles/data-management.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiClient } from '../../../api/client';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../../components/ui/Card';
@@ -193,8 +194,8 @@ const ColInputCell: React.FC<ColInputCellProps> = ({ col, defaultCol, disabled, 
               commit();
             }
           }}
-          className={`w-16 px-2 py-1 border rounded-lg text-xs font-mono font-bold uppercase bg-white focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-slate-50 disabled:text-slate-400 ${
-            hasConflict ? 'border-rose-400 ring-2 ring-rose-200 text-rose-700' : 'border-slate-300 text-slate-800'
+          className={`w-16 px-2 py-1 border rounded-lg text-xs font-mono font-bold uppercase bg-surface focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-surface-subtle disabled:text-text-muted ${
+            hasConflict ? 'border-rose-400 ring-2 ring-rose-200 text-rose-700' : 'border-border-strong text-text-primary'
           }`}
           title="Nhập chữ cái cột (A, B, ... AA, BH) hoặc số thứ tự cột"
         />
@@ -476,7 +477,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
         setUpdatedAt((data.columnConfig as any)?.updatedAt ?? new Date().toISOString());
       }
       if (data?.serviceAccount) setServiceAccount(data.serviceAccount);
-      toast.success('Đã lưu cấu hình cột Web → Sheet Backup cho cả 2 chương trình!');
+      toast.success('Đã lưu cấu hình cột Web → Sheet sao lưu cho cả 2 chương trình!');
     } catch (err: any) {
       toast.error(
         err.response?.data?.error?.message ||
@@ -517,13 +518,13 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
   const saReady = Boolean(serviceAccount?.configured);
 
   return (
-    <div className="space-y-6 max-w-6xl">
+    <div className="data-workspace data-connection space-y-5">
       {/* ============================ KHỐI 1: SERVICE ACCOUNT ============================ */}
-      <Card className="border-border/80 bg-surface shadow-soft">
+      <Card className="border-border bg-surface shadow-none">
         <CardHeader className="border-b border-border/60 pb-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-surface-muted text-text-secondary flex items-center justify-center shrink-0 border border-border">
                 <KeyRound className="w-5 h-5" />
               </div>
               <div>
@@ -539,7 +540,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                   )}
                 </CardTitle>
                 <CardDescription className="text-xs sm:text-sm mt-0.5">
-                  Key dùng chung cho <strong>Đồng bộ Google Sheet → Web</strong> và <strong>Backup Web → Sheet</strong>.
+                  Key dùng chung cho <strong>Đồng bộ Google Sheet → Web</strong> và <strong>Sao lưu Web → Sheet</strong>.
                   Chỉ tài khoản <strong>ADMIN</strong> được cấu hình tại trang này.
                 </CardDescription>
               </div>
@@ -567,29 +568,29 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
               {saReady && serviceAccount?.clientEmail ? (
                 <>
                   <span className="text-text-muted font-semibold">Client Email:</span>
-                  <code className="px-2 py-0.5 bg-white border border-slate-200 rounded font-mono text-[11px] font-bold text-indigo-700">
+                  <code className="px-2 py-0.5 bg-surface border border-border rounded font-mono text-[11px] font-bold text-text-secondary">
                     {serviceAccount.clientEmail}
                   </code>
                   <button
                     type="button"
                     onClick={handleCopyEmail}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-semibold text-[11px] transition-colors cursor-pointer"
-                    title="Copy Email để cấp quyền Editor (Người chỉnh sửa) trên Google Sheet đích"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-primary-soft hover:bg-surface-muted text-primary font-semibold text-[11px] transition-colors cursor-pointer"
+                    title="Sao chép email để cấp quyền chỉnh sửa trên Google Sheet đích"
                   >
                     <Copy className="w-3 h-3" />
-                    Copy Email để cấp quyền Editor (Người chỉnh sửa)
+                    Sao chép email để cấp quyền chỉnh sửa
                   </button>
                 </>
               ) : (
-                <span className="text-slate-600 flex items-center gap-1.5">
-                  <Info className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-text-secondary flex items-center gap-1.5">
+                  <Info className="w-3.5 h-3.5 text-text-muted" />
                   Chưa gắn Service Account JSON — hệ thống vẫn xuất file Excel chuẩn trên server, nhưng chưa đẩy được
                   lên Google Sheet.
                 </span>
               )}
               {serviceAccount?.projectId && (
                 <span className="text-text-muted font-semibold ml-1">
-                  Project ID: <code className="font-mono text-[11px] text-slate-700">{serviceAccount.projectId}</code>
+                  Project ID: <code className="font-mono text-[11px] text-text-secondary">{serviceAccount.projectId}</code>
                 </span>
               )}
             </div>
@@ -608,11 +609,11 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
 
         {showSaEditor && isAdmin && (
           <CardContent className="p-5 sm:p-6 pt-5 space-y-3 border-t border-border/60">
-            <div className="text-xs text-slate-700 space-y-1">
-              <p className="font-bold text-slate-900">
+            <div className="text-xs text-text-secondary space-y-1">
+              <p className="font-bold text-text-primary">
                 Cấu hình Google Service Account JSON (mã hóa AES-256-GCM trước khi lưu DB):
               </p>
-              <ol className="list-decimal list-inside space-y-1 text-slate-600">
+              <ol className="list-decimal list-inside space-y-1 text-text-secondary">
                 <li>
                   Vào <strong>Google Cloud Console → IAM &amp; Admin → Service Accounts</strong>, tạo 1 Service Account
                   và bật <strong>Google Sheets API</strong> + <strong>Google Drive API</strong>.
@@ -633,7 +634,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
               value={saJsonDraft}
               onChange={(e) => setSaJsonDraft(e.target.value)}
               placeholder={'Dán toàn bộ nội dung file service-account.json vào đây:\n{"type": "service_account", "project_id": "...", "private_key": "-----BEGIN PRIVATE KEY-----...", "client_email": "...@...iam.gserviceaccount.com"}'}
-              className="w-full text-xs font-mono p-2.5 rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
+              className="w-full text-xs font-mono p-2.5 rounded-xl border border-border-strong bg-surface focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary"
             />
             <div className="flex flex-wrap items-center justify-end gap-2">
               {saReady && (
@@ -657,16 +658,16 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
       </Card>
 
       {/* ============================ KHỐI 2: CỘT WEB → SHEET ============================ */}
-      <Card className="border-border/80 bg-surface shadow-soft">
+      <Card className="border-border bg-surface shadow-none">
         <CardHeader className="border-b border-border/60 pb-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0 border border-emerald-100 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-surface-muted text-text-secondary flex items-center justify-center shrink-0 border border-border">
                 <FileSpreadsheet className="w-5 h-5" />
               </div>
               <div>
                 <CardTitle className="text-base sm:text-lg flex flex-wrap items-center gap-2">
-                  Cấu hình Cột trước khi đổ data (Web → Sheet Backup)
+                  Ánh xạ cột · Hệ thống → Sheet sao lưu
                   {updatedAt && (
                     <Badge variant="neutral" size="sm">
                       Cập nhật: {new Date(updatedAt).toLocaleString('vi-VN')}
@@ -680,7 +681,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {loading && <RefreshCw className="w-4 h-4 animate-spin text-primary" />}
               {!loading && isDirty && (
                 <Badge variant="warning" size="sm">
@@ -727,12 +728,12 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                   className={`text-left p-3.5 rounded-xl border transition-all ${
                     selected
                       ? 'border-emerald-500 bg-emerald-50/70 shadow-xs'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                      : 'border-border bg-surface hover:bg-surface-subtle'
                   }`}
                 >
                   <div className="flex items-center gap-2">
                     <UserCog
-                      className={`w-4 h-4 shrink-0 ${selected ? 'text-emerald-700' : 'text-slate-400'}`}
+                      className={`w-4 h-4 shrink-0 ${selected ? 'text-emerald-700' : 'text-text-muted'}`}
                     />
                     <span
                       className={`text-sm font-bold ${selected ? 'text-emerald-900' : 'text-text-primary'}`}
@@ -741,11 +742,11 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                     </span>
                     {selected && <CheckCircle2 className="w-4 h-4 text-emerald-600 ml-auto" />}
                   </div>
-                  <div className="mt-1 text-[11px] font-mono text-slate-600">{p.fileName}</div>
+                  <div className="mt-1 text-[11px] font-mono text-text-secondary">{p.fileName}</div>
                   <div className="mt-1 text-[11px] text-text-muted leading-relaxed">
                     {p.sheets}
                     {cfg && (
-                      <span className="ml-1 font-semibold text-slate-600">
+                      <span className="ml-1 font-semibold text-text-secondary">
                         ({cfg.profile.columns.length} + {cfg.attendance.columns.length} cột)
                       </span>
                     )}
@@ -785,7 +786,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                   {cfg && (
                     <span
                       className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                        selected ? 'bg-white/20 text-white' : 'bg-white text-slate-600 border border-slate-200'
+                        selected ? 'bg-surface/20 text-white' : 'bg-surface text-text-secondary border border-border'
                       }`}
                     >
                       {on}/{cfg.columns.length}
@@ -801,7 +802,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
           {loading ? (
             <div className="py-10 flex flex-col items-center justify-center text-text-muted gap-2 text-xs">
               <RefreshCw className="w-5 h-5 animate-spin text-primary" />
-              <span>Đang tải cấu hình cột Web → Sheet Backup...</span>
+              <span>Đang tải cấu hình cột Web → Sheet sao lưu...</span>
             </div>
           ) : !sheetCfg ? (
             <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-text-muted">
@@ -815,7 +816,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
           ) : (
             <>
               {/* Sheet meta row */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-surface-subtle border border-border/80">
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">
                     Tên Sheet mặc định
@@ -825,7 +826,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                     value={sheetCfg.defaultSheetName}
                     disabled={!isAdmin}
                     onChange={(e) => setSheetName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-slate-100 disabled:text-slate-500"
+                    className="w-full px-2.5 py-1.5 border border-border-strong rounded-lg text-xs font-semibold bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-surface-muted disabled:text-text-muted"
                     placeholder="VD: 1.Chăm sóc"
                   />
                 </div>
@@ -841,14 +842,14 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                     value={sheetCfg.headerRow}
                     disabled={!isAdmin}
                     onChange={(e) => setHeaderRow(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono font-bold bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-slate-100 disabled:text-slate-500"
+                    className="w-full px-2.5 py-1.5 border border-border-strong rounded-lg text-xs font-mono font-bold bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-surface-muted disabled:text-text-muted"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold uppercase tracking-wider text-text-muted mb-1">
                     Dòng bắt đầu đổ data
                   </label>
-                  <div className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-mono font-bold bg-white/60 text-emerald-700">
+                  <div className="px-2.5 py-1.5 border border-border rounded-lg text-xs font-mono font-bold bg-surface/60 text-emerald-700">
                     firstDataRow = {sheetCfg.headerRow + 1}
                   </div>
                 </div>
@@ -874,15 +875,15 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Tìm theo tên cột, fieldKey, nhóm hoặc chữ cái cột (VD: AE)..."
-                    className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-xs bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
+                    className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-xs bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 shadow-xs"
                   />
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
                 </div>
 
                 <select
                   value={groupFilter}
                   onChange={(e) => setGroupFilter(e.target.value)}
-                  className="h-9 px-3 border border-border rounded-xl text-xs bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
+                  className="h-9 px-3 border border-border rounded-xl text-xs bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 cursor-pointer"
                 >
                   <option value={GROUP_ALL}>Tất cả nhóm</option>
                   {groupOptions.map((g) => (
@@ -937,13 +938,13 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
               {/* Column table */}
               <div className="border border-border/80 rounded-xl overflow-hidden">
                 <div className="max-h-[560px] overflow-auto">
-                  <table className="w-full text-xs border-collapse">
-                    <thead className="sticky top-0 z-10 bg-slate-50 border-b border-border">
+                  <table data-table="native" className="w-full text-xs border-collapse">
+                    <thead className="sticky top-0 z-10 bg-surface-subtle border-b border-border">
                       <tr className="text-left text-[11px] uppercase tracking-wider text-text-muted font-semibold">
-                        <th className="px-3 py-2.5 w-[110px]">Trạng thái</th>
-                        <th className="px-3 py-2.5 w-[190px]">Vị trí cột Excel</th>
-                        <th className="px-3 py-2.5">Tiêu đề cột trên Sheet</th>
-                        <th className="px-3 py-2.5 w-[340px]">Trường dữ liệu Web &amp; Nhóm</th>
+                        <th scope="col" className="px-3 py-2.5 w-[110px]">Trạng thái</th>
+                        <th scope="col" className="px-3 py-2.5 w-[190px]">Vị trí cột Excel</th>
+                        <th scope="col" className="px-3 py-2.5">Tiêu đề cột trên Sheet</th>
+                        <th scope="col" className="px-3 py-2.5 w-[340px]">Trường dữ liệu Web &amp; Nhóm</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -953,11 +954,11 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                         return (
                           <tr
                             key={c.fieldKey}
-                            className={`border-b border-slate-100 last:border-b-0 align-top ${
-                              c.enabled ? 'bg-white' : 'bg-slate-50/60'
+                            className={`border-b border-border-subtle last:border-b-0 align-top ${
+                              c.enabled ? 'bg-surface' : 'bg-surface-subtle/60'
                             } ${conflict ? 'bg-rose-50/60' : ''}`}
                           >
-                            <td className="px-3 py-2.5">
+                            <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5">
                               <label
                                 className={`inline-flex items-center gap-2 ${
                                   locked ? 'cursor-not-allowed' : isAdmin ? 'cursor-pointer' : 'cursor-not-allowed'
@@ -973,21 +974,21 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                                       enabled: e.target.checked,
                                     })
                                   }
-                                  className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-60"
+                                  className="rounded border-border-strong text-emerald-600 focus:ring-emerald-500 disabled:opacity-60"
                                 />
                                 {locked ? (
                                   <Badge variant="accent" size="sm">
                                     Khóa dòng
                                   </Badge>
                                 ) : (
-                                  <span className={`text-[11px] ${c.enabled ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                  <span className={`text-[11px] ${c.enabled ? 'text-emerald-700' : 'text-text-muted'}`}>
                                     {c.enabled ? 'Đang ghi' : 'Không ghi'}
                                   </span>
                                 )}
                               </label>
                             </td>
 
-                            <td className="px-3 py-2.5">
+                            <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5">
                               <ColInputCell
                                 col={c.col}
                                 defaultCol={c.defaultCol}
@@ -997,7 +998,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                               />
                             </td>
 
-                            <td className="px-3 py-2.5">
+                            <td data-align="left" data-wrap="normal" className="px-3 py-2.5">
                               <input
                                 type="text"
                                 value={c.title}
@@ -1005,20 +1006,20 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                                 onChange={(e) =>
                                   patchColumn(activeProgram, activeKind, c.fieldKey, { title: e.target.value })
                                 }
-                                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-slate-50 disabled:text-slate-500"
+                                className="w-full px-2 py-1.5 border border-border-strong rounded-lg text-xs bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:bg-surface-subtle disabled:text-text-muted"
                                 placeholder="Tiêu đề cột hiển thị trên Sheet"
                               />
                               <div className="mt-1 text-[10px] text-text-muted">
                                 Thứ tự: {c.col} · Chữ cái:{' '}
-                                <code className="font-mono font-bold text-slate-600">
+                                <code className="font-mono font-bold text-text-secondary">
                                   {c.colLetter || colNumberToLetter(c.col)}
                                 </code>
                               </div>
                             </td>
 
-                            <td className="px-3 py-2.5">
+                            <td data-align="left" data-wrap="normal" className="px-3 py-2.5">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <code className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 rounded font-mono text-[11px] font-bold text-slate-700">
+                                <code className="px-1.5 py-0.5 bg-surface-muted border border-border rounded font-mono text-[11px] font-bold text-text-secondary">
                                   {c.fieldKey}
                                 </code>
                                 <Badge variant="neutral" size="sm">
@@ -1044,7 +1045,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
 
                       {visibleColumns.length === 0 && (
                         <tr>
-                          <td colSpan={4} className="px-3 py-8 text-center text-xs text-text-muted">
+                          <td data-align="center" colSpan={4} className="px-3 py-8 text-center text-xs text-text-muted">
                             Không có cột nào khớp bộ lọc tìm kiếm / nhóm hiện tại.
                           </td>
                         </tr>
@@ -1052,7 +1053,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
                     </tbody>
                   </table>
                 </div>
-                <div className="px-3 py-2 bg-slate-50 border-t border-border text-[11px] text-text-muted flex flex-wrap items-center justify-between gap-2">
+                <div className="px-3 py-2 bg-surface-subtle border-t border-border text-[11px] text-text-muted flex flex-wrap items-center justify-between gap-2">
                   <span>
                     Đang hiển thị <strong>{visibleColumns.length}</strong> / {sheetCfg.columns.length} cột · Tổng cột
                     BẬT: <strong>{enabledCount}</strong>

@@ -9,6 +9,7 @@ export const createStudentSchema = z.object({
     phone: z.string().optional(),
     email: z.string().email().optional().or(z.literal('')),
     date_of_birth: z.string().optional(),
+    birth_year: z.number().int().min(1900).max(2100).optional(),
     occupation: z.string().optional(),
     zalo_uid: z.string().optional(),
     line_uid: z.string().optional(),
@@ -19,6 +20,7 @@ export const createStudentSchema = z.object({
     program_metadata: z.record(z.any()).optional().nullable(),
     cs_id: z.number().int().positive().optional(),
     package_code: z.string().optional(),
+    course_code: z.string().optional(),
     paid_at: z.string().optional(),
     sale_name: z.string().optional(),
     student_source_status: z.string().optional(),
@@ -41,7 +43,6 @@ export const createStudentSchema = z.object({
     teacher_code: z.string().optional(),
     start_time: z.string().optional(),
     schedule_pattern: z.string().optional(),
-    duration_minutes: z.union([z.number(), z.string()]).optional(),
 
     // Care & Reports fields
     study_report_url: z.string().optional(),
@@ -64,6 +65,7 @@ export const updateStudentSchema = z.object({
     phone: z.string().optional(),
     email: z.string().email().optional().or(z.literal('')),
     date_of_birth: z.string().optional(),
+    birth_year: z.number().int().min(1900).max(2100).optional(),
     occupation: z.string().optional(),
     zalo_uid: z.string().optional(),
     line_uid: z.string().optional(),
@@ -74,6 +76,7 @@ export const updateStudentSchema = z.object({
     program_metadata: z.record(z.any()).optional().nullable(),
     cs_id: z.number().int().positive().optional(),
     package_code: z.string().optional(),
+    course_code: z.string().optional(),
     paid_at: z.string().optional(),
     sale_name: z.string().optional(),
     student_source_status: z.string().optional(),
@@ -96,7 +99,6 @@ export const updateStudentSchema = z.object({
     teacher_code: z.string().optional(),
     start_time: z.string().optional(),
     schedule_pattern: z.string().optional(),
-    duration_minutes: z.union([z.number(), z.string()]).optional(),
 
     // Care & Reports fields
     study_report_url: z.string().optional(),
@@ -107,4 +109,50 @@ export const updateStudentSchema = z.object({
     handed_over_at: z.string().optional(),
     account_created_at: z.string().optional(),
   })
+});
+
+export const updateJlptAttendanceReportSchema = z.object({
+  body: z.object({
+    enrollment_id: z.number().int().positive().optional(),
+    exchange_info: z.string().optional(),
+    status: z
+      .enum([
+        'WAITING_CLASS',
+        'STUDYING',
+        'PAUSED',
+        'FINISHED',
+        'UPCOMING',
+        'NOT_STARTED',
+        'CANCELLED',
+      ])
+      .optional(),
+    class_code: z.string().optional(),
+    overrides: z
+      .object({
+        attended_sessions: z.number().nullable().optional(),
+        total_marked_sessions: z.number().nullable().optional(),
+        average_exam_score: z.number().nullable().optional(),
+        homework_completed_sessions: z.number().nullable().optional(),
+        max_consecutive_absent: z.number().nullable().optional(),
+        max_consecutive_no_homework: z.number().nullable().optional(),
+      })
+      .optional(),
+    test_scores: z.record(z.union([z.string(), z.number(), z.null()])).optional(),
+    nkht_sessions: z
+      .array(
+        z.object({
+          session_number: z.number().int().positive(),
+          session_label: z.string().optional(),
+          attendance: z.enum(['O', 'X', '']).optional(),
+          preparation: z.string().optional(),
+          attitude: z.string().optional(),
+          homework_status: z.string().optional(),
+          homework_done: z.boolean().optional(),
+          homework_score: z.number().nullable().optional(),
+          exam_score: z.union([z.number(), z.string(), z.null()]).optional(),
+          note: z.string().optional(),
+        }),
+      )
+      .optional(),
+  }),
 });

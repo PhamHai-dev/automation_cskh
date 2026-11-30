@@ -1,9 +1,8 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './pages/auth/LoginPage';
-import { HomePage } from './pages/home/HomePage';
 import { UsersPage } from './pages/admin/UsersPage';
 import {
   AdminConfigPage,
@@ -17,6 +16,10 @@ import { StudentStudyReportPage } from './features/students/pages/StudentStudyRe
 import { ClassesPage } from './features/classes/pages/ClassesPage';
 import { EnrollmentsPage } from './features/enrollments/pages/EnrollmentsPage';
 import { ImportsPage } from './features/imports/pages/ImportsPage';
+import { DataSyncPage } from './features/imports/pages/DataSyncPage';
+import { DataBackupPage } from './features/imports/pages/DataBackupPage';
+import { SyncPreviewPage } from './features/imports/pages/SyncPreviewPage';
+import { SyncHistoryDetailPage } from './features/imports/pages/SyncHistoryDetailPage';
 import { ImportApprovalQueuePage } from './features/imports/pages/ImportApprovalQueuePage';
 import { DashboardPage } from './features/dashboard/pages/DashboardPage';
 import { CarePage } from './features/care/pages/CarePage';
@@ -33,9 +36,22 @@ import { AttendanceReconciliationPage } from './features/attendance/pages/Attend
 import { MyTeachingSessionsPage } from './features/attendance/pages/MyTeachingSessionsPage';
 import { TeacherAttendanceTrackingPage } from './features/attendance/pages/TeacherAttendanceTrackingPage';
 import { TeacherStudentInfoPage } from './features/attendance/pages/TeacherStudentInfoPage';
-import { PreferencesPage } from './features/preferences/pages/PreferencesPage';
+import { TeacherDashboardPage } from './features/teachers/pages/TeacherDashboardPage';
+import { TeacherProfilePage } from './features/teachers/pages/TeacherProfilePage';
+import { ActivityLogsPage } from './features/activity-logs/pages/ActivityLogsPage';
 import './styles/globals.css';
 import './styles/tokens.css';
+
+const RoleHomeRedirect = () => {
+  const { user } = useAuth();
+  const isTeacherOnly = Boolean(
+    user?.roles.includes('TEACHER') &&
+      !user?.roles.includes('ADMIN') &&
+      !user?.roles.includes('MANAGE') &&
+      !user?.roles.includes('CS')
+  );
+  return <Navigate to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} replace />;
+};
 
 function App() {
   return (
@@ -49,12 +65,8 @@ function App() {
         {/* Protected App Routes */}
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            {/* Command Center / Home */}
-            <Route path="/" element={<HomePage />} />
-
-            {/* Personal preferences — all authenticated users */}
-            <Route path="/settings/preferences" element={<PreferencesPage />} />
-            <Route path="/cai-dat/cau-hinh" element={<Navigate to="/settings/preferences" replace />} />
+            {/* Default Home Redirect */}
+            <Route path="/" element={<RoleHomeRedirect />} />
 
             {/* Admin Settings */}
             <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>
@@ -73,6 +85,26 @@ function App() {
 
               <Route path="/teachers" element={<TeachersPage />} />
               <Route path="/giao-vien" element={<Navigate to="/teachers" replace />} />
+              <Route
+                path="/teachers/schedule"
+                element={
+                  <MyTeachingSessionsPage
+                    initialMainTab="schedule"
+                    pageTitle="Lịch dạy"
+                    showMainTabs={false}
+                  />
+                }
+              />
+              <Route
+                path="/teachers/tasks"
+                element={
+                  <MyTeachingSessionsPage
+                    initialMainTab="pending"
+                    pageTitle="Việc cần xử lý"
+                    showMainTabs={false}
+                  />
+                }
+              />
 
               <Route path="/imports/approval-queue" element={<ImportApprovalQueuePage />} />
               <Route path="/nhap-xuat/hang-doi-phe-duyet" element={<Navigate to="/imports/approval-queue" replace />} />
@@ -80,11 +112,26 @@ function App() {
 
             {/* Core Staff: Admin, Manage, CS */}
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGE', 'CS']} />}>
+              {/* Đồng bộ dữ liệu (4 luồng) */}
+              <Route path="/data-sync" element={<DataSyncPage />} />
+              <Route path="/data-sync/preview/:code" element={<SyncPreviewPage />} />
+              <Route path="/data-sync/history/:runId" element={<SyncHistoryDetailPage />} />
+
+              {/* Lịch sử hoạt động */}
+              <Route path="/activity-logs" element={<ActivityLogsPage />} />
+              <Route path="/lich-su-hoat-dong" element={<Navigate to="/activity-logs" replace />} />
+
+              {/* Xuất nhập Excel */}
+              <Route path="/imports" element={<ImportsPage />} />
+              <Route path="/nhap-xuat-excel" element={<Navigate to="/imports" replace />} />
+
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/tong-quan" element={<Navigate to="/dashboard" replace />} />
 
-              <Route path="/students" element={<StudentsPage />} />
+              <Route path="/students" element={<StudentsPage mode="students" />} />
+              <Route path="/students/care-reports" element={<StudentsPage mode="care_reports" />} />
               <Route path="/hoc-vien" element={<Navigate to="/students" replace />} />
+              <Route path="/hoc-vien/bao-cao-cham-soc" element={<Navigate to="/students/care-reports" replace />} />
 
               <Route path="/enrollments" element={<EnrollmentsPage />} />
               <Route path="/ghi-danh" element={<Navigate to="/enrollments" replace />} />
@@ -124,23 +171,47 @@ function App() {
               <Route path="/doi-soat-diem-danh" element={<Navigate to="/attendance/reconciliation" replace />} />
             </Route>
 
-            {/* Classes, Attendance, Care, Imports/Exports: Admin, Manage, CS, Teacher */}
+            {/* Classes, Attendance, Care, Backup: Admin, Manage, CS, Teacher */}
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGE', 'CS', 'TEACHER']} />}>
+              <Route path="/data-backup" element={<DataBackupPage />} />
+              <Route path="/data-backup/configs" element={<DataBackupPage initialTab="configs" />} />
+              <Route path="/data-backup/history" element={<DataBackupPage initialTab="history" />} />
+              <Route path="/data-backup/connection" element={<DataBackupPage initialTab="connection" />} />
               <Route path="/care" element={<CarePage />} />
               <Route path="/cham-soc" element={<Navigate to="/care" replace />} />
 
+              <Route path="/students/jlpt-attendance-report" element={<Navigate to="/dashboard?tab=jlpt_attendance" replace />} />
+              <Route path="/hoc-vien/chuyen-can-jlpt" element={<Navigate to="/dashboard?tab=jlpt_attendance" replace />} />
               <Route path="/students/:id/study-report" element={<StudentStudyReportPage />} />
               <Route path="/hoc-vien/:id/bao-cao-hoc-tap" element={<StudentStudyReportPage />} />
 
-              <Route path="/teacher/my-sessions" element={<MyTeachingSessionsPage />} />
-              <Route path="/lich-day-cua-toi" element={<Navigate to="/teacher/my-sessions" replace />} />
-              <Route path="/teacher/student-info" element={<TeacherStudentInfoPage />} />
-              <Route path="/thong-tin-hoc-vien-gv" element={<Navigate to="/teacher/student-info" replace />} />
-              <Route path="/teacher/attendance-tracking" element={<TeacherAttendanceTrackingPage />} />
-              <Route path="/theo-doi-diem-danh" element={<Navigate to="/teacher/attendance-tracking" replace />} />
+              {/* Không gian giáo viên mới; tài khoản đa vai trò vẫn giữ sidebar đầy đủ. */}
+              <Route element={<ProtectedRoute allowedRoles={['TEACHER']} />}>
+                <Route path="/teacher/dashboard" element={<TeacherDashboardPage />} />
+                <Route path="/teacher/attendance" element={<ClassesPage initialDisplayMode="classes" />} />
+                <Route
+                  path="/teacher/schedule"
+                  element={
+                    <MyTeachingSessionsPage
+                      initialMainTab="schedule"
+                      pageTitle="Lịch dạy"
+                      showMainTabs={false}
+                    />
+                  }
+                />
+                <Route path="/teacher/tasks" element={<TeacherAttendanceTrackingPage />} />
+                <Route path="/teacher/students" element={<TeacherStudentInfoPage />} />
+                <Route path="/teacher/notifications" element={<CarePage />} />
+                <Route path="/teacher/profile" element={<TeacherProfilePage />} />
+              </Route>
 
-              <Route path="/imports" element={<ImportsPage />} />
-              <Route path="/nhap-xuat-excel" element={<Navigate to="/imports" replace />} />
+              {/* Alias tương thích với các liên kết giáo viên cũ. */}
+              <Route path="/teacher/my-sessions" element={<Navigate to="/teacher/schedule" replace />} />
+              <Route path="/lich-day-cua-toi" element={<Navigate to="/teacher/schedule" replace />} />
+              <Route path="/teacher/student-info" element={<Navigate to="/teacher/students" replace />} />
+              <Route path="/thong-tin-hoc-vien-gv" element={<Navigate to="/teacher/students" replace />} />
+              <Route path="/teacher/attendance-tracking" element={<Navigate to="/teacher/tasks" replace />} />
+              <Route path="/theo-doi-diem-danh" element={<Navigate to="/teacher/tasks" replace />} />
 
               <Route path="/classes" element={<ClassesPage />} />
               <Route path="/lop-hoc" element={<Navigate to="/classes" replace />} />
@@ -149,7 +220,7 @@ function App() {
         </Route>
 
         {/* Catch-all */}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<RoleHomeRedirect />} />
       </Routes>
       </ToastProvider>
     </AuthProvider>

@@ -24,6 +24,7 @@ describe('attendance class/session pair validation', () => {
       where: {
         class_session: { id: 99, class_id: 7 },
         deleted_at: null,
+        enrollment_class: { enrollment: { student: { deleted_at: null } } },
       },
     }));
   });

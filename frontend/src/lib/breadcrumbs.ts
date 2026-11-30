@@ -16,23 +16,36 @@ interface RouteMap {
 
 const ROUTE_MAP: RouteMap[] = [
   // ── Tổng quan ────────────────────────────────────────────────────────────
-  { prefix: '/', group: 'Tổng quan', page: 'Trang chủ' },
-  { prefix: '/dashboard', group: 'Tổng quan', page: 'Báo cáo thống kê' },
+  { prefix: '/', group: 'Tổng quan', page: 'Dashboard thống kê' },
+  { prefix: '/dashboard', group: 'Tổng quan', page: 'Dashboard thống kê' },
 
-  // ── Chăm sóc học viên ────────────────────────────────────────────────────
-  { prefix: '/students', group: 'Chăm sóc học viên', page: 'Danh sách học viên' },
-  { prefix: '/enrollments', group: 'Chăm sóc học viên', page: 'Quản lý ghi danh' },
-  { prefix: '/care', group: 'Chăm sóc học viên', page: 'Nhiệm vụ & chăm sóc' },
+  // ── Chăm sóc khách hàng ────────────────────────────────────────────────────
+  { prefix: '/students/jlpt-attendance-report', group: 'Chăm sóc khách hàng', page: 'Chuyên cần HV (JLPT)' },
+  { prefix: '/students/care-reports', group: 'Chăm sóc khách hàng', page: 'Báo cáo HV' },
+  { prefix: '/students', group: 'Chăm sóc khách hàng', page: 'Học viên' },
+  { prefix: '/care', group: 'Chăm sóc khách hàng', page: 'Nhiệm vụ & Thông báo' },
 
-  // ── Đào tạo & Lớp học ────────────────────────────────────────────────────
-  { prefix: '/attendance/reconciliation', group: 'Đào tạo & Lớp học', page: 'Đối soát điểm danh' },
-  { prefix: '/classes', group: 'Đào tạo & Lớp học', page: 'Lớp học & điểm danh' },
-  { prefix: '/packages', group: 'Đào tạo & Lớp học', page: 'Gói học & khóa học' },
-  { prefix: '/teachers', group: 'Đào tạo & Lớp học', page: 'Quản lý giáo viên' },
+  // ── Đào tạo ────────────────────────────────────────────────────────────────
+  { prefix: '/attendance/reconciliation', group: 'Đào tạo', page: 'Đối soát điểm danh' },
+  { prefix: '/classes', group: 'Đào tạo', page: 'Điểm danh & Lớp học' },
+  { prefix: '/enrollments', group: 'Đào tạo', page: 'Điểm danh & Lớp học' },
+  { prefix: '/packages', group: 'Đào tạo', page: 'Gói học' },
 
-  // ── Lịch dạy Giáo viên ───────────────────────────────────────────────────
-  { prefix: '/teacher/my-sessions', group: 'Lịch dạy giáo viên', page: 'Lịch dạy của tôi' },
-  { prefix: '/teacher/attendance-tracking', group: 'Lịch dạy giáo viên', page: 'Theo dõi điểm danh' },
+  // ── Giáo viên ──────────────────────────────────────────────────────────────
+  { prefix: '/teachers/schedule', group: 'Giáo viên', page: 'Lịch dạy' },
+  { prefix: '/teachers/tasks', group: 'Giáo viên', page: 'Việc cần xử lý' },
+  { prefix: '/teachers', group: 'Giáo viên', page: 'Danh sách giáo viên' },
+
+  // ── Không gian Giáo viên ──────────────────────────────────────────────────
+  { prefix: '/teacher/dashboard', group: 'Tổng quan', page: 'Dashboard giáo viên' },
+  { prefix: '/teacher/attendance', group: 'Giảng dạy', page: 'Điểm danh' },
+  { prefix: '/teacher/schedule', group: 'Giảng dạy', page: 'Lịch dạy' },
+  { prefix: '/teacher/tasks', group: 'Giảng dạy', page: 'Việc cần xử lý' },
+  { prefix: '/teacher/students', group: 'Giảng dạy', page: 'Học viên của tôi' },
+  { prefix: '/teacher/notifications', group: 'Cá nhân', page: 'Thông báo' },
+  { prefix: '/teacher/profile', group: 'Cá nhân', page: 'Hồ sơ giáo viên' },
+  { prefix: '/teacher/my-sessions', group: 'Giảng dạy', page: 'Lịch dạy' },
+  { prefix: '/teacher/attendance-tracking', group: 'Giảng dạy', page: 'Việc cần xử lý' },
 
   // ── Đa kênh ──────────────────────────────────────────────────────────────
   { prefix: '/omnichannel/chat', group: 'Đa kênh (Zalo & LINE)', page: 'Hộp thư đa kênh' },
@@ -44,19 +57,24 @@ const ROUTE_MAP: RouteMap[] = [
   { prefix: '/zalo', group: 'Đa kênh (Zalo & LINE)', page: 'Zalo' },
   { prefix: '/line', group: 'Đa kênh (Zalo & LINE)', page: 'LINE' },
 
-  // ── Tự động hóa ──────────────────────────────────────────────────────────
-  { prefix: '/automation', group: 'Tự động hóa', page: 'Kịch bản & phát tin' },
+  // ── Tự động hóa & Chiến dịch ───────────────────────────────────────────────
+  { prefix: '/automation', group: 'Tự động hóa & Chiến dịch', page: 'Kịch bản & phát tin' },
 
-  // ── Dữ liệu & Hệ thống ───────────────────────────────────────────────────
-  { prefix: '/imports/approval-queue', group: 'Dữ liệu & Hệ thống', page: 'Hàng đợi phê duyệt' },
-  { prefix: '/imports', group: 'Dữ liệu & Hệ thống', page: 'Nhập & xuất Excel' },
-  { prefix: '/settings/users', group: 'Dữ liệu & Hệ thống', page: 'Người dùng & phân quyền' },
-  { prefix: '/settings/config/auto-attendance', group: 'Dữ liệu & Hệ thống', page: 'Cấu hình điểm danh tự động' },
-  { prefix: '/settings/config/sheet-backup', group: 'Dữ liệu & Hệ thống', page: 'Cấu hình backup Sheet' },
-  { prefix: '/settings/config', group: 'Dữ liệu & Hệ thống', page: 'Cấu hình hệ thống' },
+  // ── Dữ liệu ────────────────────────────────────────────────────────────────
+  { prefix: '/data-backup/history', group: 'Dữ liệu', page: 'Lịch sử sao lưu' },
+  { prefix: '/data-backup/connection', group: 'Dữ liệu', page: 'Cấu hình & Kết nối' },
+  { prefix: '/data-backup/configs', group: 'Dữ liệu', page: 'Danh sách nguồn sao lưu' },
+  { prefix: '/data-backup', group: 'Dữ liệu', page: 'Danh sách nguồn sao lưu' },
+  { prefix: '/data-sync', group: 'Dữ liệu', page: 'Đồng bộ dữ liệu' },
+  { prefix: '/imports/approval-queue', group: 'Dữ liệu', page: 'Hàng đợi phê duyệt' },
+  { prefix: '/imports', group: 'Dữ liệu', page: 'Nhập & xuất Excel' },
 
-  // ── Cá nhân ──────────────────────────────────────────────────────────────
-  { prefix: '/settings/preferences', group: 'Cá nhân', page: 'Cấu hình cá nhân' },
+  // ── Quản trị hệ thống ──────────────────────────────────────────────────────
+  { prefix: '/activity-logs', group: 'Quản trị hệ thống', page: 'Lịch sử hoạt động' },
+  { prefix: '/settings/users', group: 'Quản trị hệ thống', page: 'Người dùng & phân quyền' },
+  { prefix: '/settings/config/auto-attendance', group: 'Quản trị hệ thống', page: 'Cấu hình điểm danh tự động' },
+  { prefix: '/settings/config/sheet-backup', group: 'Quản trị hệ thống', page: 'Cấu hình sao lưu Sheet' },
+  { prefix: '/settings/config', group: 'Quản trị hệ thống', page: 'Cấu hình hệ thống' },
 ];
 
 /** Sort by descending prefix length so the most specific route wins. */
@@ -67,8 +85,28 @@ const EXTRA_PAGE_LABELS: Array<{ match: RegExp; page: string }> = [
   { match: /^\/automation\/\d+$/, page: 'Chi tiết kịch bản' },
 ];
 
-export const getBreadcrumbs = (pathname: string): BreadcrumbSegment[] => {
+export const getBreadcrumbs = (pathname: string, search = ''): BreadcrumbSegment[] => {
   const normalized = pathname.replace(/\/+$/, '') || '/';
+
+  if (normalized === '/data-backup') {
+    const tab = new URLSearchParams(search).get('tab');
+    if (tab === 'history') {
+      return [
+        { label: 'Dữ liệu', to: '/data-backup' },
+        { label: 'Lịch sử sao lưu', to: '/data-backup/history' },
+      ];
+    }
+    if (tab === 'connection') {
+      return [
+        { label: 'Dữ liệu', to: '/data-backup' },
+        { label: 'Cấu hình & Kết nối', to: '/data-backup/connection' },
+      ];
+    }
+    return [
+      { label: 'Dữ liệu', to: '/data-backup' },
+      { label: 'Danh sách nguồn sao lưu', to: '/data-backup' },
+    ];
+  }
 
   const extra = EXTRA_PAGE_LABELS.find((entry) => entry.match.test(normalized));
   const route =

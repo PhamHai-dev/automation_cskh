@@ -401,7 +401,7 @@ describe('Acceptance walkthrough: Three-role UI call sequence (GV -> CVHT -> Adm
       .query({ startDate: '2026-10-01', endDate: '2026-10-31' })
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(initialSessionsRes.status).toBe(200);
-    expect(initialSessionsRes.body.data).toEqual([]);
+    expect(initialSessionsRes.body.data).toMatchObject({ items: [], total: 0 });
 
     // 1b. GV records Actual Session 1 (19:00–19:30 on 2026-10-20) via handleCreateActualSession:
     //     POST /api/v1/classes/:classId/sessions/actual -> 201
@@ -452,9 +452,13 @@ describe('Acceptance walkthrough: Three-role UI call sequence (GV -> CVHT -> Adm
         rawValue: `${ecId}-${topic1}`,
       });
     expect(mark1.status).toBe(200);
-    expect(mark1.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(mark1.body.data).not.toHaveProperty('reconciliation_state');
     expect(mark1.body.data.teacher_status).toBe(AttendanceStatus.ATTENDED);
-    expect(mark1.body.data.cs_status).toBeNull();
+    expect(mark1.body.data).not.toHaveProperty('cs_status');
+    expect(await prisma.attendance.findUnique({ where: { id: attendance1Id } })).toMatchObject({
+      reconciliation_state: ReconciliationState.PENDING_CS,
+      cs_status: null,
+    });
 
     // 1c. GV records Actual Session 2 on the SAME day (20:00–20:30 on 2026-10-20) with a new intent key
     const idemKey2 = `actual-${NS}-session-2`;
@@ -491,7 +495,7 @@ describe('Acceptance walkthrough: Three-role UI call sequence (GV -> CVHT -> Adm
         rawValue: `${ecId}-${topic2}`,
       });
     expect(mark2.status).toBe(200);
-    expect(mark2.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(mark2.body.data).not.toHaveProperty('reconciliation_state');
 
     // 1d. GV reloads teacher-sessions (`loadSessions()` after mark) -> sees both same-day sessions
     const afterSessionsRes = await request(app)
@@ -499,7 +503,7 @@ describe('Acceptance walkthrough: Three-role UI call sequence (GV -> CVHT -> Adm
       .query({ startDate: '2026-10-01', endDate: '2026-10-31' })
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(afterSessionsRes.status).toBe(200);
-    const returnedSessionIds = (afterSessionsRes.body.data as any[]).map((s) => s.id);
+    const returnedSessionIds = (afterSessionsRes.body.data.items as any[]).map((s) => s.id);
     expect(returnedSessionIds).toEqual(expect.arrayContaining([session1Id, session2Id]));
   });
 
@@ -642,7 +646,7 @@ describe('Acceptance walkthrough: Three-role UI call sequence (GV -> CVHT -> Adm
     // 3c. Audit trail via GET /api/v1/attendance-reconciliation/history and prisma.auditLog
     const historyRes = await request(app)
       .get('/api/v1/attendance-reconciliation/history')
-      .query({ startDate: '2026-10-01', endDate: '2026-10-31', page: 1, pageSize: 20 })
+      .query({ classId, page: 1, pageSize: 20 })
       .set('Authorization', `Bearer ${adminToken}`);
     expect(historyRes.status).toBe(200);
     const resolvedHistoryEntry = (historyRes.body.data.items as any[]).find(

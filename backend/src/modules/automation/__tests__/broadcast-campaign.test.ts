@@ -26,6 +26,7 @@ jest.mock('../../../prisma/client', () => ({
   prisma: {
     student: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
     },
     zaloGroup: {
       findMany: jest.fn(),
@@ -87,6 +88,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    (prisma.student.findFirst as jest.Mock).mockImplementation(async ({ where }) => ({ id: where.id }));
 
     mockZaloSendMessage = jest.fn().mockResolvedValue({
       data: { messageId: 'zalo-bcast-msg-01' },
@@ -135,6 +137,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
             {
               id: 501,
               status: 'STUDYING',
+              program_type: 'JLPT',
               total_sessions: 24,
               external_remaining_sessions: 10,
               package: { id: 1, code: 'JLPT-N3', name: 'Luyện thi N3' },
@@ -157,6 +160,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
               zalo_account_id: 11,
               relation_status: 'FRIEND',
               target_type: 'GROUP',
+              program_type: 'JLPT',
               zalo_group_id: 70,
               friend_zalo_uid: 'zalo_care_grp_101',
               display_name: '01 - 101 Nguyễn Minh Anh',
@@ -181,6 +185,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
             {
               id: 502,
               status: 'STUDYING',
+              program_type: 'JLPT',
               total_sessions: 36,
               external_remaining_sessions: 18,
               package: { id: 2, code: 'JLPT-N2', name: 'Luyện thi N2' },
@@ -204,6 +209,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
               line_account_id: 22,
               relation_status: 'FRIEND',
               target_type: 'GROUP',
+              program_type: 'JLPT',
               line_group_id: 80,
               friend_line_uid: 'C_line_care_grp_102',
               display_name: '02 - 102 Trần Quốc Bảo',
@@ -689,6 +695,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
             {
               id: 601,
               status: 'STUDYING',
+              program_type: 'JLPT',
               total_sessions: 24,
               external_remaining_sessions: 5,
               package: { id: 1, code: 'JLPT-N3', name: 'Luyện thi N3' },
@@ -711,6 +718,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
               zalo_account_id: 11,
               relation_status: 'FRIEND',
               target_type: 'GROUP',
+              program_type: 'JLPT',
               zalo_group_id: 70,
               friend_zalo_uid: 'zalo_care_grp_201',
               display_name: '01 - 201 Phạm Minh Tuấn',
@@ -730,6 +738,7 @@ describe('Multi-Channel Broadcast & Scheduled Campaign Engine', () => {
               line_account_id: 22,
               relation_status: 'FRIEND',
               target_type: 'GROUP',
+              program_type: 'JLPT',
               line_group_id: 80,
               friend_line_uid: 'C_line_care_grp_201',
               display_name: '01 - 201 Phạm Minh Tuấn LINE',

@@ -224,7 +224,9 @@ describe('Acceptance: E2E attendance flow (GV actual sessions -> CVHT -> conflic
         .set('Authorization', `Bearer ${teacherToken}`)
         .send({ status: AttendanceStatus.ATTENDED, lessonTopic: 'E2E buổi cùng ngày' });
       expect(r.status).toBe(200);
-      expect(r.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+      expect(r.body.data).not.toHaveProperty('reconciliation_state');
+      const row = await prisma.attendance.findUnique({ where: { id } });
+      expect(row?.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
     }
 
     // CVHT confirms session A identically -> MATCHED (FINAL).

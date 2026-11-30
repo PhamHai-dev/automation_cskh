@@ -1,8 +1,24 @@
 import { prisma } from '../../prisma/client';
-import { CreateStudentDTO, UpdateStudentDTO, StudentListQueryOptions, StudentListMeta } from './students.types';
+import {
+  CreateStudentDTO,
+  UpdateStudentDTO,
+  StudentListQueryOptions,
+  StudentListMeta,
+  JlptAttendanceReportQueryOptions,
+  UpdateJlptAttendanceReportDTO,
+} from './students.types';
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { AppError } from '../../middlewares/error.middleware';
 import { getAccessibleClassIds } from '../classes/classes.scope';
+import {
+  buildJlptAttendanceReportRow,
+  computeJlptReportSummary,
+  DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+  JLPT_COURSE_TRACK_LIST,
+  JLPT_EXAM_SCHEDULE_CONFIG,
+  JlptAttendanceReportRow,
+  matchesJlptWarningFilter,
+} from './jlpt-attendance-report.util';
 
 function isTeacherOnlyActor(actor: AuthUser): boolean {
   return (
@@ -19,6 +35,35 @@ export const SAFE_USER_SELECT = {
   email: true,
   active: true,
   last_login_at: true,
+} as const;
+
+/**
+ * Keep the student endpoints compatible with databases that predate the JLPT
+ * foundation migration. An `include: { class: ... }` implicitly selects every
+ * scalar Class column, including the newer `program_type` column.
+ */
+const STUDENT_CLASS_SELECT = {
+  id: true,
+  class_code: true,
+  class_name: true,
+  level: true,
+  model_type: true,
+  attendance_source: true,
+  active: true,
+  created_at: true,
+  updated_at: true,
+  class_teachers: {
+    include: {
+      teacher: {
+        include: {
+          user: {
+            select: SAFE_USER_SELECT,
+          },
+        },
+      },
+    },
+  },
+  class_schedules: true,
 } as const;
 
 /** Same assigned-group + self scope already used by the student list. */
@@ -63,10 +108,10 @@ async function resolveCreateCsId(
   if (requestedCsId === undefined) return actor.id;
   const csId = Number(requestedCsId);
   if (allowedCsIds !== undefined && !allowedCsIds.includes(csId)) {
-    throw new AppError(403, 'Bạn không được gán học viên cho tài khoản CSKH ngoài phạm vi phụ trách');
+    throw new AppError(403, 'Bạn không được gán học viên cho tài khoản CVHT ngoài phạm vi phụ trách');
   }
   if (!(await isCsRoleUser(csId))) {
-    throw new AppError(400, 'Tài khoản được gán làm CSKH phụ trách phải có vai trò CS');
+    throw new AppError(400, 'Tài khoản được gán làm CVHT phụ trách phải có vai trò CS');
   }
   return csId;
 }
@@ -79,7 +124,7 @@ async function resolveCreateCsId(
  */
 async function authorizeUpdatedCsId(csId: number, tx: any, allowedCsIds: number[] | undefined): Promise<void> {
   if (allowedCsIds !== undefined && !allowedCsIds.includes(Number(csId))) {
-    throw new AppError(403, 'CSKH không được chuyển học viên sang tài khoản CSKH khác');
+    throw new AppError(403, 'CVHT không được chuyển học viên sang tài khoản CVHT khác');
   }
   const user = await tx.user.findUnique({
     where: { id: Number(csId) },
@@ -87,8 +132,24 @@ async function authorizeUpdatedCsId(csId: number, tx: any, allowedCsIds: number[
   });
   const roles = user && Array.isArray(user.roles) ? (user.roles as string[]) : [];
   if (!user || !user.active || !roles.includes('CS')) {
-    throw new AppError(400, 'CSKH được gán phải là tài khoản CS đang hoạt động');
+    throw new AppError(400, 'CVHT được gán phải là tài khoản CS đang hoạt động');
   }
+}
+
+function normalizeStudentModelFilter(raw?: string | null): '1:1' | '1:2' | '1:n' | undefined {
+  if (!raw || !raw.trim()) return undefined;
+  const trimmed = raw.trim();
+  const upper = trimmed.toUpperCase();
+  if (upper === '1:1' || upper === '1-1' || upper === 'ONE_TO_ONE' || trimmed.toLowerCase().includes('kèm')) {
+    return '1:1';
+  }
+  if (upper === '1:2' || upper === '1-2' || upper === 'ONE_TO_TWO') {
+    return '1:2';
+  }
+  if (upper === '1:N' || upper === '1-N' || upper === 'ONE_TO_N' || upper === 'GROUP' || trimmed.toLowerCase().includes('nhóm')) {
+    return '1:n';
+  }
+  return undefined;
 }
 
 export class StudentsRepository {
@@ -109,21 +170,61 @@ export class StudentsRepository {
         ? options.programType.toUpperCase()
         : undefined;
 
+    const normalizedModel = normalizeStudentModelFilter(options.model);
+    const normalizedPayment =
+      options.payment && ['PAID', 'DEBT', 'UNSET'].includes(options.payment.trim().toUpperCase())
+        ? (options.payment.trim().toUpperCase() as 'PAID' | 'DEBT' | 'UNSET')
+        : undefined;
+
     const hasAdvanced =
       Boolean(options.cvht && options.cvht.trim()) ||
       Boolean(includeStatus && options.status && options.status.trim()) ||
-      Boolean(options.sale && options.sale.trim());
+      Boolean(normalizedModel) ||
+      Boolean(normalizedPayment) ||
+      Boolean(options.sale && options.sale.trim()) ||
+      Boolean(options.packageName && options.packageName.trim()) ||
+      Boolean(options.courseCode && options.courseCode.trim()) ||
+      Boolean(options.teacherName && options.teacherName.trim()) ||
+      Boolean(options.teacherCode && options.teacherCode.trim()) ||
+      Boolean(options.className && options.className.trim()) ||
+      Boolean(options.classCode && options.classCode.trim()) ||
+      Boolean(options.schedulePattern && options.schedulePattern.trim()) ||
+      Boolean(options.startTime && options.startTime.trim()) ||
+      Boolean(options.startDateExact || options.startDateFrom || options.startDateTo) ||
+      Boolean(options.endDateExact || options.endDateFrom || options.endDateTo) ||
+      options.totalSessionsExact !== undefined ||
+      options.totalSessionsMin !== undefined ||
+      options.totalSessionsMax !== undefined ||
+      options.remainingSessionsExact !== undefined ||
+      options.remainingSessionsMin !== undefined ||
+      options.remainingSessionsMax !== undefined ||
+      options.hasClass !== undefined ||
+      options.hasTeacher !== undefined;
 
     // Keep exact legacy structure when only scope/csId/programType are used
     if (!hasAdvanced) {
       const enrollmentFilter: any = {};
       if (allowedCsIds !== undefined) {
-        enrollmentFilter.cs_id = { in: allowedCsIds };
         if (options.csId) {
-          enrollmentFilter.cs_id = allowedCsIds.includes(options.csId) ? options.csId : { in: [] };
+          if (allowedCsIds.includes(options.csId)) {
+            enrollmentFilter.OR = [
+              { cs_id: options.csId },
+              { cs_viewers: { some: { cs_id: options.csId } } },
+            ];
+          } else {
+            enrollmentFilter.cs_id = { in: [] };
+          }
+        } else {
+          enrollmentFilter.OR = [
+            { cs_id: { in: allowedCsIds } },
+            { cs_viewers: { some: { cs_id: { in: allowedCsIds } } } },
+          ];
         }
       } else if (options.csId) {
-        enrollmentFilter.cs_id = options.csId;
+        enrollmentFilter.OR = [
+          { cs_id: options.csId },
+          { cs_viewers: { some: { cs_id: options.csId } } },
+        ];
       }
       if (normalizedProgram) {
         enrollmentFilter.program_type = normalizedProgram;
@@ -134,14 +235,31 @@ export class StudentsRepository {
     const andClauses: any[] = [];
     if (allowedCsIds !== undefined) {
       if (options.csId) {
-        andClauses.push({
-          cs_id: allowedCsIds.includes(options.csId) ? options.csId : { in: [] },
-        });
+        if (allowedCsIds.includes(options.csId)) {
+          andClauses.push({
+            OR: [
+              { cs_id: options.csId },
+              { cs_viewers: { some: { cs_id: options.csId } } },
+            ],
+          });
+        } else {
+          andClauses.push({ cs_id: { in: [] } });
+        }
       } else {
-        andClauses.push({ cs_id: { in: allowedCsIds } });
+        andClauses.push({
+          OR: [
+            { cs_id: { in: allowedCsIds } },
+            { cs_viewers: { some: { cs_id: { in: allowedCsIds } } } },
+          ],
+        });
       }
     } else if (options.csId) {
-      andClauses.push({ cs_id: options.csId });
+      andClauses.push({
+        OR: [
+          { cs_id: options.csId },
+          { cs_viewers: { some: { cs_id: options.csId } } },
+        ],
+      });
     }
 
     if (normalizedProgram) {
@@ -149,20 +267,130 @@ export class StudentsRepository {
     }
 
     if (includeStatus && options.status && options.status.trim()) {
-      andClauses.push({ status: options.status.trim() as any });
+      const st = options.status.trim().toUpperCase();
+      if (st === 'STUDYING') {
+        andClauses.push({
+          OR: [
+            { status: 'STUDYING' as any },
+            {
+              status: { in: ['WAITING_CLASS', 'NOT_STARTED'] as any },
+              enrollment_classes: { some: {} },
+            },
+          ],
+        });
+      } else if (st === 'WAITING_CLASS') {
+        andClauses.push({
+          status: { in: ['WAITING_CLASS', 'NOT_STARTED'] as any },
+          enrollment_classes: { none: {} },
+        });
+      } else {
+        andClauses.push({ status: st as any });
+      }
+    }
+
+    if (normalizedModel) {
+      if (normalizedModel === '1:1') {
+        andClauses.push({
+          OR: [
+            { class_model: { in: ['1:1', '1-1', 'ONE_TO_ONE'] } },
+            { class_model: { contains: '1:1' } },
+            { class_model: { contains: 'kèm' } },
+            { class_model: { contains: 'Kèm' } },
+            { enrollment_classes: { some: { class: { model_type: 'ONE_TO_ONE' as any } } } },
+          ],
+        });
+      } else if (normalizedModel === '1:2') {
+        andClauses.push({
+          OR: [
+            { class_model: { in: ['1:2', '1-2', 'ONE_TO_TWO'] } },
+            { class_model: { contains: '1:2' } },
+            { enrollment_classes: { some: { class: { model_type: 'ONE_TO_TWO' as any } } } },
+          ],
+        });
+      } else {
+        andClauses.push({
+          OR: [
+            { class_model: { in: ['1:n', '1-n', '1:N', '1-N', 'ONE_TO_N', 'GROUP', 'Nhóm', 'nhóm'] } },
+            { class_model: { contains: '1:n' } },
+            { class_model: { contains: 'Nhóm' } },
+            { class_model: { contains: 'nhóm' } },
+            { enrollment_classes: { some: { class: { model_type: 'ONE_TO_N' as any } } } },
+          ],
+        });
+      }
+    }
+
+    if (normalizedPayment) {
+      const debtClauses = [
+        { payment_status: { in: ['DEBT', 'PARTIAL', 'UNPAID', 'debt', 'partial', 'unpaid'] } },
+        { payment_status: { contains: 'nợ' } },
+        { payment_status: { contains: 'Nợ' } },
+        { payment_status: { contains: 'chưa' } },
+        { payment_status: { contains: 'Chưa' } },
+        { payment_status: { contains: 'thiếu' } },
+        { payment_status: { contains: 'Thiếu' } },
+        { payment_status: { contains: 'phần' } },
+        { payment_status: { contains: 'Phần' } },
+      ];
+      if (normalizedPayment === 'DEBT') {
+        andClauses.push({ OR: debtClauses });
+      } else if (normalizedPayment === 'UNSET') {
+        andClauses.push({
+          OR: [
+            { payment_status: null },
+            { payment_status: '' },
+            { payment_status: '—' },
+          ],
+        });
+      } else if (normalizedPayment === 'PAID') {
+        andClauses.push({
+          AND: [
+            { payment_status: { not: null } },
+            { NOT: { payment_status: { in: ['', '—'] } } },
+            { NOT: { OR: debtClauses } },
+          ],
+        });
+      }
     }
 
     if (options.cvht && options.cvht.trim()) {
       const cvht = options.cvht.trim();
-      andClauses.push({
-        cs: {
-          OR: [
-            { staff_code: { contains: cvht } },
-            { code: { contains: cvht } },
-            { name: { contains: cvht } },
-          ],
-        },
-      });
+      if (cvht.toUpperCase() === 'UNASSIGNED') {
+        andClauses.push({ cs_id: null as any });
+      } else if (cvht.toUpperCase().startsWith('CODE:')) {
+        const targetCode = cvht.slice(5).trim();
+        andClauses.push({
+          cs: {
+            OR: [
+              { staff_code: { equals: targetCode } },
+              { code: { equals: targetCode } },
+              { staff_code: { contains: targetCode } },
+              { code: { contains: targetCode } },
+            ],
+          },
+        });
+      } else if (cvht.toUpperCase().startsWith('ID:')) {
+        const targetId = parseInt(cvht.slice(3).trim(), 10);
+        if (!Number.isNaN(targetId)) {
+          if (allowedCsIds !== undefined) {
+            andClauses.push({
+              cs_id: allowedCsIds.includes(targetId) ? targetId : { in: [] },
+            });
+          } else {
+            andClauses.push({ cs_id: targetId });
+          }
+        }
+      } else {
+        andClauses.push({
+          cs: {
+            OR: [
+              { staff_code: { contains: cvht } },
+              { code: { contains: cvht } },
+              { name: { contains: cvht } },
+            ],
+          },
+        });
+      }
     }
 
     if (options.sale && options.sale.trim()) {
@@ -174,6 +402,144 @@ export class StudentsRepository {
           { cs: { name: { contains: sale } } },
           { cs: { email: { contains: sale } } },
         ],
+      });
+    }
+
+    if (options.packageName && options.packageName.trim()) {
+      const packageName = options.packageName.trim();
+      andClauses.push({
+        package: {
+          OR: [
+            { name: { contains: packageName } },
+            { code: { contains: packageName } },
+          ],
+        },
+      });
+    }
+
+    if (options.courseCode && options.courseCode.trim()) {
+      andClauses.push({ course_code: { contains: options.courseCode.trim() } });
+    }
+
+    if (options.teacherName && options.teacherName.trim()) {
+      andClauses.push({
+        enrollment_classes: {
+          some: {
+            class: {
+              class_teachers: {
+                some: { active: true, teacher: { name: { contains: options.teacherName.trim() } } },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    if (options.teacherCode && options.teacherCode.trim()) {
+      andClauses.push({
+        enrollment_classes: {
+          some: {
+            class: {
+              class_teachers: {
+                some: { active: true, teacher: { code: { contains: options.teacherCode.trim() } } },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    if ((options.className && options.className.trim()) || (options.classCode && options.classCode.trim())) {
+      const classPredicates: any[] = [];
+      if (options.className?.trim()) {
+        classPredicates.push({ class_name: { contains: options.className.trim() } });
+      }
+      if (options.classCode?.trim()) {
+        classPredicates.push({ class_code: { contains: options.classCode.trim() } });
+      }
+      andClauses.push({
+        enrollment_classes: { some: { class: { OR: classPredicates } } },
+      });
+    }
+
+    if (options.schedulePattern && options.schedulePattern.trim()) {
+      andClauses.push({
+        enrollment_classes: {
+          some: {
+            class: {
+              class_schedules: {
+                some: { active: true, schedule_pattern: { contains: options.schedulePattern.trim() } },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    if (options.startTime && options.startTime.trim()) {
+      andClauses.push({
+        enrollment_classes: {
+          some: {
+            class: {
+              class_schedules: {
+                some: { active: true, start_time: { contains: options.startTime.trim() } },
+              },
+            },
+          },
+        },
+      });
+    }
+
+    if (options.startDateOp === 'EXACT' && options.startDateExact) {
+      andClauses.push({ start_date: new Date(`${options.startDateExact}T00:00:00.000Z`) });
+    } else if (options.startDateFrom || options.startDateTo) {
+      const dateCondition: any = {};
+      if (options.startDateFrom) dateCondition.gte = new Date(`${options.startDateFrom}T00:00:00.000Z`);
+      if (options.startDateTo) dateCondition.lte = new Date(`${options.startDateTo}T00:00:00.000Z`);
+      andClauses.push({ start_date: dateCondition });
+    }
+
+    if (options.endDateOp === 'EXACT' && options.endDateExact) {
+      andClauses.push({ end_date: new Date(`${options.endDateExact}T00:00:00.000Z`) });
+    } else if (options.endDateFrom || options.endDateTo) {
+      const dateCondition: any = {};
+      if (options.endDateFrom) dateCondition.gte = new Date(`${options.endDateFrom}T00:00:00.000Z`);
+      if (options.endDateTo) dateCondition.lte = new Date(`${options.endDateTo}T00:00:00.000Z`);
+      andClauses.push({ end_date: dateCondition });
+    }
+
+    if (options.totalSessionsOp === 'EXACT' && options.totalSessionsExact !== undefined) {
+      andClauses.push({ total_sessions: options.totalSessionsExact });
+    } else if (options.totalSessionsMin !== undefined || options.totalSessionsMax !== undefined) {
+      const numberCondition: any = {};
+      if (options.totalSessionsMin !== undefined) numberCondition.gte = options.totalSessionsMin;
+      if (options.totalSessionsMax !== undefined) numberCondition.lte = options.totalSessionsMax;
+      andClauses.push({ total_sessions: numberCondition });
+    }
+
+    if (options.remainingSessionsOp === 'EXACT' && options.remainingSessionsExact !== undefined) {
+      andClauses.push({ external_remaining_sessions: options.remainingSessionsExact });
+    } else if (options.remainingSessionsMin !== undefined || options.remainingSessionsMax !== undefined) {
+      const numberCondition: any = {};
+      if (options.remainingSessionsMin !== undefined) numberCondition.gte = options.remainingSessionsMin;
+      if (options.remainingSessionsMax !== undefined) numberCondition.lte = options.remainingSessionsMax;
+      andClauses.push({ external_remaining_sessions: numberCondition });
+    }
+
+    if (options.hasClass !== undefined) {
+      andClauses.push({
+        enrollment_classes: options.hasClass ? { some: {} } : { none: {} },
+      });
+    }
+
+    if (options.hasTeacher !== undefined) {
+      const teacherAssignment = {
+        class: { class_teachers: { some: { active: true } } },
+      };
+      andClauses.push({
+        enrollment_classes: options.hasTeacher
+          ? { some: teacherAssignment }
+          : { none: teacherAssignment },
       });
     }
 
@@ -189,10 +555,15 @@ export class StudentsRepository {
     const hasEnrollmentFilter = Object.keys(enrollmentFilter).length > 0;
     const hasSearch = Boolean(options.search && options.search.trim());
     const hasGender = Boolean(options.gender && options.gender.trim());
+    const hasBirthYear = options.birthYearMin !== undefined || options.birthYearMax !== undefined;
+    const hasOccupation = Boolean(options.occupation && options.occupation.trim());
 
-    if (!hasSearch && !hasGender) {
+    if (!hasSearch && !hasGender && !hasBirthYear && !hasOccupation) {
+      const activeStudentClause = { deleted_at: null };
       return {
-        where: hasEnrollmentFilter ? { enrollments: { some: enrollmentFilter } } : undefined,
+        where: hasEnrollmentFilter
+          ? { AND: [activeStudentClause, { enrollments: { some: enrollmentFilter } }] }
+          : activeStudentClause,
         enrollmentFilter: hasEnrollmentFilter ? enrollmentFilter : undefined,
       };
     }
@@ -204,20 +575,63 @@ export class StudentsRepository {
     if (hasGender) {
       andClauses.push({ gender: options.gender!.trim() });
     }
+    if (hasBirthYear) {
+      const yearCondition: any = {};
+      if (options.birthYearMin !== undefined) yearCondition.gte = options.birthYearMin;
+      if (options.birthYearMax !== undefined) yearCondition.lte = options.birthYearMax;
+      andClauses.push({ birth_year: yearCondition });
+    }
+    if (hasOccupation) {
+      andClauses.push({ occupation: { contains: options.occupation!.trim() } });
+    }
     if (hasSearch) {
       const q = options.search!.trim();
+      const hvIdMatch = q.match(/^hv_?0*(\d+)$/i);
+      const parsedStudentId = hvIdMatch ? parseInt(hvIdMatch[1], 10) : undefined;
       andClauses.push({
         OR: [
           { full_name: { contains: q } },
           { phone: { contains: q } },
           { external_id: { contains: q } },
           { email: { contains: q } },
+          ...(parsedStudentId && !Number.isNaN(parsedStudentId) ? [{ id: parsedStudentId }] : []),
+          {
+            enrollments: {
+              some: {
+                ...(hasEnrollmentFilter ? { AND: [enrollmentFilter] } : {}),
+                enrollment_classes: {
+                  some: {
+                    class: {
+                      OR: [
+                        { class_code: { contains: q } },
+                        { class_name: { contains: q } },
+                        {
+                          class_teachers: {
+                            some: {
+                              teacher: {
+                                name: { contains: q },
+                              },
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
         ],
       });
     }
 
+    const activeStudentClause = { deleted_at: null };
+
     return {
-      where: andClauses.length === 1 ? andClauses[0] : { AND: andClauses },
+      where:
+        andClauses.length === 0
+          ? activeStudentClause
+          : { AND: [activeStudentClause, ...andClauses] },
       enrollmentFilter: hasEnrollmentFilter ? enrollmentFilter : undefined,
     };
   }
@@ -230,7 +644,7 @@ export class StudentsRepository {
     const { where, enrollmentFilter } = this.buildStudentWhere(allowedCsIds, options);
 
     const page = options.page && options.page >= 1 ? options.page : 1;
-    const pageSize = options.pageSize && options.pageSize >= 1 ? Math.min(options.pageSize, 100) : 50;
+    const pageSize = options.pageSize && options.pageSize >= 1 ? Math.min(options.pageSize, 200) : 25;
 
     return prisma.student.findMany({
       where,
@@ -250,23 +664,16 @@ export class StudentsRepository {
                 staff_code: true,
               },
             },
+            cs_viewers: {
+              include: {
+                cs: { select: { id: true, code: true, name: true, email: true, staff_code: true } },
+                transferred_to: { select: { id: true, code: true, name: true, email: true, staff_code: true } },
+              },
+            },
             enrollment_classes: {
               include: {
                 class: {
-                  include: {
-                    class_teachers: {
-                      include: {
-                        teacher: {
-                          include: {
-                            user: {
-                              select: SAFE_USER_SELECT,
-                            },
-                          },
-                        },
-                      },
-                    },
-                    class_schedules: true,
-                  },
+                  select: STUDENT_CLASS_SELECT,
                 },
                 attendance: {
                   where: { deleted_at: null },
@@ -317,11 +724,13 @@ export class StudentsRepository {
             enrollments: {
               where: enrFilterNoProgram,
               select: {
+                cs_id: true,
                 program_type: true,
                 status: true,
                 sale_name: true,
                 sale: { select: { name: true } },
-                cs: { select: { name: true, email: true, staff_code: true, code: true } },
+                cs: { select: { id: true, name: true, email: true, staff_code: true, code: true } },
+                enrollment_classes: { select: { id: true } },
               },
               orderBy: { created_at: 'desc' },
             },
@@ -340,6 +749,7 @@ export class StudentsRepository {
     const statusCounts: Record<string, number> = {};
     const cvhtSet = new Set<string>(['CVHT01', 'CVHT02', 'CVHT03']);
     const salesSet = new Set<string>();
+    const csOptionsMap = new Map<string, { value: string; label: string }>();
     const normalizedProgramFilter =
       options.programType && options.programType.toUpperCase() !== 'ALL'
         ? options.programType.toUpperCase()
@@ -357,7 +767,12 @@ export class StudentsRepository {
 
       if (!normalizedProgramFilter || pType === normalizedProgramFilter) {
         matchingTotal++;
-        const st = enr?.status || 'NOT_STARTED';
+        const hasClass = Array.isArray(enr?.enrollment_classes) && enr.enrollment_classes.length > 0;
+        const rawSt = enr?.status || 'NOT_STARTED';
+        const st =
+          hasClass && (rawSt === 'WAITING_CLASS' || rawSt === 'NOT_STARTED')
+            ? 'STUDYING'
+            : rawSt;
         statusCounts[st] = (statusCounts[st] || 0) + 1;
       }
 
@@ -368,12 +783,26 @@ export class StudentsRepository {
         if (e.sale?.name) salesSet.add(e.sale.name);
         if (e.cs?.name) salesSet.add(e.cs.name);
         if (e.cs?.email) salesSet.add(e.cs.email);
+
+        const csId = e.cs_id ?? e.cs?.id;
+        const code = String(e.cs?.staff_code || e.cs?.code || '').trim();
+        const name = String(e.cs?.name || '').trim();
+        if (csId || code || name) {
+          const key = code ? `CODE:${code.toUpperCase()}` : `ID:${csId}`;
+          if (!csOptionsMap.has(key)) {
+            const label =
+              code && name
+                ? `${code} - ${name}`
+                : code || name || `CVHT #${csId}`;
+            csOptionsMap.set(key, { value: key, label });
+          }
+        }
       }
     }
 
     const total = isPaginated ? matchingTotal : currentData.length;
     const effectivePageSize = isPaginated
-      ? (options.pageSize && options.pageSize >= 1 ? Math.min(options.pageSize, 100) : 50)
+      ? (options.pageSize && options.pageSize >= 1 ? Math.min(options.pageSize, 200) : 25)
       : Math.max(1, currentData.length);
     const totalPages = Math.max(1, Math.ceil(total / effectivePageSize));
 
@@ -393,6 +822,9 @@ export class StudentsRepository {
       filterOptions: {
         cvhtList: Array.from(cvhtSet).filter(Boolean).sort(),
         salesList: Array.from(salesSet).filter(Boolean).sort(),
+        csOptions: Array.from(csOptionsMap.values()).sort((a, b) =>
+          a.label.localeCompare(b.label, 'vi-VN'),
+        ),
       },
     };
   }
@@ -403,8 +835,8 @@ export class StudentsRepository {
       if (accessibleClassIds.length === 0) {
         throw new AppError(403, 'Bạn không phụ trách học viên này');
       }
-      const student = await prisma.student.findUnique({
-        where: { id },
+      const student = await prisma.student.findFirst({
+        where: { id, deleted_at: null },
         include: {
           enrollments: {
             where: {
@@ -427,20 +859,7 @@ export class StudentsRepository {
                 where: { class_id: { in: accessibleClassIds } },
                 include: {
                   class: {
-                    include: {
-                      class_teachers: {
-                        include: {
-                          teacher: {
-                            include: {
-                              user: {
-                                select: SAFE_USER_SELECT,
-                              },
-                            },
-                          },
-                        },
-                      },
-                      class_schedules: true,
-                    },
+                    select: STUDENT_CLASS_SELECT,
                   },
                   attendance: { where: { deleted_at: null } },
                 },
@@ -462,12 +881,19 @@ export class StudentsRepository {
 
     // Only enrollment details inside the existing student-list scope are exposed.
     const allowedCsIds = await getStudentCsScope(actor);
-    const student = await prisma.student.findUnique({
-      where: { id },
+    const student = await prisma.student.findFirst({
+      where: { id, deleted_at: null },
       include: {
         enrollments: {
           ...(allowedCsIds !== undefined
-            ? { where: { cs_id: allowedCsIds.length === 1 ? allowedCsIds[0] : { in: allowedCsIds } } }
+            ? {
+                where: {
+                  OR: [
+                    { cs_id: { in: allowedCsIds } },
+                    { cs_viewers: { some: { cs_id: { in: allowedCsIds } } } },
+                  ],
+                },
+              }
             : {}),
           include: {
             package: true,
@@ -475,28 +901,22 @@ export class StudentsRepository {
             cs: {
               select: {
                 id: true,
+                code: true,
                 name: true,
                 email: true,
                 staff_code: true,
               },
             },
+            cs_viewers: {
+              include: {
+                cs: { select: { id: true, code: true, name: true, email: true, staff_code: true } },
+                transferred_to: { select: { id: true, code: true, name: true, email: true, staff_code: true } },
+              },
+            },
             enrollment_classes: {
               include: {
                 class: {
-                  include: {
-                    class_teachers: {
-                      include: {
-                        teacher: {
-                          include: {
-                            user: {
-                              select: SAFE_USER_SELECT,
-                            },
-                          },
-                        },
-                      },
-                    },
-                    class_schedules: true,
-                  },
+                  select: STUDENT_CLASS_SELECT,
                 },
                 attendance: { where: { deleted_at: null } },
               },
@@ -518,13 +938,13 @@ export class StudentsRepository {
 
   async findByPhone(phone: string) {
     return prisma.student.findFirst({
-      where: { phone }
+      where: { phone, deleted_at: null }
     });
   }
 
   async findByEmail(email: string) {
     return prisma.student.findFirst({
-      where: { email }
+      where: { email, deleted_at: null }
     });
   }
 
@@ -548,6 +968,7 @@ export class StudentsRepository {
           phone: data.phone ? String(data.phone).trim() : undefined,
           email: data.email ? String(data.email).trim() : undefined,
           date_of_birth: dob,
+          birth_year: data.birth_year,
           occupation: data.occupation || undefined,
           zalo_uid: data.zalo_uid || undefined,
           line_uid: data.line_uid || undefined,
@@ -555,10 +976,27 @@ export class StudentsRepository {
         },
       });
 
-      // 2. Create Enrollment (cs_id already authorized above)
+      // 2. Resolve the unified package/product for both programs.
+      const trimmedPackageCode = String(data.package_code || '').trim();
+      const packageRecord = trimmedPackageCode
+        ? await tx.package.upsert({
+            where: { code: trimmedPackageCode },
+            update: {},
+            create: {
+              code: trimmedPackageCode,
+              name: `Gói ${trimmedPackageCode}`,
+              default_total_sessions: data.total_sessions ? Number(data.total_sessions) : 30,
+              active: true,
+            },
+          })
+        : null;
+
+      // 3. Create Enrollment (cs_id already authorized above)
       const enrollment = await tx.enrollment.create({
         data: {
           student_id: student.id,
+          package_id: packageRecord?.id,
+          course_code: data.course_code ? String(data.course_code).trim() : undefined,
           cs_id: csId,
           program_type: data.program_type || 'KAIWA',
           ...(data.program_metadata !== undefined ? { program_metadata: data.program_metadata as any } : {}),
@@ -594,7 +1032,7 @@ export class StudentsRepository {
         },
       });
 
-      // 3. Create or link Class & Schedules
+      // 4. Create or link Class & Schedules
       if (data.class_name || data.schedule_pattern) {
         const className =
           data.class_name?.trim() ||
@@ -623,10 +1061,6 @@ export class StudentsRepository {
               class_id: classObj.id,
               start_time: data.start_time || null,
               schedule_pattern: data.schedule_pattern,
-              duration_minutes:
-                data.duration_minutes !== undefined && data.duration_minutes !== ''
-                  ? Number(data.duration_minutes)
-                  : null,
             },
           });
         }
@@ -737,7 +1171,7 @@ export class StudentsRepository {
     // B.5/D9: reject an out-of-scope cs_id before opening the transaction; the
     // CS-role check on the target runs inside the transaction below.
     if (allowedCsIds !== undefined && data.cs_id !== undefined && !allowedCsIds.includes(Number(data.cs_id))) {
-      throw new AppError(403, 'CSKH không được chuyển học viên sang tài khoản CSKH khác');
+      throw new AppError(403, 'CVHT không được chuyển học viên sang tài khoản CVHT khác');
     }
 
     return prisma.$transaction(async (tx) => {
@@ -758,33 +1192,36 @@ export class StudentsRepository {
           enrollment_classes: {
             include: {
               class: {
-                include: {
-                  class_schedules: true,
-                  class_teachers: {
-                    include: {
-                      teacher: {
-                        include: {
-                          user: {
-                            select: SAFE_USER_SELECT,
-                          },
-                        },
-                      },
-                    },
-                  },
-                },
+                select: STUDENT_CLASS_SELECT,
               },
             },
           },
         },
       });
       if (!enrollment) {
+        if (allowedCsIds !== undefined && (tx.enrollment as any)?.findFirst) {
+          const readonlyEnrollment = await tx.enrollment.findFirst({
+            where: {
+              student_id: id,
+              ...(data.enrollment_id !== undefined ? { id: data.enrollment_id } : {}),
+              cs_viewers: { some: { cs_id: { in: allowedCsIds } } },
+            },
+            select: { id: true },
+          });
+          if (readonlyEnrollment) {
+            throw new AppError(
+              403,
+              'Học viên này đã được bàn giao sang CSKH khác, bạn chỉ có quyền xem và không được chỉnh sửa',
+            );
+          }
+        }
         throw new AppError(403, 'Bạn không phụ trách học viên hoặc ghi danh này');
       }
 
       // A class/schedule/teacher edit affects every enrollment in that class.
       // Reject it when any affected enrollment is outside the actor's scope.
       const targetClass = enrollment.enrollment_classes?.[0]?.class;
-      const editsClass = ['class_name', 'start_time', 'schedule_pattern', 'duration_minutes', 'teacher_name', 'teacher_code']
+      const editsClass = ['class_name', 'start_time', 'schedule_pattern', 'teacher_name', 'teacher_code']
         .some(key => data[key as keyof UpdateStudentDTO] !== undefined);
       if (allowedCsIds !== undefined && editsClass && targetClass) {
         const outsideScope = await tx.enrollmentClass.findFirst({
@@ -808,6 +1245,7 @@ export class StudentsRepository {
           ...(data.phone !== undefined ? { phone: data.phone ? String(data.phone).trim() : null } : {}),
           ...(data.email !== undefined ? { email: data.email ? String(data.email).trim() : null } : {}),
           ...(data.date_of_birth !== undefined ? { date_of_birth: dob || null } : {}),
+          ...(data.birth_year !== undefined ? { birth_year: data.birth_year } : {}),
           ...(data.occupation !== undefined ? { occupation: data.occupation || null } : {}),
           ...(data.zalo_uid !== undefined ? { zalo_uid: data.zalo_uid || null } : {}),
           ...(data.line_uid !== undefined ? { line_uid: data.line_uid || null } : {}),
@@ -828,20 +1266,23 @@ export class StudentsRepository {
       if (data.package_code !== undefined) {
         const trimmedPkg = String(data.package_code).trim();
         if (trimmedPkg) {
-          let pkg = await tx.package.findUnique({ where: { code: trimmedPkg } });
-          if (!pkg) {
-            pkg = await tx.package.create({
-              data: {
-                code: trimmedPkg,
-                name: `Gói ${trimmedPkg}`,
-                default_total_sessions: data.total_sessions ? Number(data.total_sessions) : 30,
-                active: true,
-              },
-            });
-          }
+          const pkg = await tx.package.upsert({
+            where: { code: trimmedPkg },
+            update: {},
+            create: {
+              code: trimmedPkg,
+              name: `Gói ${trimmedPkg}`,
+              default_total_sessions: data.total_sessions ? Number(data.total_sessions) : 30,
+              active: true,
+            },
+          });
           enrollmentUpdate.package_id = pkg.id;
+        } else {
+          enrollmentUpdate.package_id = null;
         }
       }
+      if (data.course_code !== undefined)
+        enrollmentUpdate.course_code = data.course_code ? String(data.course_code).trim() : null;
       if (data.sale_name !== undefined) enrollmentUpdate.sale_name = data.sale_name || null;
       if (data.student_source_status !== undefined)
         enrollmentUpdate.student_source_status = data.student_source_status || null;
@@ -909,18 +1350,12 @@ export class StudentsRepository {
             });
           }
           const sched = ec.class.class_schedules?.[0];
-          if (sched && (data.start_time !== undefined || data.schedule_pattern !== undefined || data.duration_minutes !== undefined)) {
+          if (sched && (data.start_time !== undefined || data.schedule_pattern !== undefined)) {
             await tx.classSchedule.update({
               where: { id: sched.id },
               data: {
                 ...(data.start_time !== undefined ? { start_time: data.start_time || null } : {}),
                 ...(data.schedule_pattern !== undefined ? { schedule_pattern: data.schedule_pattern } : {}),
-                ...(data.duration_minutes !== undefined
-                  ? {
-                      duration_minutes:
-                        data.duration_minutes === '' ? null : Number(data.duration_minutes),
-                    }
-                  : {}),
               },
             });
           } else if (!sched && data.schedule_pattern) {
@@ -929,10 +1364,6 @@ export class StudentsRepository {
                 class_id: ec.class.id,
                 start_time: data.start_time || null,
                 schedule_pattern: data.schedule_pattern,
-                duration_minutes:
-                  data.duration_minutes !== undefined && data.duration_minutes !== ''
-                    ? Number(data.duration_minutes)
-                    : null,
               },
             });
           }
@@ -999,6 +1430,468 @@ export class StudentsRepository {
       }
 
       return student;
+    });
+  }
+
+  async getJlptAttendanceReport(options: JlptAttendanceReportQueryOptions) {
+    const actor = options.actor as AuthUser;
+    const isTeacherOnly = isTeacherOnlyActor(actor);
+
+    let enrollmentScopeFilter: any = { program_type: 'JLPT' };
+    let allowedCsIds: number[] | undefined = undefined;
+
+    if (isTeacherOnly) {
+      const accessibleClassIds = (await getAccessibleClassIds(actor)) ?? [];
+      if (accessibleClassIds.length === 0) {
+        return {
+          data: [],
+          meta: {
+            page: options.page || 1,
+            pageSize: options.pageSize || 50,
+            total: 0,
+            totalPages: 1,
+            summary: computeJlptReportSummary([]),
+            filterOptions: {
+              classList: [],
+              classCodes: [],
+              cvhtList: [],
+              courseTrackList: JLPT_COURSE_TRACK_LIST,
+              courseTracks: JLPT_COURSE_TRACK_LIST,
+            },
+            examScheduleConfig: JLPT_EXAM_SCHEDULE_CONFIG,
+            thresholds: DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+          },
+        };
+      }
+      enrollmentScopeFilter = {
+        program_type: 'JLPT',
+        enrollment_classes: {
+          some: { class_id: { in: accessibleClassIds } },
+        },
+      };
+    } else {
+      allowedCsIds = await getStudentCsScope(actor);
+      if (allowedCsIds !== undefined) {
+        enrollmentScopeFilter = {
+          program_type: 'JLPT',
+          OR: [
+            { cs_id: { in: allowedCsIds } },
+            { cs_viewers: { some: { cs_id: { in: allowedCsIds } } } },
+          ],
+        };
+      }
+    }
+
+    const studentWhere: any = {
+      deleted_at: null,
+      ...(options.student_id ? { id: Number(options.student_id) } : {}),
+      enrollments: {
+        some: enrollmentScopeFilter,
+      },
+    };
+
+    const students = await prisma.student.findMany({
+      where: studentWhere,
+      include: {
+        enrollments: {
+          where: enrollmentScopeFilter,
+          include: {
+            package: true,
+            cs: {
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                email: true,
+                staff_code: true,
+              },
+            },
+            cs_viewers: {
+              select: {
+                cs_id: true,
+              },
+            },
+            enrollment_classes: {
+              include: {
+                class: {
+                  select: {
+                    id: true,
+                    class_code: true,
+                    class_name: true,
+                    level: true,
+                  },
+                },
+                attendance: {
+                  where: { deleted_at: null },
+                  select: {
+                    id: true,
+                    status: true,
+                    reconciliation_state: true,
+                    deleted_at: true,
+                    class_session: {
+                      select: {
+                        id: true,
+                        session_number: true,
+                        session_date: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          orderBy: { created_at: 'desc' },
+        },
+      },
+      orderBy: [{ id: 'asc' }],
+    });
+
+    const allScopedRows: JlptAttendanceReportRow[] = [];
+    const classSet = new Set<string>();
+    const cvhtSet = new Set<string>();
+
+    for (const student of students) {
+      const enrollments = Array.isArray(student.enrollments) ? student.enrollments : [];
+      for (const enrollment of enrollments) {
+        if (String(enrollment.program_type || '').toUpperCase() !== 'JLPT') continue;
+
+        const isReadonly =
+          !isTeacherOnly &&
+          allowedCsIds !== undefined &&
+          !allowedCsIds.includes(Number(enrollment.cs_id));
+
+        const row = buildJlptAttendanceReportRow({
+          student,
+          enrollment,
+          isReadonly,
+          thresholds: DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+        });
+
+        if (row.class_code) classSet.add(row.class_code);
+        if (row.cvht_code) cvhtSet.add(row.cvht_code.toUpperCase());
+
+        allScopedRows.push(row);
+      }
+    }
+
+    // Apply query filters over the computed rows
+    const searchLower = options.search ? options.search.trim().toLowerCase() : '';
+    const classCodeUpper =
+      options.class_code && options.class_code.trim().toUpperCase() !== 'ALL'
+        ? options.class_code.trim().toUpperCase()
+        : '';
+    const courseTrackFilter =
+      options.course_track && options.course_track.trim().toUpperCase() !== 'ALL'
+        ? options.course_track.trim()
+        : '';
+    const statusFilter =
+      options.status && options.status.trim().toUpperCase() !== 'ALL'
+        ? options.status.trim().toUpperCase()
+        : '';
+    const cvhtFilter =
+      options.cvht && options.cvht.trim().toUpperCase() !== 'ALL'
+        ? options.cvht.trim()
+        : '';
+
+    const filteredRows = allScopedRows.filter((row) => {
+      if (searchLower) {
+        const hitName = row.full_name.toLowerCase().includes(searchLower);
+        const hitExt = row.external_id.toLowerCase().includes(searchLower);
+        const hitClass = row.class_code.toLowerCase().includes(searchLower);
+        const hitId = String(row.student_id) === searchLower;
+        if (!hitName && !hitExt && !hitClass && !hitId) return false;
+      }
+
+      if (classCodeUpper && row.class_code.toUpperCase() !== classCodeUpper) {
+        return false;
+      }
+
+      if (
+        courseTrackFilter &&
+        row.course_track.toUpperCase() !== courseTrackFilter.toUpperCase()
+      ) {
+        return false;
+      }
+
+      if (statusFilter && row.status.toUpperCase() !== statusFilter) {
+        return false;
+      }
+
+      if (cvhtFilter) {
+        const rawCvhtUpper = cvhtFilter.toUpperCase();
+        if (rawCvhtUpper.startsWith('CODE:')) {
+          const targetCode = rawCvhtUpper.slice(5).trim();
+          if (!row.cvht_code.toUpperCase().includes(targetCode)) return false;
+        } else if (rawCvhtUpper.startsWith('ID:')) {
+          const targetId = parseInt(rawCvhtUpper.slice(3).trim(), 10);
+          if (!Number.isNaN(targetId) && row.cs_id !== targetId) return false;
+        } else {
+          const matchCode = row.cvht_code.toUpperCase().includes(rawCvhtUpper);
+          const matchName = row.cs_name.toUpperCase().includes(rawCvhtUpper);
+          if (!matchCode && !matchName) return false;
+        }
+      }
+
+      if (
+        !matchesJlptWarningFilter(
+          row,
+          options.warning_filter,
+          DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+        )
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    const summary = computeJlptReportSummary(
+      filteredRows,
+      DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+    );
+    const page = options.page && options.page >= 1 ? options.page : 1;
+    const pageSize =
+      options.pageSize && options.pageSize >= 1 ? Math.min(options.pageSize, 200) : 50;
+    const total = filteredRows.length;
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const pagedData = filteredRows.slice((page - 1) * pageSize, page * pageSize);
+    const sortedClasses = Array.from(classSet).filter(Boolean).sort();
+    const sortedCvhts = Array.from(cvhtSet).filter(Boolean).sort();
+
+    return {
+      data: pagedData,
+      meta: {
+        page,
+        pageSize,
+        total,
+        totalPages,
+        summary,
+        filterOptions: {
+          classList: sortedClasses,
+          classCodes: sortedClasses,
+          cvhtList: sortedCvhts,
+          courseTrackList: JLPT_COURSE_TRACK_LIST,
+          courseTracks: JLPT_COURSE_TRACK_LIST,
+        },
+        examScheduleConfig: JLPT_EXAM_SCHEDULE_CONFIG,
+        thresholds: DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+      },
+    };
+  }
+
+  async updateJlptAttendanceReport(
+    studentId: number,
+    data: UpdateJlptAttendanceReportDTO,
+    actor: AuthUser,
+  ): Promise<JlptAttendanceReportRow> {
+    const isTeacherOnly = isTeacherOnlyActor(actor);
+    let accessibleClassIds: number[] = [];
+    let allowedCsIds: number[] | undefined = undefined;
+
+    if (isTeacherOnly) {
+      accessibleClassIds = (await getAccessibleClassIds(actor)) ?? [];
+      if (accessibleClassIds.length === 0) {
+        throw new AppError(403, 'Bạn không phụ trách học viên này');
+      }
+    } else {
+      allowedCsIds = await getStudentCsScope(actor);
+    }
+
+    return prisma.$transaction(async (tx) => {
+      const student = await tx.student.findFirst({
+        where: { id: studentId, deleted_at: null },
+      });
+      if (!student) {
+        throw new AppError(404, 'Không tìm thấy học viên');
+      }
+
+      const enrollmentWhere: any = {
+        student_id: studentId,
+        program_type: 'JLPT',
+        ...(data.enrollment_id ? { id: data.enrollment_id } : {}),
+      };
+
+      if (isTeacherOnly) {
+        enrollmentWhere.enrollment_classes = {
+          some: { class_id: { in: accessibleClassIds } },
+        };
+      } else if (allowedCsIds !== undefined) {
+        enrollmentWhere.cs_id =
+          allowedCsIds.length === 1 ? allowedCsIds[0] : { in: allowedCsIds };
+      }
+
+      const enrollment = await tx.enrollment.findFirst({
+        where: enrollmentWhere,
+        orderBy: { id: 'desc' },
+      });
+
+      if (!enrollment) {
+        if (!isTeacherOnly && allowedCsIds !== undefined && (tx.enrollment as any)?.findFirst) {
+          const readonlyEnrollment = await tx.enrollment.findFirst({
+            where: {
+              student_id: studentId,
+              program_type: 'JLPT',
+              ...(data.enrollment_id ? { id: data.enrollment_id } : {}),
+              cs_viewers: { some: { cs_id: { in: allowedCsIds } } },
+            },
+            select: { id: true },
+          });
+          if (readonlyEnrollment) {
+            throw new AppError(403, 'Chế độ Chỉ xem, không có quyền chỉnh sửa');
+          }
+        }
+        throw new AppError(403, 'Bạn không phụ trách học viên hoặc ghi danh JLPT này');
+      }
+
+      const currentMeta =
+        enrollment.program_metadata && typeof enrollment.program_metadata === 'object'
+          ? { ...(enrollment.program_metadata as Record<string, any>) }
+          : {};
+
+      if (data.class_code !== undefined) {
+        currentMeta.latest_class_code = data.class_code.trim();
+      }
+
+      if (data.overrides !== undefined) {
+        const prevOverrides =
+          currentMeta.jlpt_chuyen_can_overrides &&
+          typeof currentMeta.jlpt_chuyen_can_overrides === 'object'
+            ? { ...currentMeta.jlpt_chuyen_can_overrides }
+            : {};
+        currentMeta.jlpt_chuyen_can_overrides = {
+          ...prevOverrides,
+          ...data.overrides,
+        };
+      }
+
+      if (data.test_scores !== undefined) {
+        const prevScores =
+          currentMeta.test_scores && typeof currentMeta.test_scores === 'object'
+            ? { ...currentMeta.test_scores }
+            : {};
+        for (const [k, v] of Object.entries(data.test_scores)) {
+          if (v === null || v === undefined || String(v).trim() === '') {
+            delete prevScores[k];
+          } else {
+            prevScores[k] = String(v).trim();
+          }
+        }
+        currentMeta.test_scores = prevScores;
+      }
+
+      if (data.nkht_sessions !== undefined) {
+        currentMeta.jlpt_nkht_sessions = data.nkht_sessions;
+      }
+
+      const enrollmentUpdate: any = {
+        program_metadata: currentMeta,
+      };
+
+      if (data.exchange_info !== undefined) {
+        enrollmentUpdate.exchange_info = data.exchange_info || null;
+      }
+      if (data.status !== undefined) {
+        enrollmentUpdate.status = data.status as any;
+      }
+
+      const updatedEnrollment = await tx.enrollment.update({
+        where: { id: enrollment.id },
+        data: enrollmentUpdate,
+        include: {
+          package: true,
+          cs: {
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              email: true,
+              staff_code: true,
+            },
+          },
+          enrollment_classes: {
+            include: {
+              class: {
+                select: {
+                  id: true,
+                  class_code: true,
+                  class_name: true,
+                  level: true,
+                },
+              },
+              attendance: {
+                where: { deleted_at: null },
+                select: {
+                  id: true,
+                  status: true,
+                  reconciliation_state: true,
+                  deleted_at: true,
+                  class_session: {
+                    select: {
+                      id: true,
+                      session_number: true,
+                      session_date: true,
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      return buildJlptAttendanceReportRow({
+        student,
+        enrollment: updatedEnrollment,
+        isReadonly: false,
+        thresholds: DEFAULT_JLPT_ATTENDANCE_THRESHOLDS,
+      });
+    });
+  }
+
+  async softDelete(id: number, actorId: number) {
+    return prisma.$transaction(async (tx) => {
+      const archivedAt = new Date();
+      const result = await tx.student.updateMany({
+        where: { id, deleted_at: null },
+        data: {
+          deleted_at: archivedAt,
+          deleted_by_id: actorId,
+        },
+      });
+
+      if (result.count === 0) {
+        throw new AppError(404, 'Không tìm thấy học viên đang hoạt động');
+      }
+
+      const [automationDeliveries, broadcastRecipients] = await Promise.all([
+        tx.messageDelivery.updateMany({
+          where: {
+            enrollment: { student_id: id },
+            status: { in: ['SCHEDULED', 'QUEUED', 'FAILED'] },
+          },
+          data: {
+            status: 'CANCELLED',
+            error_message: 'Học viên đã được lưu trữ',
+          },
+        }),
+        tx.broadcastRecipient.updateMany({
+          where: {
+            student_id: id,
+            status: { in: ['SCHEDULED', 'QUEUED', 'FAILED'] },
+          },
+          data: {
+            status: 'CANCELLED',
+            error_message: 'Học viên đã được lưu trữ',
+          },
+        }),
+      ]);
+
+      return {
+        id,
+        archivedAt,
+        cancelledAutomationDeliveries: automationDeliveries.count,
+        cancelledBroadcastRecipients: broadcastRecipients.count,
+      };
     });
   }
 }

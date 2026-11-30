@@ -1,18 +1,34 @@
-import path from 'path';
 import ExcelJS from 'exceljs';
 import { ImportsService } from '../imports.service';
 
-describe('cham_soc_hoc_vien.xlsx Month Blocks & Formulas Detection', () => {
+describe('Attendance month blocks and formula dates', () => {
   const service = new ImportsService();
-  const filePath = path.resolve(__dirname, '../../../../../docs/data/cham_soc_hoc_vien.xlsx');
 
   it('correctly detects all 12 month blocks from 3.Chấm buổi with formula dates', async () => {
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.readFile(filePath);
-    const ws3 = workbook.getWorksheet('3.Chấm buổi');
-    expect(ws3).toBeDefined();
+    const sheet = workbook.addWorksheet('3.Chấm buổi');
+    const year = 2026;
+    sheet.getCell('A1').value = year;
+    let monthColumn = 29;
 
-    const blocks = service.detectAttendanceMonthBlocks(ws3!);
+    for (let month = 1; month <= 12; month++) {
+      sheet.getRow(1).getCell(monthColumn).value = `Tháng ${month}`;
+      const dayCount = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      for (let day = 1; day <= dayCount; day++) {
+        const column = monthColumn + 5 + day;
+        const date = new Date(Date.UTC(year, month - 1, day));
+        const previousCell = sheet.getRow(2).getCell(column - 1);
+        sheet.getRow(2).getCell(column).value = day === 1
+          ? date
+          : { formula: `${previousCell.address}+1`, result: date };
+      }
+      monthColumn += 6 + dayCount;
+    }
+
+    const buffer = await workbook.xlsx.writeBuffer();
+    const reloaded = new ExcelJS.Workbook();
+    await reloaded.xlsx.load(buffer);
+    const blocks = service.detectAttendanceMonthBlocks(reloaded.getWorksheet('3.Chấm buổi')!);
     expect(blocks.length).toBe(12);
 
     // Verify all 12 months are in sequential order

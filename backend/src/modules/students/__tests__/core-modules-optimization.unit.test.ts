@@ -1,9 +1,9 @@
 jest.mock('../../../prisma/client', () => ({
   prisma: {
     manageAssignment: { findMany: jest.fn() },
-    student: { findMany: jest.fn(), findUnique: jest.fn() },
+    student: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn() },
     enrollment: { findMany: jest.fn(), findUnique: jest.fn() },
-    enrollmentClass: { count: jest.fn() },
+    enrollmentClass: { findMany: jest.fn(), count: jest.fn() },
     class: { findMany: jest.fn(), findUnique: jest.fn(), count: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
     teacher: { findMany: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn(), count: jest.fn() },
     package: { findMany: jest.fn(), count: jest.fn() },
@@ -57,7 +57,7 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
 
     it('StudentsRepository.findAll and findById never use user: true and omit heavy relations in findAll', async () => {
       mockPrisma.student.findMany.mockResolvedValue([]);
-      mockPrisma.student.findUnique.mockResolvedValue({
+      mockPrisma.student.findFirst.mockResolvedValue({
         id: 1,
         enrollments: [{ id: 10, cs_id: 5 }],
       });
@@ -85,17 +85,25 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
           },
         },
       });
-      // Verify teacher -> user select in findAll
-      const findAllUserInclude =
-        findAllArgs.include.enrollments.include.enrollment_classes.include.class.include.class_teachers.include.teacher.include.user;
-      expect(findAllUserInclude).toEqual({ select: EXPECTED_SAFE_USER_SELECT });
+      // The Students endpoint must not implicitly select JLPT-only columns
+      // while the current database is still pre-migration.
+      const findAllClassSelect =
+        findAllArgs.include.enrollments.include.enrollment_classes.include.class.select;
+      expect(findAllClassSelect.program_type).toBeUndefined();
+      expect(findAllClassSelect.class_teachers.include.teacher.include.user).toEqual({
+        select: EXPECTED_SAFE_USER_SELECT,
+      });
 
       // Verify teacher -> user select in findById
       await repo.findById(1, { id: 1, roles: ['ADMIN'] });
-      const findByIdArgs = mockPrisma.student.findUnique.mock.calls[0][0];
-      const findByIdUserInclude =
-        findByIdArgs.include.enrollments.include.enrollment_classes.include.class.include.class_teachers.include.teacher.include.user;
-      expect(findByIdUserInclude).toEqual({ select: EXPECTED_SAFE_USER_SELECT });
+      const findByIdArgs = mockPrisma.student.findFirst.mock.calls[0][0];
+      expect(findByIdArgs.where).toEqual({ id: 1, deleted_at: null });
+      const findByIdClassSelect =
+        findByIdArgs.include.enrollments.include.enrollment_classes.include.class.select;
+      expect(findByIdClassSelect.program_type).toBeUndefined();
+      expect(findByIdClassSelect.class_teachers.include.teacher.include.user).toEqual({
+        select: EXPECTED_SAFE_USER_SELECT,
+      });
     });
 
     it('TeachersRepository.findByCode and findByName select only safe user fields', async () => {
@@ -122,18 +130,18 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       await repo.findById(99);
 
       const args = mockPrisma.class.findUnique.mock.calls[0][0];
-      expect(args.include.class_teachers.include.teacher.include.user).toEqual({
+      expect(args.select.class_teachers.include.teacher.include.user).toEqual({
         select: EXPECTED_SAFE_USER_SELECT,
       });
     });
   });
 
   describe('2. Query Params Validation (parsePaginationQuery, parseSearchQuery, parseIsoDateParam)', () => {
-    it('validates page and pageSize, clamping pageSize > 100 to 100 and rejecting <= 0 or non-integers with 400', () => {
+    it('validates page and pageSize, clamping pageSize > 200 to 200 and rejecting <= 0 or non-integers with 400', () => {
       expect(parsePaginationQuery({})).toEqual({
         isPaginated: false,
         page: 1,
-        pageSize: 50,
+        pageSize: 25,
       });
 
       expect(parsePaginationQuery({ page: '2', pageSize: '25' })).toEqual({
@@ -147,9 +155,9 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       expect(parsePaginationQuery({ page: '1', pageSize: '500' })).toEqual({
         isPaginated: true,
         page: 1,
-        pageSize: 100,
+        pageSize: 200,
         skip: 0,
-        take: 100,
+        take: 200,
       });
 
       expect(() => parsePaginationQuery({ page: '0' })).toThrow();
@@ -213,12 +221,28 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       expect(callArgs.take).toBe(20);
       expect(callArgs.orderBy).toEqual([{ id: 'asc' }]);
 
-      const enrSome = callArgs.where.AND[0].enrollments.some;
+      const scopedEnrollmentClause = callArgs.where.AND.find(
+        (clause: any) => clause.enrollments?.some,
+      );
+      const enrSome = scopedEnrollmentClause.enrollments.some;
       expect(enrSome.AND).toEqual(
         expect.arrayContaining([
-          { cs_id: { in: [10] } },
+          {
+            OR: [
+              { cs_id: { in: [10] } },
+              { cs_viewers: { some: { cs_id: { in: [10] } } } },
+            ],
+          },
           { program_type: 'KAIWA' },
-          { status: 'STUDYING' },
+          {
+            OR: [
+              { status: 'STUDYING' },
+              {
+                status: { in: ['WAITING_CLASS', 'NOT_STARTED'] },
+                enrollment_classes: { some: {} },
+              },
+            ],
+          },
         ]),
       );
 
@@ -232,6 +256,140 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       });
       expect(result.meta.filterOptions.cvhtList).toContain('CVHT01');
       expect(result.meta.filterOptions.salesList).toContain('Sale X');
+      expect(result.meta.filterOptions.csOptions).toEqual([
+        { value: 'CODE:CVHT01', label: 'CVHT01 - CS 10' },
+      ]);
+    });
+
+    it('supports model, payment, WAITING_CLASS status, and CODE:/ID:/UNASSIGNED cvht filters while preserving legacy query structure', async () => {
+      mockPrisma.student.findMany.mockResolvedValue([]);
+      const repo = new StudentsRepository();
+
+      // Legacy structure when only actor/csId/programType are passed
+      await repo.findAll({
+        actor: { id: 10, roles: ['CS'] },
+        programType: 'JLPT',
+      });
+      expect(mockPrisma.student.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: [
+              { deleted_at: null },
+              {
+                enrollments: {
+                  some: {
+                    OR: [
+                      { cs_id: { in: [10] } },
+                      { cs_viewers: { some: { cs_id: { in: [10] } } } },
+                    ],
+                    program_type: 'JLPT',
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      );
+
+      // Advanced filters: WAITING_CLASS, model 1:1, payment DEBT, cvht CODE:CVHT02
+      await repo.findAll({
+        actor: { id: 1, roles: ['ADMIN'] },
+        status: 'WAITING_CLASS',
+        model: '1:1',
+        payment: 'DEBT',
+        cvht: 'CODE:CVHT02',
+      });
+      const advCall = mockPrisma.student.findMany.mock.calls[1][0];
+      const advEnrollmentClause = advCall.where.AND.find(
+        (clause: any) => clause.enrollments?.some,
+      );
+      expect(advEnrollmentClause.enrollments.some.AND).toEqual(
+        expect.arrayContaining([
+          {
+            status: { in: ['WAITING_CLASS', 'NOT_STARTED'] },
+            enrollment_classes: { none: {} },
+          },
+          expect.objectContaining({
+            OR: expect.arrayContaining([
+              { enrollment_classes: { some: { class: { model_type: 'ONE_TO_ONE' } } } },
+            ]),
+          }),
+          expect.objectContaining({
+            OR: expect.arrayContaining([{ payment_status: { contains: 'nợ' } }]),
+          }),
+          {
+            cs: {
+              OR: [
+                { staff_code: { equals: 'CVHT02' } },
+                { code: { equals: 'CVHT02' } },
+                { staff_code: { contains: 'CVHT02' } },
+                { code: { contains: 'CVHT02' } },
+              ],
+            },
+          },
+        ]),
+      );
+    });
+
+    it('applies business-field filters within CS scope before pagination', async () => {
+      mockPrisma.student.findMany.mockResolvedValue([]);
+      const repo = new StudentsRepository();
+
+      await repo.findAll({
+        actor: { id: 10, roles: ['CS'] },
+        isPaginated: true,
+        page: 2,
+        pageSize: 25,
+        packageName: 'Kaiwa Premium',
+        courseCode: 'JLPT-N3',
+        teacherName: 'Sato',
+        teacherCode: 'GV01',
+        className: 'Kaiwa tối',
+        classCode: 'L001',
+        schedulePattern: '246',
+        startTime: '20:00',
+        startDateOp: 'RANGE',
+        startDateFrom: '2026-01-01',
+        startDateTo: '2026-12-31',
+        totalSessionsOp: 'RANGE',
+        totalSessionsMin: 20,
+        totalSessionsMax: 60,
+        remainingSessionsOp: 'EXACT',
+        remainingSessionsExact: 5,
+        hasClass: true,
+        hasTeacher: true,
+        birthYearMin: 1990,
+        birthYearMax: 2010,
+        occupation: 'Sinh viên',
+      });
+
+      const call = mockPrisma.student.findMany.mock.calls[0][0];
+      expect(call.skip).toBe(25);
+      expect(call.take).toBe(25);
+      expect(call.where.AND).toEqual(
+        expect.arrayContaining([
+          { deleted_at: null },
+          { birth_year: { gte: 1990, lte: 2010 } },
+          { occupation: { contains: 'Sinh viên' } },
+        ]),
+      );
+      const enrollmentClause = call.where.AND.find((clause: any) => clause.enrollments?.some);
+      expect(enrollmentClause.enrollments.some.AND).toEqual(
+        expect.arrayContaining([
+          {
+            OR: [
+              { cs_id: { in: [10] } },
+              { cs_viewers: { some: { cs_id: { in: [10] } } } },
+            ],
+          },
+          { package: { OR: [{ name: { contains: 'Kaiwa Premium' } }, { code: { contains: 'Kaiwa Premium' } }] } },
+          { course_code: { contains: 'JLPT-N3' } },
+          { start_date: { gte: new Date('2026-01-01T00:00:00.000Z'), lte: new Date('2026-12-31T00:00:00.000Z') } },
+          { total_sessions: { gte: 20, lte: 60 } },
+          { external_remaining_sessions: 5 },
+          { enrollment_classes: { some: {} } },
+        ]),
+      );
     });
   });
 
@@ -303,9 +461,19 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       });
 
       const findManyCall = mockPrisma.enrollment.findMany.mock.calls[0][0];
-      expect(findManyCall.where).toEqual({ cs_id: 10 });
+      expect(findManyCall.where).toEqual({
+        AND: [
+          { student: { deleted_at: null } },
+          {
+            OR: [
+              { cs_id: 10 },
+              { cs_viewers: { some: { cs_id: 10 } } },
+            ],
+          },
+        ],
+      });
       const classSessionsInclude =
-        findManyCall.include.enrollment_classes.include.class.include.class_sessions;
+        findManyCall.include.enrollment_classes.include.class.select.class_sessions;
       expect(classSessionsInclude.include).toBeUndefined();
       expect(classSessionsInclude.where).toEqual({
         session_date: {
@@ -388,7 +556,9 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       expect(mockPrisma.class.update).not.toHaveBeenCalled();
 
       const findManyCall = mockPrisma.class.findMany.mock.calls[0][0];
-      expect(findManyCall.include.class_sessions.include).toBeUndefined();
+      const findManyClassSelect = findManyCall.select;
+      expect(findManyClassSelect.class_sessions.select.attendance).toBeDefined();
+      expect(findManyClassSelect.skip).toBeUndefined();
       expect(findManyCall.skip).toBe(0);
       expect(findManyCall.take).toBe(10);
 
@@ -408,9 +578,155 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
         facets: {
           totalStudentsCount: 42,
           relevantOnDateCount: 7,
+          programCounts: {
+            all: 1,
+            kaiwa: 1,
+            jlpt: 0,
+          },
         },
-        filterOptions: {},
+        filterOptions: {
+          salesList: [],
+          packagesList: [],
+          teachersList: [],
+          teacherCodesList: [],
+          classesList: ['Lớp Kaiwa 12'],
+        },
       });
+    });
+
+    it('supports advanced filters on ClassesRepository.buildWhereClause and enrollments status/search/relevantDate', () => {
+      const classesRepo = new ClassesRepository();
+      const classWhere = classesRepo.buildWhereClause([10, 20], {
+        programType: 'JLPT',
+        status: 'STUDYING',
+        packageName: 'Gói N3',
+        courseCategory: 'JLPT',
+        courseLevel: 'N3',
+        teacherName: 'Tanaka',
+        teacherCode: 'GV_TNK',
+        className: 'N3-01',
+        modelFilter: '1:1',
+        schedulePattern: '246',
+        startTime: '19:30',
+        sale: 'Sale A',
+        startDateOp: 'EXACT',
+        startDateExact: '2026-10-01',
+        endDateFrom: '2026-12-01',
+        endDateTo: '2026-12-31',
+        totalSessionsOp: 'EXACT',
+        totalSessionsExact: 30,
+        remainingSessionsMin: 5,
+        remainingSessionsMax: 25,
+      });
+
+      expect(classWhere.AND).toEqual(
+        expect.arrayContaining([
+          { id: { in: [10, 20] } },
+          { model_type: 'ONE_TO_ONE' },
+          { class_teachers: { some: { teacher: { name: { contains: 'Tanaka' } } } } },
+          { class_teachers: { some: { teacher: { code: { contains: 'GV_TNK' } } } } },
+          { OR: [{ class_name: { contains: 'N3-01' } }, { class_code: { contains: 'N3-01' } }] },
+          { class_schedules: { some: { schedule_pattern: { contains: '246' } } } },
+          { class_schedules: { some: { start_time: { contains: '19:30' } } } },
+        ]),
+      );
+      expect(classWhere.AND).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            OR: expect.arrayContaining([
+              expect.objectContaining({
+                enrollment_classes: expect.objectContaining({ some: expect.any(Object) }),
+              }),
+            ]),
+          }),
+        ]),
+      );
+
+      const enrRepo = new EnrollmentsRepository();
+      const enrWhereCourse = enrRepo.buildWhereClause(10, undefined, {
+        courseCategory: 'JLPT',
+        courseLevel: 'N3',
+      });
+      expect(enrWhereCourse.AND).toEqual(
+        expect.arrayContaining([
+          { OR: [{ cs_id: 10 }, { cs_viewers: { some: { cs_id: 10 } } }] },
+          expect.objectContaining({
+            OR: expect.arrayContaining([{ program_type: 'JLPT' }]),
+          }),
+          expect.objectContaining({
+            OR: expect.arrayContaining([{ level: { contains: 'N3' } }]),
+          }),
+        ]),
+      );
+
+      const enrWhereStudying = enrRepo.buildWhereClause(10, undefined, {
+        status: 'STUDYING',
+        search: 'Tanaka',
+        relevantDate: '2026-10-26',
+      });
+      expect(enrWhereStudying.AND).toEqual(
+        expect.arrayContaining([
+          {
+            OR: [
+              { cs_id: 10 },
+              { cs_viewers: { some: { cs_id: 10 } } },
+            ],
+          },
+          {
+            OR: [
+              { status: 'STUDYING' },
+              {
+                status: { in: ['WAITING_CLASS', 'NOT_STARTED'] },
+                enrollment_classes: { some: {} },
+              },
+            ],
+          },
+          expect.objectContaining({
+            OR: expect.arrayContaining([
+              {
+                enrollment_classes: {
+                  some: {
+                    class: {
+                      OR: [
+                        { class_code: { contains: 'Tanaka' } },
+                        { class_name: { contains: 'Tanaka' } },
+                        { class_teachers: { some: { teacher: { name: { contains: 'Tanaka' } } } } },
+                      ],
+                    },
+                  },
+                },
+              },
+            ]),
+          }),
+          expect.objectContaining({
+            enrollment_classes: {
+              some: {
+                class: expect.objectContaining({
+                  OR: expect.any(Array),
+                }),
+              },
+            },
+          }),
+        ]),
+      );
+
+      const enrWhereWaiting = enrRepo.buildWhereClause(10, undefined, {
+        status: 'WAITING_CLASS',
+      });
+      expect(enrWhereWaiting.AND).toEqual(
+        expect.arrayContaining([
+          {
+            OR: [
+              { cs_id: 10 },
+              { cs_viewers: { some: { cs_id: 10 } } },
+            ],
+          },
+          {
+            status: { in: ['WAITING_CLASS', 'NOT_STARTED'] },
+            enrollment_classes: { none: {} },
+          },
+        ]),
+      );
     });
 
     it('enforces TEACHER accessibleClassIds via AND with search/model filters', async () => {
@@ -440,6 +756,87 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
           { model_type: 'ONE_TO_ONE' },
         ]),
       );
+    });
+
+    it('limits CS class list and metadata to classes containing an enrollment in the actor scope', async () => {
+      mockPrisma.enrollmentClass.findMany.mockResolvedValue([{ class_id: 201 }, { class_id: 202 }]);
+      mockPrisma.class.findMany.mockResolvedValue([]);
+      mockPrisma.class.count.mockResolvedValue(0);
+      mockPrisma.enrollmentClass.count.mockResolvedValue(0);
+
+      const service = new ClassesService();
+      await service.getClassesWithMeta(
+        { id: 10, roles: ['CS'], email: 'cvht@test.com' },
+        { isPaginated: true, page: 1, pageSize: 10, search: 'Lớp' },
+      );
+
+      expect(mockPrisma.enrollmentClass.findMany).toHaveBeenCalledWith({
+        where: {
+          enrollment: {
+            student: { deleted_at: null },
+            OR: [
+              { cs_id: { in: [10] } },
+              { cs_viewers: { some: { cs_id: { in: [10] } } } },
+            ],
+          },
+        },
+        select: { class_id: true },
+        distinct: ['class_id'],
+      });
+      expect(mockPrisma.class.findMany.mock.calls[0][0].where.AND).toEqual(
+        expect.arrayContaining([{ id: { in: [201, 202] } }]),
+      );
+      expect(mockPrisma.class.count.mock.calls[0][0].where.AND).toEqual(
+        expect.arrayContaining([{ id: { in: [201, 202] } }]),
+      );
+      expect(mockPrisma.enrollmentClass.count.mock.calls[0][0].where.class.AND).toEqual(
+        expect.arrayContaining([{ id: { in: [201, 202] } }]),
+      );
+      expect(mockPrisma.class.findMany.mock.calls[1][0].where).toEqual({
+        id: { in: [201, 202] },
+      });
+    });
+
+    it('keeps an empty CS class scope restrictive for rows, totals, and filter options', async () => {
+      mockPrisma.enrollmentClass.findMany.mockResolvedValue([]);
+      mockPrisma.class.findMany.mockResolvedValue([]);
+      mockPrisma.class.count.mockResolvedValue(0);
+      mockPrisma.enrollmentClass.count.mockResolvedValue(0);
+
+      const service = new ClassesService();
+      await service.getClassesWithMeta(
+        { id: 10, roles: ['CS'], email: 'cvht@test.com' },
+        { isPaginated: true, page: 1, pageSize: 10 },
+      );
+
+      expect(mockPrisma.class.findMany.mock.calls[0][0].where).toEqual({ id: { in: [] } });
+      expect(mockPrisma.class.count.mock.calls[0][0].where).toEqual({ id: { in: [] } });
+      expect(mockPrisma.enrollmentClass.count.mock.calls[0][0].where.class).toEqual({
+        id: { in: [] },
+      });
+      expect(mockPrisma.class.findMany.mock.calls[1][0].where).toEqual({ id: { in: [] } });
+    });
+
+    it('limits MANAGE class list to enrollments owned by self or assigned CS groups', async () => {
+      mockPrisma.manageAssignment.findMany.mockResolvedValue([
+        { cs_group: { members: [{ user_id: 31 }, { user_id: 32 }] } },
+      ]);
+      mockPrisma.enrollmentClass.findMany.mockResolvedValue([{ class_id: 301 }]);
+      mockPrisma.class.findMany.mockResolvedValue([]);
+      mockPrisma.class.count.mockResolvedValue(0);
+      mockPrisma.enrollmentClass.count.mockResolvedValue(0);
+
+      const service = new ClassesService();
+      await service.getClassesWithMeta(
+        { id: 20, roles: ['MANAGE'], email: 'manage@test.com' },
+        { isPaginated: true, page: 1, pageSize: 10 },
+      );
+
+      expect(mockPrisma.enrollmentClass.findMany.mock.calls[0][0].where.enrollment.OR).toEqual([
+        { cs_id: { in: [20, 31, 32] } },
+        { cs_viewers: { some: { cs_id: { in: [20, 31, 32] } } } },
+      ]);
+      expect(mockPrisma.class.findMany.mock.calls[0][0].where).toEqual({ id: { in: [301] } });
     });
   });
 

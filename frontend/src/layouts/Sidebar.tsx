@@ -4,7 +4,6 @@ import { useAuth } from '../contexts/AuthContext';
 import { reconciliationApi } from '../features/attendance/api/reconciliation.api';
 import {
   Home,
-  LayoutDashboard,
   HeartHandshake,
   Users,
   GraduationCap,
@@ -20,8 +19,12 @@ import {
   MessageSquare,
   CalendarCheck,
   ClipboardCheck,
-  Settings,
   Sliders,
+  RefreshCw,
+  FileText,
+  History,
+  Bell,
+  CircleUserRound,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -64,7 +67,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     !userRoles.includes('MANAGE') &&
     !userRoles.includes('CS');
   const [attendancePendingCount, setAttendancePendingCount] = useState(0);
-  const [hoveredPath, setHoveredPath] = useState<string | null>(null);
+  const [expandedSubmenus, setExpandedSubmenus] = useState<Record<string, boolean>>({});
 
   const loadAttendanceCount = useCallback(async () => {
     if (!isTeacherOnly) return;
@@ -83,20 +86,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('teacher-attendance-updated', handleRefresh);
   }, [loadAttendanceCount]);
 
-  const navGroups: NavGroup[] = [
+  const staffNavGroups: NavGroup[] = [
     {
       title: 'TỔNG QUAN',
       items: [
         {
-          name: 'Trang chủ Điều phối',
-          path: '/',
-          icon: <Home className="w-5 h-5 shrink-0" />,
-          end: true,
-        },
-        {
-          name: 'Báo cáo Thống kê',
+          name: 'Dashboard thống kê',
           path: '/dashboard',
-          icon: <LayoutDashboard className="w-5 h-5 shrink-0" />,
+          icon: <Home className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
         },
       ],
@@ -105,65 +102,71 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'CHĂM SÓC KHÁCH HÀNG',
       items: [
         {
-          name: 'Danh sách Học viên',
+          name: 'Học viên',
           path: '/students',
           icon: <Users className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+          end: true,
         },
         {
-          name: isTeacherOnly ? 'Thông báo Điểm danh' : 'Nhiệm vụ & Chăm sóc',
+          name: 'Báo cáo HV',
+          path: '/students/care-reports',
+          icon: <FileText className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+        },
+        {
+          name: 'Nhiệm vụ & Thông báo',
           path: '/care',
           icon: <HeartHandshake className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
         },
       ],
     },
     {
-      title: 'ĐÀO TẠO & LỚP HỌC',
+      title: 'ĐÀO TẠO',
       items: [
         {
-          name: 'Lớp học & Điểm danh',
-          path: isTeacherOnly ? '/classes' : '/enrollments',
+          name: 'Điểm danh & Lớp học',
+          path: '/enrollments',
           activePaths: ['/enrollments', '/classes'],
           icon: <GraduationCap className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
         },
         {
-          name: 'Đối soát Điểm danh',
+          name: 'Đối soát điểm danh',
           path: '/attendance/reconciliation',
           icon: <ClipboardCheck className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
         },
         {
-          name: 'Gói học & Khóa học',
+          name: 'Gói học',
           path: '/packages',
           icon: <Package className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE'],
-        },
-        {
-          name: 'Danh sách Giáo viên',
-          path: '/teachers',
-          icon: <UserCheck className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE'],
         },
       ],
     },
     {
-      title: 'LỊCH DẠY GIÁO VIÊN',
+      title: 'GIÁO VIÊN',
       items: [
         {
-          name: 'Lịch dạy & Theo dõi GV',
-          path: '/teacher/my-sessions',
-          activePaths: ['/teacher/my-sessions', '/teacher/attendance-tracking'],
-          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'TEACHER'],
-          badge: isTeacherOnly ? attendancePendingCount : undefined,
+          name: 'Danh sách giáo viên',
+          path: '/teachers',
+          icon: <UserCheck className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE'],
+          end: true,
         },
         {
-          name: 'Thông tin HV & Buổi học',
-          path: '/teacher/student-info',
-          icon: <FileSpreadsheet className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'TEACHER'],
+          name: 'Lịch dạy',
+          path: '/teachers/schedule',
+          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE'],
+        },
+        {
+          name: 'Việc cần xử lý',
+          path: '/teachers/tasks',
+          icon: <HeartHandshake className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE'],
         },
       ],
     },
@@ -215,45 +218,95 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ],
     },
     {
-      title: 'DỮ LIỆU & HỆ THỐNG',
+      title: 'DỮ LIỆU',
       items: [
         {
-          name: 'Nhập xuất dữ liệu',
-          path: '/imports',
-          activePaths: ['/imports', '/imports/approval-queue'],
-          icon: <FileSpreadsheet className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
+          name: 'Đồng bộ dữ liệu',
+          path: '/data-sync',
+          activePaths: ['/data-sync', '/imports?tab=sheet-sync'],
+          icon: <RefreshCw className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
           end: true,
           subItems: [
             {
-              name: 'Đồng bộ dữ liệu học viên',
-              tab: 'sheet-sync',
-              allowedRoles: ['ADMIN', 'MANAGE'],
-            },
-            {
-              name: 'Backup dữ liệu',
-              tab: 'sheet-backup',
-              allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
-            },
-            {
-              name: 'Upload Hồ sơ',
-              tab: 'wizard',
+              name: 'Danh sách nguồn đồng bộ',
+              tab: 'configs',
               allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
             },
             {
-              name: 'Điểm danh CSKH / GV',
-              tab: 'attendance',
-              allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
-            },
-            {
-              name: 'Phê duyệt nhập liệu',
-              tab: 'approval',
-              allowedRoles: ['ADMIN', 'MANAGE'],
-            },
-            {
-              name: 'Lịch sử nhập',
+              name: 'Lịch sử đồng bộ',
               tab: 'history',
-              allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'TEACHER'],
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Ánh xạ CVHT & Kết nối',
+              tab: 'connection',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+          ],
+        },
+        {
+          name: 'Sao lưu dữ liệu',
+          path: '/data-backup',
+          activePaths: [
+            '/data-backup',
+            '/data-backup/configs',
+            '/data-backup/history',
+            '/data-backup/connection',
+          ],
+          icon: <FileSpreadsheet className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+          end: false,
+          subItems: [
+            {
+              name: 'Danh sách nguồn sao lưu',
+              tab: 'configs',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Lịch sử sao lưu',
+              tab: 'history',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Cấu hình & Kết nối',
+              tab: 'connection',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      title: 'QUẢN TRỊ HỆ THỐNG',
+      items: [
+        {
+          name: 'Lịch sử hoạt động',
+          path: '/activity-logs',
+          activePaths: ['/activity-logs'],
+          icon: <History className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+          end: true,
+          subItems: [
+            {
+              name: 'Thao tác trên Web',
+              tab: 'audit',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Lịch sử Đồng bộ',
+              tab: 'sync',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Lịch sử sao lưu',
+              tab: 'backup',
+              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+            },
+            {
+              name: 'Lịch sử Đăng nhập',
+              tab: 'login',
+              allowedRoles: ['ADMIN', 'MANAGE'],
             },
           ],
         },
@@ -264,10 +317,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
           allowedRoles: ['ADMIN'],
         },
         {
-          name: 'Cấu hình',
+          name: 'Cấu hình hệ thống',
           path: '/settings/config',
           icon: <Sliders className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN'],
+        },
+      ],
+    },
+  ];
+
+  const teacherNavGroups: NavGroup[] = [
+    {
+      title: 'TỔNG QUAN',
+      items: [
+        {
+          name: 'Dashboard',
+          path: '/teacher/dashboard',
+          icon: <Home className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
+        },
+      ],
+    },
+    {
+      title: 'GIẢNG DẠY',
+      items: [
+        {
+          name: 'Điểm danh',
+          path: '/teacher/attendance',
+          icon: <ClipboardCheck className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
+        },
+        {
+          name: 'Lịch dạy',
+          path: '/teacher/schedule',
+          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
+        },
+        {
+          name: 'Việc cần xử lý',
+          path: '/teacher/tasks',
+          icon: <HeartHandshake className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
+          badge: attendancePendingCount,
+        },
+        {
+          name: 'Học viên của tôi',
+          path: '/teacher/students',
+          icon: <Users className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
         },
       ],
     },
@@ -275,13 +372,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'CÁ NHÂN',
       items: [
         {
-          name: 'Cấu hình cá nhân',
-          path: '/settings/preferences',
-          icon: <Settings className="w-5 h-5 shrink-0" />,
+          name: 'Thông báo',
+          path: '/teacher/notifications',
+          icon: <Bell className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
+        },
+        {
+          name: 'Hồ sơ giáo viên',
+          path: '/teacher/profile',
+          icon: <CircleUserRound className="w-5 h-5 shrink-0" />,
+          allowedRoles: ['TEACHER'],
         },
       ],
     },
   ];
+
+  const navGroups = isTeacherOnly ? teacherNavGroups : staffNavGroups;
 
   const hasPermission = (allowedRoles?: string[]) => {
     if (!allowedRoles || allowedRoles.length === 0) return true;
@@ -292,7 +398,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="h-full w-64 bg-surface border-r border-border/80 flex flex-col select-none">
       {/* Brand Header */}
       <div className="h-16 flex items-center justify-between px-4 border-b border-border/80 shrink-0">
-        <NavLink to="/" className="flex items-center gap-3 overflow-hidden">
+        <NavLink to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} className="flex items-center gap-3 overflow-hidden">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
@@ -329,16 +435,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 );
 
                 if (visibleSubItems.length > 0) {
+                  const fullLocation = `${location.pathname}${location.search}`;
                   const isParentRouteActive =
                     location.pathname === item.path ||
                     Boolean(
-                      item.activePaths?.some(
-                        (p) => location.pathname === p || location.pathname.startsWith(`${p}/`)
-                      )
+                      item.activePaths?.some((p) => {
+                        if (p.includes('?')) {
+                          return fullLocation === p;
+                        }
+                        if (
+                          p === '/imports' &&
+                          location.pathname === '/imports' &&
+                          new URLSearchParams(location.search).get('tab') === 'sheet-sync'
+                        ) {
+                          return false;
+                        }
+                        return (
+                          location.pathname === p ||
+                          location.pathname.startsWith(`${p}/`)
+                        );
+                      })
                     );
-                  const isExpanded = isParentRouteActive || hoveredPath === item.path;
+                  const isExpanded = Boolean(expandedSubmenus[item.path]);
+                  const submenuId = `sidebar-submenu-${item.path.replace(/[^a-z0-9]+/gi, '-')}`;
                   const searchParams = new URLSearchParams(location.search);
-                  const rawTab = searchParams.get('tab');
+                  const rawTab =
+                    searchParams.get('tab') ||
+                    (item.path === '/data-backup' && location.pathname.startsWith('/data-backup/')
+                      ? location.pathname.split('/')[2]
+                      : null);
                   const defaultTab = visibleSubItems[0]?.tab;
                   const activeSubTab =
                     rawTab && visibleSubItems.some((s) => s.tab === rawTab)
@@ -346,24 +471,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : defaultTab;
 
                   return (
-                    <div
-                      key={`${item.path}-${item.name}`}
-                      onMouseEnter={() => setHoveredPath(item.path)}
-                      onMouseLeave={() => setHoveredPath(null)}
-                      className="space-y-1"
-                    >
-                      <NavLink
-                        to={item.path}
-                        end={item.end}
-                        onClick={onMobileClose}
-                        className={({ isActive }) => {
-                          const matchedActive = isActive || isParentRouteActive;
-                          return `flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all duration-150 ${
-                            matchedActive
-                              ? 'bg-primary-soft text-primary font-semibold shadow-xs'
-                              : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary'
-                          }`;
-                        }}
+                    <div key={`${item.path}-${item.name}`} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSubmenus((current) => ({
+                            ...current,
+                            [item.path]: !current[item.path],
+                          }))
+                        }
+                        aria-expanded={isExpanded}
+                        aria-controls={submenuId}
+                        className={`flex w-full items-center gap-3 px-3 py-2.5 rounded-xl font-medium text-xs sm:text-sm text-left transition-all duration-150 ${
+                          isParentRouteActive
+                            ? 'bg-primary-soft text-primary font-semibold shadow-xs'
+                            : 'text-text-secondary hover:bg-surface-muted hover:text-text-primary'
+                        }`}
                       >
                         <span className="shrink-0">{item.icon}</span>
                         <span className="truncate flex-1">{item.name}</span>
@@ -372,28 +495,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             isExpanded ? 'rotate-180 text-primary' : 'text-text-muted'
                           }`}
                         />
-                      </NavLink>
+                      </button>
 
                       <div
+                        id={submenuId}
                         className={`overflow-hidden transition-all duration-200 ease-in-out ${
                           isExpanded
                             ? 'max-h-72 opacity-100 mt-1'
                             : 'max-h-0 opacity-0 pointer-events-none'
                         }`}
                       >
-                        <div className="ml-5 pl-3 border-l border-slate-200 space-y-0.5 py-0.5">
+                        <div className="ml-5 pl-3 border-l border-border space-y-0.5 py-0.5">
                           {visibleSubItems.map((sub) => {
                             const isSubActive =
                               isParentRouteActive && activeSubTab === sub.tab;
+                            const subHref =
+                              item.path === '/data-backup'
+                                ? sub.tab === 'configs'
+                                  ? '/data-backup'
+                                  : `/data-backup/${sub.tab}`
+                                : `${item.path}?tab=${sub.tab}`;
                             return (
                               <NavLink
                                 key={sub.tab}
-                                to={`${item.path}?tab=${sub.tab}`}
+                                to={subHref}
                                 onClick={onMobileClose}
                                 className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors ${
                                   isSubActive
                                     ? 'bg-blue-50/90 text-blue-600 font-semibold'
-                                    : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium'
+                                    : 'text-text-secondary hover:bg-surface-muted/80 hover:text-text-primary font-medium'
                                 }`}
                               >
                                 <span

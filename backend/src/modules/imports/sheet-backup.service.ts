@@ -28,7 +28,9 @@ import {
 } from '@prisma/client';
 
 import { prisma } from '../../prisma/client';
+import { LEGACY_CLASS_SCALAR_SELECT, LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
 import { createLogger } from '../../shared/logger/logger';
+import { resolveActivityDateRange, vietnamDateKey } from '../activity-logs/activity-time';
 import { AppError } from '../../middlewares/error.middleware';
 import { isConsumedAttendance } from '../enrollments/enrollment-entitlement';
 import { ImportsService } from './imports.service';
@@ -67,16 +69,33 @@ import {
   resolveBackupFieldValue,
   saveGlobalBackupColumnConfig,
 } from './profile-sheet.util';
+import {
+  writeKaiwaStudyReportSheet,
+  writeJlptChuyenCanSheet,
+  writeJlptDailyReportSheet,
+  writeAdminReconciliationWorkbookSheets,
+} from './special-sheet-backup.util';
 
 const log = createLogger('SheetBackupService');
 
 export const PROGRAM_TYPES = ['JLPT', 'KAIWA'] as const;
-export type ProgramType = (typeof PROGRAM_TYPES)[number] | 'TEACHER';
+export const ADMIN_PROGRAM_TYPES = ['ADMIN_KAIWA', 'ADMIN_JLPT', 'ADMIN_RECONCILIATION'] as const;
+export const REPORT_PROGRAM_TYPES = ['REPORT_KAIWA', 'REPORT_JLPT'] as const;
+export type ProgramType =
+  | (typeof PROGRAM_TYPES)[number]
+  | 'TEACHER'
+  | (typeof ADMIN_PROGRAM_TYPES)[number]
+  | (typeof REPORT_PROGRAM_TYPES)[number];
 
 export const DEFAULT_SHEET_NAME_BY_PROGRAM: Record<string, string> = {
   JLPT: 'Chấm buổi',
   KAIWA: '3.Chấm buổi',
   TEACHER: '2026 スケジュール',
+  ADMIN_KAIWA: 'Điểm danh chốt 2026',
+  ADMIN_JLPT: 'Điểm danh chốt 2026',
+  ADMIN_RECONCILIATION: 'Tổng hợp Đối soát',
+  REPORT_KAIWA: 'Báo cáo học tập Kaiwa',
+  REPORT_JLPT: 'Chuyên cần HV',
 };
 
 /** Sheet HỒ SƠ mặc định theo chương trình (cùng workbook backup). */
@@ -84,12 +103,22 @@ export const DEFAULT_PROFILE_SHEET_NAME_BY_PROGRAM: Record<string, string> = {
   JLPT: 'Data JLPT_Inhouse',
   KAIWA: '1.Chăm sóc',
   TEACHER: '',
+  ADMIN_KAIWA: '1.Chăm sóc',
+  ADMIN_JLPT: 'Data JLPT_Inhouse',
+  ADMIN_RECONCILIATION: 'Tổng hợp Đối soát',
+  REPORT_KAIWA: 'Báo cáo học tập Kaiwa',
+  REPORT_JLPT: 'Chuyên cần HV',
 };
 
 export const DEFAULT_PROFILE_HEADER_ROW_BY_PROGRAM: Record<string, number> = {
   JLPT: 2,
   KAIWA: 3,
   TEACHER: 2,
+  ADMIN_KAIWA: 3,
+  ADMIN_JLPT: 2,
+  ADMIN_RECONCILIATION: 2,
+  REPORT_KAIWA: 2,
+  REPORT_JLPT: 2,
 };
 
 export const DEFAULT_FINAL_SHEET_NAME = 'Điểm danh chốt';
@@ -99,6 +128,16 @@ const FINAL_META_SETTING_KEY = 'SHEET_BACKUP_FINAL_META';
 export function isTeacherProgramType(programType?: string | null): boolean {
   const norm = String(programType || '').trim().toUpperCase();
   return norm === 'TEACHER' || norm.startsWith('GV:');
+}
+
+export function isAdminProgramType(programType?: string | null): boolean {
+  const norm = String(programType || '').trim().toUpperCase();
+  return norm === 'ADMIN_KAIWA' || norm === 'ADMIN_JLPT' || norm === 'ADMIN_RECONCILIATION';
+}
+
+export function isReportProgramType(programType?: string | null): boolean {
+  const norm = String(programType || '').trim().toUpperCase();
+  return norm === 'REPORT_KAIWA' || norm === 'REPORT_JLPT';
 }
 
 export function defaultProfileSheetFor(programType: string): string {
@@ -118,9 +157,8 @@ export const ATTENDANCE_COLS = {
   fullName: 3, // C - Tên học viên
   status: 4, // D - Trạng thái
   startTime: 5, // E - Giờ học
-  cvht: 7, // G - CVHT (mã CSKH phụ trách)
+  cvht: 7, // G - CVHT (mã CVHT phụ trách)
   schedulePattern: 8, // H - Lịch học
-  durationMinutes: 9, // I - Thời lượng buổi học
   teacherCode: 10, // J - Mã GV
   totalSessions: 11, // K - Tổng số buổi
   attendedTotal: 12, // L - Số buổi đã học (CÔNG THỨC, chỉ cập nhật cached result)
@@ -158,6 +196,9 @@ export interface ProgramBackupConfigItem {
   final_sheet_name: string;
   final_header_row: number;
   final_enabled: boolean;
+  local_enabled: boolean;
+  keep_daily_snapshots: boolean;
+  max_snapshots: number;
   schedule_times: string[];
   backup_year: number | null;
   enabled: boolean;
@@ -180,7 +221,12 @@ export interface ProgramBackupConfigItem {
 }
 
 export interface UpdateProgramBackupConfigDTO {
+  name?: string;
   target_spreadsheet_url?: string | null;
+  local_backup_path?: string | null;
+  local_enabled?: boolean;
+  keep_daily_snapshots?: boolean;
+  max_snapshots?: number;
   sheet_name?: string;
   header_row?: number;
   profile_sheet_name?: string;
@@ -194,6 +240,11 @@ export interface UpdateProgramBackupConfigDTO {
   enabled?: boolean;
   require_private_sheet?: boolean;
   mask_sensitive_data?: boolean;
+}
+
+export interface CreateProgramBackupConfigDTO extends UpdateProgramBackupConfigDTO {
+  cs_user_id?: number;
+  program_type: string;
 }
 
 /** Stats delta của RIÊNG một sheet trong workbook. */
@@ -220,6 +271,7 @@ export interface ProgramBackupSummary {
   status: 'SUCCESS' | 'FAILED';
   syncedToGoogleSheet: boolean;
   localFilePath: string;
+  snapshotFilePath?: string | null;
   totalStudents: number;
   unchangedRows: number;
   updatedRows: number;
@@ -323,7 +375,38 @@ async function loadEnrollments(csUserId: number, programType: string) {
           },
           attendance: {
             where: { deleted_at: null },
-            include: { class_session: true },
+            include: { class_session: { select: LEGACY_CLASS_SESSION_SCALAR_SELECT } },
+          },
+        },
+        orderBy: { sequence_no: 'asc' },
+      },
+    },
+    orderBy: { id: 'asc' },
+  });
+}
+
+async function loadAllProgramEnrollments(programType: 'KAIWA' | 'JLPT') {
+  return prisma.enrollment.findMany({
+    where: { program_type: programType },
+    include: {
+      student: true,
+      package: true,
+      cs: { select: { id: true, name: true, staff_code: true } },
+      care_logs: { orderBy: { created_at: 'asc' } },
+      enrollment_classes: {
+        include: {
+          class: {
+            include: {
+              class_teachers: {
+                include: { teacher: true },
+                orderBy: { id: 'asc' },
+              },
+              class_schedules: { orderBy: { id: 'asc' } },
+            },
+          },
+          attendance: {
+            where: { deleted_at: null },
+            include: { class_session: { select: LEGACY_CLASS_SESSION_SCALAR_SELECT } },
           },
         },
         orderBy: { sequence_no: 'asc' },
@@ -364,7 +447,7 @@ async function loadTeacherEnrollments(teacherId: number) {
           },
           attendance: {
             where: { deleted_at: null },
-            include: { class_session: true },
+            include: { class_session: { select: LEGACY_CLASS_SESSION_SCALAR_SELECT } },
           },
         },
         orderBy: { sequence_no: 'asc' },
@@ -399,7 +482,18 @@ interface FinalMetaEntry {
   final_sheet_name?: string;
   final_header_row?: number;
   final_enabled?: boolean;
+  local_enabled?: boolean;
+  keep_daily_snapshots?: boolean;
+  max_snapshots?: number;
 }
+
+const ALLOWED_BACKUP_SUBDIRS = new Set([
+  'admin',
+  'cskh',
+  'giao_vien',
+  'bao_cao_hoc_tap',
+  'custom',
+]);
 
 /* --------------------------------- Service -------------------------------- */
 
@@ -412,10 +506,164 @@ export class SheetBackupService {
     this.importsService = importsService || new ImportsService();
   }
 
-  /** Relative or absolute path -> absolute path (relative to process.cwd()). */
+  /** Thư mục gốc sandbox an toàn trên server (`<cwd>/backups` hoặc `BACKUP_STORAGE_ROOT`). */
+  public getBackupSandboxRoot(): string {
+    const envRoot = process.env.BACKUP_STORAGE_ROOT?.trim();
+    const root = envRoot ? path.resolve(envRoot) : path.resolve(process.cwd(), 'backups');
+    if (!fs.existsSync(root)) {
+      fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    }
+    return root;
+  }
+
+  /**
+   * Chuẩn hóa và kiểm tra bảo mật đường dẫn tương đối (`backups/<subdir>/<filename>.xlsx`).
+   * Chặn tuyệt đối:
+   *  - Path traversal (`..`, `\`, null byte, đường dẫn tuyệt đối ổ đĩa)
+   *  - Thư mục con ngoài danh sách whitelist (`admin`, `cskh`, `giao_vien`, `bao_cao_hoc_tap`, `custom`)
+   *  - Tên file chứa ký tự đặc biệt hoặc phần mở rộng khác `.xlsx`
+   */
+  public sanitizeRelativeBackupPath(
+    rawInput: string,
+    fallbackStaffLabel: string,
+    programType: string
+  ): string {
+    const trimmed = String(rawInput || '')
+      .trim()
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '');
+    if (!trimmed) {
+      return this.relativeBackupPathFor(fallbackStaffLabel, programType);
+    }
+    if (trimmed.includes('\0') || trimmed.includes('..') || path.isAbsolute(trimmed) || /^[a-zA-Z]:/.test(trimmed)) {
+      throw new AppError(400, 'Đường dẫn file Backup không hợp lệ (vi phạm chính sách bảo mật thư mục máy chủ)');
+    }
+
+    const withoutPrefix = trimmed.startsWith('backups/') ? trimmed.slice('backups/'.length) : trimmed;
+    const parts = withoutPrefix.split('/').filter(Boolean);
+
+    let subdir = 'custom';
+    let rawFileName = '';
+    if (parts.length === 1) {
+      const defaultPath = this.relativeBackupPathFor(fallbackStaffLabel, programType);
+      subdir = defaultPath.split('/')[1] || 'custom';
+      rawFileName = parts[0];
+    } else if (parts.length === 2) {
+      subdir = parts[0].toLowerCase();
+      rawFileName = parts[1];
+    } else {
+      throw new AppError(
+        400,
+        'Đường dẫn Backup chỉ cho phép cấu trúc: backups/<nhóm>/<tên_file>.xlsx'
+      );
+    }
+
+    if (!ALLOWED_BACKUP_SUBDIRS.has(subdir)) {
+      throw new AppError(
+        400,
+        `Thư mục con "${subdir}" không nằm trong danh sách cho phép (${Array.from(ALLOWED_BACKUP_SUBDIRS).join(', ')})`
+      );
+    }
+
+    const baseWithoutExt = rawFileName.replace(/\.xlsx$/i, '');
+    const safeBase = baseWithoutExt.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 100);
+    if (!safeBase || safeBase === '_' || !/^[a-zA-Z0-9]/.test(safeBase)) {
+      throw new AppError(400, 'Tên file Excel (.xlsx) chỉ được chứa chữ cái không dấu, chữ số, dấu gạch dưới (_) hoặc gạch ngang (-)');
+    }
+
+    return `backups/${subdir}/${safeBase}.xlsx`;
+  }
+
+  /**
+   * Chuyển đường dẫn cấu hình về đường dẫn tuyệt đối ĐƯỢC KIỂM SOÁT trong sandbox `backups/`.
+   * Ngăn chặn hoàn toàn lỗ hổng đọc/ghi file tùy ý trên máy chủ (Arbitrary File Read/Write & Symlink Escape).
+   */
   public resolveLocalBackupPath(relativeOrAbsPath: string): string {
-    if (path.isAbsolute(relativeOrAbsPath)) return relativeOrAbsPath;
-    return path.resolve(process.cwd(), relativeOrAbsPath);
+    const sandboxRoot = this.getBackupSandboxRoot();
+    const cleaned = String(relativeOrAbsPath || '')
+      .trim()
+      .replace(/\\/g, '/');
+
+    const relInsideBackups = cleaned.startsWith('backups/')
+      ? cleaned.slice('backups/'.length)
+      : cleaned;
+
+    const candidate = path.resolve(sandboxRoot, relInsideBackups);
+    const relCheck = path.relative(sandboxRoot, candidate);
+
+    if (
+      relCheck.startsWith('..') ||
+      path.isAbsolute(relCheck) ||
+      path.extname(candidate).toLowerCase() !== '.xlsx'
+    ) {
+      throw new AppError(403, 'Truy cập đường dẫn ngoài vùng lưu trữ Backup an toàn bị từ chối');
+    }
+
+    const parentDir = path.dirname(candidate);
+    if (fs.existsSync(parentDir)) {
+      const realRoot = fs.realpathSync(sandboxRoot);
+      const realParent = fs.realpathSync(parentDir);
+      const realRel = path.relative(realRoot, realParent);
+      if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+        throw new AppError(403, 'Phát hiện liên kết tượng trưng (symlink) trỏ ra ngoài thư mục Backup an toàn');
+      }
+    }
+
+    return candidate;
+  }
+
+  /**
+   * Ghi bản lưu snapshot theo ngày (`<subdir>/snapshots/<base>_YYYY-MM-DD.xlsx`)
+   * và tự động dọn các bản cũ vượt quá `maxSnapshots` để bảo vệ dung lượng ổ cứng server.
+   */
+  private writeDailySnapshotAndRotate(absPath: string, maxSnapshots = 7): string | null {
+    try {
+      if (!fs.existsSync(absPath)) return null;
+      const parentDir = path.dirname(absPath);
+      const snapshotDir = path.join(parentDir, 'snapshots');
+      const sandboxRoot = this.getBackupSandboxRoot();
+      const relCheck = path.relative(sandboxRoot, snapshotDir);
+      if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) return null;
+
+      if (!fs.existsSync(snapshotDir)) {
+        fs.mkdirSync(snapshotDir, { recursive: true, mode: 0o700 });
+      }
+
+      const ext = path.extname(absPath);
+      const baseName = path.basename(absPath, ext);
+      const today = new Date().toISOString().slice(0, 10);
+      const snapshotName = `${baseName}_${today}${ext}`;
+      const snapshotAbs = path.join(snapshotDir, snapshotName);
+
+      fs.copyFileSync(absPath, snapshotAbs);
+      try {
+        fs.chmodSync(snapshotAbs, 0o600);
+      } catch {
+        /* ignore on Windows */
+      }
+
+      // Xoay vòng (retention) theo số bản tối đa của cùng nguồn
+      const safeLimit = Math.min(Math.max(Number(maxSnapshots) || 7, 1), 60);
+      const prefix = `${baseName}_`;
+      const existingSnapshots = fs
+        .readdirSync(snapshotDir)
+        .filter((f) => f.startsWith(prefix) && f.toLowerCase().endsWith('.xlsx'))
+        .sort()
+        .reverse();
+
+      for (const oldFile of existingSnapshots.slice(safeLimit)) {
+        try {
+          fs.unlinkSync(path.join(snapshotDir, oldFile));
+        } catch {
+          /* ignore */
+        }
+      }
+
+      return path.relative(process.cwd(), snapshotAbs).replace(/\\/g, '/');
+    } catch (err: any) {
+      log.warn('writeDailySnapshotAndRotate warning', { absPath, error: err?.message });
+      return null;
+    }
   }
 
   public defaultSheetNameFor(programType: string): string {
@@ -424,13 +672,19 @@ export class SheetBackupService {
   }
 
   public relativeBackupPathFor(staffLabel: string, programType: string): string {
+    const norm = normalizeProgramType(programType);
+    if (norm === 'ADMIN_KAIWA') return 'backups/admin/backup_admin_kaiwa.xlsx';
+    if (norm === 'ADMIN_JLPT') return 'backups/admin/backup_admin_jlpt.xlsx';
+    if (norm === 'ADMIN_RECONCILIATION') return 'backups/admin/backup_admin_doi_soat.xlsx';
+    if (norm === 'REPORT_KAIWA') return 'backups/bao_cao_hoc_tap/backup_bao_cao_hoc_tap_kaiwa.xlsx';
+    if (norm === 'REPORT_JLPT') return 'backups/bao_cao_hoc_tap/backup_bao_cao_hoc_tap_jlpt.xlsx';
     if (isTeacherProgramType(programType)) {
       const code = programType.toUpperCase().startsWith('GV:')
         ? programType.slice(3).trim() || staffLabel
         : staffLabel;
       return `backups/giao_vien/diem_danh_gv_${code}.xlsx`;
     }
-    const slug = normalizeProgramType(programType).toLowerCase() || 'cham_buoi';
+    const slug = norm.toLowerCase() || 'cham_buoi';
     return `backups/cskh/hoc_vien_${slug}_${staffLabel}.xlsx`;
   }
 
@@ -438,6 +692,8 @@ export class SheetBackupService {
 
   /**
    * Đảm bảo:
+   *  - 3 config Admin Master (`ADMIN_KAIWA`, `ADMIN_JLPT`, `ADMIN_RECONCILIATION`).
+   *  - 2 config Báo cáo học tập (`REPORT_KAIWA`, `REPORT_JLPT`).
    *  - Mỗi CSKH đang hoạt động có đúng 2 config (JLPT + KAIWA).
    *  - Mỗi Giáo viên (Teacher.active = true) có 1 config backup điểm danh GV (`2026 スケジュール`).
    */
@@ -457,6 +713,93 @@ export class SheetBackupService {
       select: { id: true, cs_user_id: true, program_type: true, local_backup_path: true },
     });
     const seen = new Set(existing.map((c) => `${c.cs_user_id}::${normalizeProgramType(c.program_type)}`));
+    const seenProgramTypes = new Set(existing.map((c) => normalizeProgramType(c.program_type)));
+
+    // 1. Admin Master & Study Report system-wide configs (owned by fallbackOwner)
+    if (fallbackOwner) {
+      const systemEntries: Array<{
+        programType: string;
+        name: string;
+        localPath: string;
+        sheetName: string;
+        profileSheetName: string;
+        profileHeaderRow: number;
+      }> = [
+        {
+          programType: 'ADMIN_KAIWA',
+          name: 'Sổ Tổng Kaiwa (Hồ sơ + Báo cáo + Điểm danh chốt)',
+          localPath: 'backups/admin/backup_admin_kaiwa.xlsx',
+          sheetName: 'Điểm danh chốt 2026',
+          profileSheetName: '1.Chăm sóc',
+          profileHeaderRow: 3,
+        },
+        {
+          programType: 'ADMIN_JLPT',
+          name: 'Sổ Tổng JLPT (Hồ sơ + Chuyên cần + Điểm danh chốt)',
+          localPath: 'backups/admin/backup_admin_jlpt.xlsx',
+          sheetName: 'Điểm danh chốt 2026',
+          profileSheetName: 'Data JLPT_Inhouse',
+          profileHeaderRow: 2,
+        },
+        {
+          programType: 'ADMIN_RECONCILIATION',
+          name: 'Sổ Đối soát Điểm danh Tổng (CSKH vs GV)',
+          localPath: 'backups/admin/backup_admin_doi_soat.xlsx',
+          sheetName: 'Thống kê Lệch & Chờ duyệt',
+          profileSheetName: 'Tổng hợp Đối soát',
+          profileHeaderRow: 2,
+        },
+        {
+          programType: 'REPORT_KAIWA',
+          name: 'Báo cáo học tập Kaiwa (Bảng ngang 61 cột)',
+          localPath: 'backups/bao_cao_hoc_tap/backup_bao_cao_hoc_tap_kaiwa.xlsx',
+          sheetName: 'Báo cáo học tập Kaiwa',
+          profileSheetName: 'Báo cáo học tập Kaiwa',
+          profileHeaderRow: 2,
+        },
+        {
+          programType: 'REPORT_JLPT',
+          name: 'Báo cáo Chuyên cần & Nhật ký JLPT',
+          localPath: 'backups/bao_cao_hoc_tap/backup_bao_cao_hoc_tap_jlpt.xlsx',
+          sheetName: 'Nhật ký nhận xét buổi học',
+          profileSheetName: 'Chuyên cần HV',
+          profileHeaderRow: 2,
+        },
+      ];
+
+      for (const sys of systemEntries) {
+        if (seenProgramTypes.has(sys.programType)) continue;
+        const key = `${fallbackOwner.id}::${sys.programType}`;
+        if (seen.has(key)) continue;
+
+        await prisma.programSheetBackupConfig
+          .create({
+            data: {
+              cs_user_id: fallbackOwner.id,
+              program_type: sys.programType,
+              name: sys.name,
+              local_backup_path: sys.localPath,
+              sheet_name: sys.sheetName,
+              header_row: 2,
+              schedule_times: DEFAULT_SCHEDULE_TIMES as unknown as Prisma.InputJsonValue,
+              enabled: true,
+              require_private_sheet: true,
+              mask_sensitive_data: false,
+              last_status: 'IDLE',
+            },
+          })
+          .then(async (created) => {
+            await this.setProfileMetaRaw(created.id, {
+              profile_sheet_name: sys.profileSheetName,
+              profile_header_row: sys.profileHeaderRow,
+              profile_enabled: true,
+            });
+          })
+          .catch(() => {});
+        seen.add(key);
+        seenProgramTypes.add(sys.programType);
+      }
+    }
 
     for (const user of csUsers) {
       for (const program of PROGRAM_TYPES) {
@@ -468,7 +811,7 @@ export class SheetBackupService {
             data: {
               cs_user_id: user.id,
               program_type: program,
-              name: `Backup ${program} - ${user.staff_code || user.name || user.email}`,
+              name: `Backup ${program} - ${(user.staff_code || user.name || user.email || '').slice(0, 100)}`.slice(0, 255),
               local_backup_path: this.relativeBackupPathFor(staffLabel, program),
               sheet_name: this.defaultSheetNameFor(program),
               header_row: 2,
@@ -530,7 +873,7 @@ export class SheetBackupService {
               data: {
                 cs_user_id: ownerUserId,
                 program_type: programTypeForDb,
-                name: `Backup Điểm danh GV - ${tCode} (${teacher.name || tCode})`,
+                name: `Backup Điểm danh GV - ${tCode} (${(teacher.name || tCode).slice(0, 100)})`.slice(0, 255),
                 local_backup_path: `backups/giao_vien/diem_danh_gv_${tCode}.xlsx`,
                 sheet_name: '2026 スケジュール',
                 header_row: 2,
@@ -642,6 +985,11 @@ export class SheetBackupService {
           ...(patch.final_sheet_name !== undefined ? { final_sheet_name: patch.final_sheet_name } : {}),
           ...(patch.final_header_row !== undefined ? { final_header_row: patch.final_header_row } : {}),
           ...(patch.final_enabled !== undefined ? { final_enabled: patch.final_enabled } : {}),
+          ...(patch.local_enabled !== undefined ? { local_enabled: patch.local_enabled } : {}),
+          ...(patch.keep_daily_snapshots !== undefined
+            ? { keep_daily_snapshots: patch.keep_daily_snapshots }
+            : {}),
+          ...(patch.max_snapshots !== undefined ? { max_snapshots: patch.max_snapshots } : {}),
         },
       };
       await prisma.appSetting?.upsert?.({
@@ -735,6 +1083,9 @@ export class SheetBackupService {
       final_sheet_name: finalMeta?.final_sheet_name || DEFAULT_FINAL_SHEET_NAME,
       final_header_row: Number(finalMeta?.final_header_row) || DEFAULT_FINAL_HEADER_ROW,
       final_enabled: finalEnabled,
+      local_enabled: finalMeta?.local_enabled === undefined ? true : Boolean(finalMeta.local_enabled),
+      keep_daily_snapshots: Boolean(finalMeta?.keep_daily_snapshots),
+      max_snapshots: Math.min(Math.max(Number(finalMeta?.max_snapshots) || 7, 1), 60),
       schedule_times: scheduleTimes,
       backup_year: cfg.backup_year ?? null,
       enabled: Boolean(cfg.enabled),
@@ -833,25 +1184,55 @@ export class SheetBackupService {
     const rawConfigs = rawConfigsAll.filter((c) => {
       if (isAdminOrManage) return true;
       const isT = isTeacherProgramType(c.program_type);
+      const isSys = isAdminProgramType(c.program_type) || isReportProgramType(c.program_type);
+      if (isSys) return false;
       if (isTeacherRole) return isT;
       if (isCsOnlyRole) return !isT;
       return true;
     });
 
-    // student_counts per (cs, program) + per teacher
-    const csUserIds = [...new Set(rawConfigs.filter((c) => !isTeacherProgramType(c.program_type)).map((c) => c.cs_user_id))];
+    // student_counts per (cs, program) + global program counts + per teacher
+    const csUserIds = [
+      ...new Set(
+        rawConfigs
+          .filter((c) => !isTeacherProgramType(c.program_type) && !isAdminProgramType(c.program_type) && !isReportProgramType(c.program_type))
+          .map((c) => c.cs_user_id)
+      ),
+    ];
     const programNames = ['JLPT', 'KAIWA'];
+    const allProgramEnrollments = await prisma.enrollment.findMany({
+      where: { program_type: { in: programNames } },
+      select: {
+        cs_id: true,
+        program_type: true,
+        status: true,
+        student: { select: { external_id: true, id: true } },
+      },
+    });
     const enrollments = csUserIds.length
-      ? await prisma.enrollment.findMany({
-          where: { cs_id: { in: csUserIds }, program_type: { in: programNames } },
-          select: {
-            cs_id: true,
-            program_type: true,
-            status: true,
-            student: { select: { external_id: true, id: true } },
-          },
-        })
+      ? allProgramEnrollments.filter((e) => csUserIds.includes(e.cs_id))
       : [];
+
+    const globalProgramCounts = new Map<string, { total: number; attending: number }>([
+      ['KAIWA', { total: 0, attending: 0 }],
+      ['JLPT', { total: 0, attending: 0 }],
+      ['ALL', { total: 0, attending: 0 }],
+    ]);
+    for (const enr of allProgramEnrollments) {
+      const pt = normalizeProgramType(enr.program_type);
+      const b = globalProgramCounts.get(pt);
+      const bAll = globalProgramCounts.get('ALL')!;
+      const isAtt =
+        enr.status === EnrollmentStatus.STUDYING ||
+        enr.status === EnrollmentStatus.WAITING_CLASS ||
+        enr.status === EnrollmentStatus.UPCOMING;
+      if (b) {
+        b.total++;
+        if (isAtt) b.attending++;
+      }
+      bAll.total++;
+      if (isAtt) bAll.attending++;
+    }
 
     const countsByScope = new Map<string, { total: number; attending: number }>();
     for (const uid of csUserIds) {
@@ -964,14 +1345,24 @@ export class SheetBackupService {
 
     return {
       configs: rawConfigs.map((cfg) => {
-        const isT = isTeacherProgramType(cfg.program_type);
+        const normPt = normalizeProgramType(cfg.program_type);
+        const isT = isTeacherProgramType(normPt);
         const teacher = isT ? this.resolveTeacherForConfig(cfg, teachersList) : null;
-        const counts = isT
-          ? (teacher && countsByTeacherId.get(teacher.id)) || { total: 0, attending: 0 }
-          : countsByScope.get(`${cfg.cs_user_id}::${normalizeProgramType(cfg.program_type)}`) || {
-              total: 0,
-              attending: 0,
-            };
+        let counts = { total: 0, attending: 0 };
+        if (isT) {
+          counts = (teacher && countsByTeacherId.get(teacher.id)) || { total: 0, attending: 0 };
+        } else if (normPt === 'ADMIN_KAIWA' || normPt === 'REPORT_KAIWA') {
+          counts = globalProgramCounts.get('KAIWA') || { total: 0, attending: 0 };
+        } else if (normPt === 'ADMIN_JLPT' || normPt === 'REPORT_JLPT') {
+          counts = globalProgramCounts.get('JLPT') || { total: 0, attending: 0 };
+        } else if (normPt === 'ADMIN_RECONCILIATION') {
+          counts = globalProgramCounts.get('ALL') || { total: 0, attending: 0 };
+        } else {
+          counts = countsByScope.get(`${cfg.cs_user_id}::${normPt}`) || {
+            total: 0,
+            attending: 0,
+          };
+        }
         return this.toConfigItem(
           cfg,
           counts,
@@ -989,7 +1380,8 @@ export class SheetBackupService {
 
   public async updateConfig(
     id: number,
-    dto: UpdateProgramBackupConfigDTO
+    dto: UpdateProgramBackupConfigDTO,
+    opts?: { actorId?: number; actorRoles?: string[] }
   ): Promise<ProgramBackupConfigItem> {
     await this.ensureConfigs();
 
@@ -997,11 +1389,46 @@ export class SheetBackupService {
     if (!existing) {
       throw new AppError(404, `Không tìm thấy cấu hình sao lưu điểm danh (ID=${id})`);
     }
+    this.assertConfigScope(existing, opts?.actorId, opts?.actorRoles);
 
     const data: Prisma.ProgramSheetBackupConfigUpdateInput = {};
     const profilePatch: { profile_sheet_name?: string; profile_header_row?: number; profile_enabled?: boolean } = {};
     const finalPatch: FinalMetaEntry = {};
 
+    const isAdminOrManage =
+      Array.isArray(opts?.actorRoles) &&
+      (opts!.actorRoles!.includes('ADMIN') || opts!.actorRoles!.includes('MANAGE'));
+
+    if (dto.name !== undefined && String(dto.name).trim()) {
+      data.name = String(dto.name).trim().slice(0, 255);
+    }
+    if (dto.local_backup_path !== undefined) {
+      if (opts?.actorRoles && !isAdminOrManage) {
+        throw new AppError(403, 'Chỉ Quản trị viên hoặc Quản lý mới được phép thay đổi đường dẫn thư mục trên máy chủ');
+      }
+      const staffFallback = `ID${existing.id}`;
+      data.local_backup_path = this.sanitizeRelativeBackupPath(
+        dto.local_backup_path || '',
+        staffFallback,
+        existing.program_type
+      );
+    }
+    if (dto.local_enabled !== undefined) {
+      finalPatch.local_enabled = Boolean(dto.local_enabled);
+    }
+    if (dto.keep_daily_snapshots !== undefined) {
+      if (opts?.actorRoles && !isAdminOrManage) {
+        throw new AppError(403, 'Chỉ Quản trị viên hoặc Quản lý mới được phép cấu hình lưu bản snapshot trên máy chủ');
+      }
+      finalPatch.keep_daily_snapshots = Boolean(dto.keep_daily_snapshots);
+    }
+    if (dto.max_snapshots !== undefined) {
+      const ms = Number(dto.max_snapshots);
+      if (!Number.isInteger(ms) || ms < 1 || ms > 60) {
+        throw new AppError(400, 'Số bản lưu snapshot tối đa phải từ 1 đến 60');
+      }
+      finalPatch.max_snapshots = ms;
+    }
     if (dto.target_spreadsheet_url !== undefined) {
       const url = dto.target_spreadsheet_url === null ? null : String(dto.target_spreadsheet_url).trim() || null;
       data.target_spreadsheet_url = url;
@@ -1102,16 +1529,133 @@ export class SheetBackupService {
     );
   }
 
+  public async createConfig(
+    dto: CreateProgramBackupConfigDTO,
+    actor: { id: number; roles: string[] }
+  ): Promise<ProgramBackupConfigItem> {
+    const isAdminOrManage = actor.roles.includes('ADMIN') || actor.roles.includes('MANAGE');
+    const ownerUserId = isAdminOrManage && dto.cs_user_id ? Number(dto.cs_user_id) : actor.id;
+    let rawProgramType = normalizeProgramType(dto.program_type || 'KAIWA');
+
+    // Nếu đã tồn tại cặp (cs_user_id, program_type), tự động cập nhật config đó hoặc thêm hậu tố nếu là custom
+    const existingSame = await prisma.programSheetBackupConfig.findFirst({
+      where: { cs_user_id: ownerUserId, program_type: rawProgramType },
+    });
+    if (existingSame) {
+      return this.updateConfig(existingSame.id, dto, { actorId: actor.id, actorRoles: actor.roles });
+    }
+
+    const ownerUser = await prisma.user.findUnique({
+      where: { id: ownerUserId },
+      select: { id: true, name: true, email: true, staff_code: true },
+    });
+    const staffLabel = ownerUser?.staff_code || `CS${ownerUserId}`;
+    const url = dto.target_spreadsheet_url ? String(dto.target_spreadsheet_url).trim() || null : null;
+
+    const safeLocalPath =
+      isAdminOrManage && dto.local_backup_path
+        ? this.sanitizeRelativeBackupPath(dto.local_backup_path, staffLabel, rawProgramType)
+        : this.relativeBackupPathFor(staffLabel, rawProgramType);
+
+    const created = await prisma.programSheetBackupConfig.create({
+      data: {
+        cs_user_id: ownerUserId,
+        program_type: rawProgramType,
+        name: String(dto.name || `Backup ${rawProgramType} - ${staffLabel}`).trim().slice(0, 255),
+        target_spreadsheet_url: url,
+        target_spreadsheet_id: this.sheetSyncService.extractSpreadsheetId(url),
+        local_backup_path: safeLocalPath,
+        sheet_name: String(dto.sheet_name || '').trim() || this.defaultSheetNameFor(rawProgramType),
+        header_row: Number(dto.header_row) || 2,
+        schedule_times: (Array.isArray(dto.schedule_times) && dto.schedule_times.length > 0
+          ? dto.schedule_times
+          : DEFAULT_SCHEDULE_TIMES) as unknown as Prisma.InputJsonValue,
+        backup_year: dto.backup_year !== undefined ? dto.backup_year : null,
+        enabled: dto.enabled !== undefined ? Boolean(dto.enabled) : true,
+        require_private_sheet: dto.require_private_sheet !== undefined ? Boolean(dto.require_private_sheet) : true,
+        mask_sensitive_data: dto.mask_sensitive_data !== undefined ? Boolean(dto.mask_sensitive_data) : false,
+        last_status: 'IDLE',
+      },
+    });
+
+    await this.setProfileMetaRaw(created.id, {
+      profile_sheet_name: dto.profile_sheet_name || defaultProfileSheetFor(rawProgramType),
+      profile_header_row: Number(dto.profile_header_row) || defaultProfileHeaderRowFor(rawProgramType),
+      profile_enabled: dto.profile_enabled !== undefined ? Boolean(dto.profile_enabled) : !isTeacherProgramType(rawProgramType),
+    });
+
+    if (
+      dto.final_sheet_name !== undefined ||
+      dto.final_header_row !== undefined ||
+      dto.final_enabled !== undefined ||
+      dto.local_enabled !== undefined ||
+      dto.keep_daily_snapshots !== undefined ||
+      dto.max_snapshots !== undefined
+    ) {
+      await this.saveFinalMetaPatch(created.id, {
+        final_sheet_name: dto.final_sheet_name || DEFAULT_FINAL_SHEET_NAME,
+        final_header_row: Number(dto.final_header_row) || DEFAULT_FINAL_HEADER_ROW,
+        final_enabled: dto.final_enabled !== undefined ? Boolean(dto.final_enabled) : true,
+        local_enabled: dto.local_enabled !== undefined ? Boolean(dto.local_enabled) : true,
+        keep_daily_snapshots: Boolean(dto.keep_daily_snapshots),
+        max_snapshots: Math.min(Math.max(Number(dto.max_snapshots) || 7, 1), 60),
+      });
+    }
+
+    return this.updateConfig(created.id, {}, { actorId: actor.id, actorRoles: actor.roles });
+  }
+
+  public async deleteConfig(
+    id: number,
+    actor: { id: number; roles: string[] }
+  ): Promise<{ deleted: boolean; id: number }> {
+    const existing = await prisma.programSheetBackupConfig.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, `Không tìm thấy cấu hình backup #${id}`);
+    }
+    this.assertConfigScope(existing, actor.id, actor.roles);
+    if (isAdminProgramType(existing.program_type)) {
+      throw new AppError(400, 'Không thể xóa sổ tổng mặc định của hệ thống Admin');
+    }
+    await prisma.programSheetBackupConfig.delete({ where: { id } });
+    return { deleted: true, id };
+  }
+
   private async countsForConfig(csUserId: number, programType: string): Promise<{ total: number; attending: number }> {
-    if (isTeacherProgramType(programType)) {
+    const norm = normalizeProgramType(programType);
+    if (isTeacherProgramType(norm)) {
       return { total: 0, attending: 0 };
     }
+    if (norm === 'ADMIN_KAIWA' || norm === 'REPORT_KAIWA' || norm === 'ADMIN_JLPT' || norm === 'REPORT_JLPT') {
+      const targetProgram = norm.includes('KAIWA') ? 'KAIWA' : 'JLPT';
+      const [total, attending] = await Promise.all([
+        prisma.enrollment.count({ where: { program_type: targetProgram } }),
+        prisma.enrollment.count({
+          where: {
+            program_type: targetProgram,
+            status: { in: [EnrollmentStatus.STUDYING, EnrollmentStatus.WAITING_CLASS, EnrollmentStatus.UPCOMING] },
+          },
+        }),
+      ]);
+      return { total, attending };
+    }
+    if (norm === 'ADMIN_RECONCILIATION') {
+      const [total, attending] = await Promise.all([
+        prisma.enrollment.count(),
+        prisma.enrollment.count({
+          where: {
+            status: { in: [EnrollmentStatus.STUDYING, EnrollmentStatus.WAITING_CLASS, EnrollmentStatus.UPCOMING] },
+          },
+        }),
+      ]);
+      return { total, attending };
+    }
     const [total, attending] = await Promise.all([
-      prisma.enrollment.count({ where: { cs_id: csUserId, program_type: normalizeProgramType(programType) } }),
+      prisma.enrollment.count({ where: { cs_id: csUserId, program_type: norm } }),
       prisma.enrollment.count({
         where: {
           cs_id: csUserId,
-          program_type: normalizeProgramType(programType),
+          program_type: norm,
           status: {
             in: [EnrollmentStatus.STUDYING, EnrollmentStatus.WAITING_CLASS, EnrollmentStatus.UPCOMING],
           },
@@ -1157,7 +1701,9 @@ export class SheetBackupService {
     if (!att || att.deleted_at) return false;
     if (!mode) return true;
 
-    const hasDualFields = att.cs_status !== undefined || att.teacher_status !== undefined;
+    const hasDualFields =
+      (att.cs_status !== null && att.cs_status !== undefined) ||
+      (att.teacher_status !== null && att.teacher_status !== undefined);
 
     if (mode === 'CS') {
       if (hasDualFields) return att.cs_status !== null && att.cs_status !== undefined;
@@ -1178,7 +1724,9 @@ export class SheetBackupService {
 
   private effectiveStatusForMode(att: any, mode: AttendanceWriteMode): AttendanceStatus | null {
     if (!att) return null;
-    const hasDualFields = att.cs_status !== undefined || att.teacher_status !== undefined;
+    const hasDualFields =
+      (att.cs_status !== null && att.cs_status !== undefined) ||
+      (att.teacher_status !== null && att.teacher_status !== undefined);
     if (mode === 'CS') {
       return (hasDualFields ? att.cs_status : att.status) || null;
     }
@@ -1396,8 +1944,20 @@ export class SheetBackupService {
     return config;
   }
 
-  private assertConfigScope(config: { cs_user_id: number }, actorId?: number, actorRoles?: string[]): void {
-    const isAdminOrManage = Array.isArray(actorRoles) && (actorRoles.includes('ADMIN') || actorRoles.includes('MANAGE'));
+  private assertConfigScope(
+    config: { cs_user_id: number; program_type?: string | null },
+    actorId?: number,
+    actorRoles?: string[]
+  ): void {
+    if (actorId === undefined && (!actorRoles || actorRoles.length === 0)) return;
+    const isAdminOrManage =
+      Array.isArray(actorRoles) && (actorRoles.includes('ADMIN') || actorRoles.includes('MANAGE'));
+    if (
+      !isAdminOrManage &&
+      (isAdminProgramType(config.program_type) || isReportProgramType(config.program_type))
+    ) {
+      throw new AppError(403, 'Chỉ Quản trị viên hoặc Quản lý mới được phép thao tác trên sổ tổng hệ thống');
+    }
     if (!isAdminOrManage && actorId !== undefined && config.cs_user_id !== actorId) {
       throw new AppError(403, 'Bạn chỉ được phép sao lưu dữ liệu học viên thuộc tài khoản của mình');
     }
@@ -1860,7 +2420,7 @@ export class SheetBackupService {
       }
 
       // --- Các block tháng nằm trong phạm vi ghi ---
-      const sessionHours = (Number(schedule?.duration_minutes) || 30) / 60;
+      const sessionHours = 0.5;
       for (const block of blocks) {
         const mk = `${block.year}-${block.month}`;
         if (!monthSet.has(mk)) continue;
@@ -2084,6 +2644,150 @@ export class SheetBackupService {
         const dir = path.dirname(absPath);
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         await wbLoaded.workbook.xlsx.writeFile(absPath);
+      } else if (programType === 'ADMIN_RECONCILIATION') {
+        // --- CHẾ ĐỘ ADMIN ĐỐI SOÁT: 2 sheets (`Tổng hợp Đối soát` + `Thống kê Lệch & Chờ duyệt`) ---
+        const wb = new ExcelJS.Workbook();
+        if (!forceFullRewrite && fs.existsSync(absPath)) {
+          try {
+            await wb.xlsx.readFile(absPath);
+          } catch {
+            /* tạo mới nếu file lỗi */
+          }
+        }
+        const recon = await writeAdminReconciliationWorkbookSheets(
+          wb,
+          yearFilter,
+          batchRanges,
+          headerRangesBySheet
+        );
+        profileStats = recon.allStats;
+        attendanceStats = {
+          ...recon.conflictStats,
+          attendanceCellsWritten: recon.conflictStats.updatedCellsCount,
+        };
+        totalStudents = recon.totalRecords;
+
+        const dir = path.dirname(absPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        await wb.xlsx.writeFile(absPath);
+      } else if (programType === 'REPORT_KAIWA' || programType === 'REPORT_JLPT') {
+        // --- CHẾ ĐỘ BÁO CÁO HỌC TẬP RIÊNG (KAIWA 61 CỘT / JLPT CHUYÊN CẦN + NHẬT KÝ) ---
+        const wb = new ExcelJS.Workbook();
+        if (!forceFullRewrite && fs.existsSync(absPath)) {
+          try {
+            await wb.xlsx.readFile(absPath);
+          } catch {
+            /* tạo mới */
+          }
+        }
+        const targetProg = programType === 'REPORT_KAIWA' ? 'KAIWA' : 'JLPT';
+        const enrollments = await loadAllProgramEnrollments(targetProg);
+        totalStudents = enrollments.length;
+
+        if (targetProg === 'KAIWA') {
+          const repStats = writeKaiwaStudyReportSheet(wb, enrollments, batchRanges, headerRangesBySheet);
+          profileStats = repStats;
+          attendanceStats = { ...repStats, attendanceCellsWritten: 0 };
+        } else {
+          const ccStats = writeJlptChuyenCanSheet(wb, enrollments, batchRanges, headerRangesBySheet);
+          const dailyStats = writeJlptDailyReportSheet(wb, enrollments, batchRanges, headerRangesBySheet);
+          profileStats = ccStats;
+          attendanceStats = { ...dailyStats, attendanceCellsWritten: 0 };
+        }
+
+        const dir = path.dirname(absPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        await wb.xlsx.writeFile(absPath);
+      } else if (programType === 'ADMIN_KAIWA' || programType === 'ADMIN_JLPT') {
+        // --- CHẾ ĐỘ ADMIN MASTER (KAIWA / JLPT): Hồ sơ + Báo cáo học tập + Điểm danh chốt <Năm> ---
+        const baseProgram: 'KAIWA' | 'JLPT' = programType === 'ADMIN_KAIWA' ? 'KAIWA' : 'JLPT';
+        const programCols: ProgramColumnMappingConfig =
+          baseProgram === 'KAIWA' ? columnConfigMap.KAIWA : columnConfigMap.JLPT;
+
+        const activeYear = yearFilter || new Date().getFullYear();
+        const finalSheetNameByYear = `Điểm danh chốt ${activeYear}`;
+        const finalHeaderRow = Number(finalMeta?.final_header_row) || DEFAULT_FINAL_HEADER_ROW;
+
+        const profileHeaderRow =
+          Number(profileMeta?.profile_header_row) ||
+          programCols.profile.headerRow ||
+          defaultProfileHeaderRowFor(baseProgram);
+        const profileSheetName =
+          profileMeta?.profile_sheet_name ||
+          programCols.profile.defaultSheetName ||
+          defaultProfileSheetFor(baseProgram);
+
+        const enrollments = await loadAllProgramEnrollments(baseProgram);
+        totalStudents = enrollments.length;
+
+        const wbLoaded = await loadOrExtractProgramWorkbook({
+          absPath,
+          programType: baseProgram,
+          profileSheetName,
+          profileHeaderRow,
+          attendanceSheetName: finalSheetNameByYear,
+          attendanceHeaderRow: finalHeaderRow,
+          finalSheetName: finalSheetNameByYear,
+          finalHeaderRow,
+          forceFresh: forceFullRewrite,
+        });
+
+        // 1. Sheet Hồ sơ tổng (1.Chăm sóc / Data JLPT_Inhouse)
+        if (wbLoaded.profileWorksheet) {
+          profileStats = this.runProfileSheetBackup(
+            wbLoaded.profileWorksheet,
+            profileHeaderRow,
+            wbLoaded.profileMaxCol,
+            programCols.profile,
+            enrollments,
+            config,
+            yearFilter,
+            batchRanges,
+            headerRangesBySheet
+          );
+        }
+
+        // 2. Sheet Báo cáo học tập (61 cột Kaiwa hoặc 24 cột Chuyên cần HV JLPT)
+        if (baseProgram === 'KAIWA') {
+          attendanceStats = writeKaiwaStudyReportSheet(
+            wbLoaded.workbook,
+            enrollments,
+            batchRanges,
+            headerRangesBySheet,
+            'Báo cáo học tập Kaiwa'
+          );
+        } else {
+          attendanceStats = writeJlptChuyenCanSheet(
+            wbLoaded.workbook,
+            enrollments,
+            batchRanges,
+            headerRangesBySheet,
+            'Chuyên cần HV'
+          );
+        }
+
+        // 3. Sheet Điểm danh chốt theo năm (`Điểm danh chốt <Năm>`)
+        const targetFinalWs = wbLoaded.finalWorksheet || wbLoaded.attendanceWorksheet;
+        if (targetFinalWs) {
+          const finalCols = getFinalAttendanceColumnMapping();
+          finalStats = await this.runAttendanceSheetBackup({
+            ws: targetFinalWs,
+            headerRow: finalHeaderRow,
+            initialMaxCol: wbLoaded.finalMaxCol || FIXED_LAST_COL,
+            sheetCfg: finalCols,
+            defaultFixedLastCol: FIXED_LAST_COL,
+            enrollments,
+            config,
+            yearFilter: activeYear,
+            mode: 'FINAL',
+            batchRanges,
+            headerRangesBySheet,
+          });
+        }
+
+        const dir = path.dirname(absPath);
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        await wbLoaded.workbook.xlsx.writeFile(absPath);
       } else {
         // --- CHẾ ĐỘ CSKH (KAIWA / JLPT): 3 sheets (Hồ sơ + Chấm buổi CS + Điểm danh chốt) ---
         const programCols: ProgramColumnMappingConfig =
@@ -2178,6 +2882,21 @@ export class SheetBackupService {
         await wbLoaded.workbook.xlsx.writeFile(absPath);
       }
 
+      try {
+        fs.chmodSync(absPath, 0o600);
+      } catch {
+        /* ignore on Windows */
+      }
+
+      // Tạo bản lưu snapshot theo ngày (nếu cấu hình bật keep_daily_snapshots)
+      let snapshotFilePath: string | null = null;
+      if (finalMeta?.keep_daily_snapshots) {
+        snapshotFilePath = this.writeDailySnapshotAndRotate(
+          absPath,
+          finalMeta?.max_snapshots ?? 7
+        );
+      }
+
       // Đẩy delta lên Google Sheet (nếu có đích)
       let syncedToGoogleSheet = false;
       const targetId =
@@ -2209,6 +2928,7 @@ export class SheetBackupService {
         status: 'SUCCESS',
         syncedToGoogleSheet,
         localFilePath: path.relative(process.cwd(), absPath).replace(/\\/g, '/'),
+        snapshotFilePath,
         totalStudents,
         unchangedRows: attendanceStats.unchangedRows,
         updatedRows: attendanceStats.updatedRows,
@@ -2218,7 +2938,7 @@ export class SheetBackupService {
           (profileStats?.updatedCellsCount ?? 0) +
           (finalStats?.updatedCellsCount ?? 0),
         attendanceCellsWritten:
-          (attendanceStats.attendanceCellsWritten ?? 0) + (finalStats?.attendanceCellsWritten ?? 0),
+          attendanceStats.attendanceCellsWritten || (finalStats?.attendanceCellsWritten ?? 0),
         yearFilter,
         backedUpAt: new Date().toISOString(),
         profile: profileStats,
@@ -2312,9 +3032,13 @@ export class SheetBackupService {
     });
 
     const configs = allConfigs.filter((c) => {
-      if (!program) return true;
-      if (program === 'TEACHER') return isTeacherProgramType(c.program_type);
-      return normalizeProgramType(c.program_type) === program;
+      if (!program || program === 'ALL') return true;
+      const norm = normalizeProgramType(c.program_type);
+      if (program === 'TEACHER') return isTeacherProgramType(norm);
+      if (program === 'ADMIN') return isAdminProgramType(norm);
+      if (program === 'REPORT') return isReportProgramType(norm);
+      if (program === 'CSKH') return norm === 'KAIWA' || norm === 'JLPT';
+      return norm === program;
     });
 
     const batchId = buildBatchId();
@@ -2389,11 +3113,102 @@ export class SheetBackupService {
     return { absPath, fileName: path.basename(absPath) };
   }
 
+  /**
+   * Dán hàng loạt Link Google Sheet cho các sổ Backup theo cú pháp:
+   *  - `CVHT01 | KAIWA | https://docs.google.com/spreadsheets/d/...`
+   *  - `GV505 | https://docs.google.com/spreadsheets/d/...`
+   *  - `ADMIN_KAIWA | https://docs.google.com/spreadsheets/d/...`
+   */
+  public async bulkPasteBackupLinks(
+    rawText: string,
+    actor: { id: number; roles: string[] }
+  ): Promise<{
+    updatedCount: number;
+    skippedCount: number;
+    items: Array<{ line: string; matchedConfigId: number | null; name: string | null; status: 'UPDATED' | 'NOT_FOUND' | 'INVALID_URL' }>;
+  }> {
+    const { configs } = await this.listConfigs(actor);
+    const lines = String(rawText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const items: Array<{
+      line: string;
+      matchedConfigId: number | null;
+      name: string | null;
+      status: 'UPDATED' | 'NOT_FOUND' | 'INVALID_URL';
+    }> = [];
+
+    for (const line of lines) {
+      const urlMatch = line.match(/https?:\/\/docs\.google\.com\/spreadsheets\/d\/[^\s|,;]+/i);
+      if (!urlMatch) {
+        skippedCount++;
+        items.push({ line, matchedConfigId: null, name: null, status: 'INVALID_URL' });
+        continue;
+      }
+      const url = urlMatch[0].trim();
+      const prefix = line
+        .replace(url, '')
+        .replace(/[|,;\t]+/g, ' ')
+        .trim()
+        .toUpperCase();
+
+      const matched = configs.find((c) => {
+        const pt = String(c.program_type || '').toUpperCase();
+        const staff = String(c.cs_user?.staff_code || '').toUpperCase();
+        if ((isAdminProgramType(pt) || isReportProgramType(pt)) && prefix.includes(pt)) return true;
+        if (prefix.includes(pt) && (!staff || prefix.includes(staff))) return true;
+        if (staff && prefix.includes(staff) && (pt === 'TEACHER' || prefix.includes(pt))) return true;
+        if (prefix === String(c.id)) return true;
+        return false;
+      });
+
+      if (!matched) {
+        skippedCount++;
+        items.push({ line, matchedConfigId: null, name: null, status: 'NOT_FOUND' });
+        continue;
+      }
+
+      await this.updateConfig(matched.id, { target_spreadsheet_url: url });
+      updatedCount++;
+      items.push({
+        line,
+        matchedConfigId: matched.id,
+        name: matched.name,
+        status: 'UPDATED',
+      });
+    }
+
+    return { updatedCount, skippedCount, items };
+  }
+
   /* --------------------------- E. Backup History -------------------------- */
+
+  private async getHistoryAllowedConfigIds(actor: { id: number; roles: string[] }): Promise<number[] | null> {
+    if (actor.roles.includes('ADMIN')) return null;
+    const allowedUserIds = new Set<number>([actor.id]);
+    if (actor.roles.includes('MANAGE')) {
+      const assignments = await prisma.manageAssignment.findMany({
+        where: { manage_user_id: actor.id },
+        include: { cs_group: { include: { members: true } } },
+      });
+      for (const assignment of assignments) {
+        for (const member of assignment.cs_group?.members || []) allowedUserIds.add(member.user_id);
+      }
+    }
+    const configs = await prisma.programSheetBackupConfig.findMany({
+      where: { cs_user_id: { in: [...allowedUserIds] } },
+      select: { id: true },
+    });
+    return configs.map((config) => config.id);
+  }
 
   public async getBackupHistory(
     actor: { id: number; roles: string[] },
-    query: { programType?: string; status?: string; fromDate?: string; toDate?: string; limit?: number } = {}
+    query: { programType?: string; status?: string; fromDate?: string; toDate?: string; pageSize?: number; page?: number } = {},
   ): Promise<{
     stats: {
       todayTotal: number;
@@ -2403,24 +3218,31 @@ export class SheetBackupService {
     };
     batches: BackupHistoryBatch[];
     total: number;
+    page: number;
+    pageSize: number;
+    totalPages: number;
+    refreshedAt: string;
   }> {
     const { configs } = await this.listConfigs(actor);
-    const configById = new Map<number, ProgramBackupConfigItem>(configs.map((c) => [c.id, c]));
-    const allowedConfigIds = new Set(configs.map((c) => c.id));
+    const historyAllowedIds = await this.getHistoryAllowedConfigIds(actor);
+    const visibleConfigs = historyAllowedIds
+      ? configs.filter((config) => historyAllowedIds.includes(config.id))
+      : configs;
+    const configById = new Map<number, ProgramBackupConfigItem>(visibleConfigs.map((c) => [c.id, c]));
+    const allowedConfigIds = new Set(visibleConfigs.map((c) => c.id));
 
-    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
+    const page = Math.max(Number(query.page) || 1, 1);
+    const pageSize = Math.min(Math.max(Number(query.pageSize) || 25, 1), 100);
+    const range = resolveActivityDateRange(query.fromDate, query.toDate);
     const filterProgram = query.programType && query.programType !== 'ALL' ? normalizeProgramType(query.programType) : null;
     const filterStatus = query.status && query.status !== 'ALL' ? String(query.status).toUpperCase() : null;
-    const fromDateStr = query.fromDate ? String(query.fromDate).slice(0, 10) : null;
-    const toDateStr = query.toDate ? String(query.toDate).slice(0, 10) : null;
-
     const logs = await prisma.auditLog.findMany({
       where: {
         action: 'CS_PROGRAM_BACKUP',
         entity_type: 'ProgramSheetBackupConfig',
+        created_at: { gte: range.from, lte: range.to },
       },
       orderBy: { created_at: 'desc' },
-      take: 400,
     });
 
     const items: Array<BackupHistoryItem & { batchId: string; triggerType: 'MANUAL' | 'AUTO' }> = [];
@@ -2476,9 +3298,11 @@ export class SheetBackupService {
       });
     }
 
-    // Fallback từ các config đã có last_backup_at nhưng chưa có trong AuditLog
-    for (const cfg of configs) {
+    // Fallback từ các config đã có last_backup_at nhưng chưa có trong AuditLog.
+    for (const cfg of visibleConfigs) {
       if (seenConfigIdsInLogs.has(cfg.id) || !cfg.last_backup_at) continue;
+      const fallbackDate = new Date(cfg.last_backup_at);
+      if (fallbackDate < range.from || fallbackDate > range.to) continue;
       const sum = (cfg.last_summary && typeof cfg.last_summary === 'object' ? cfg.last_summary : {}) as Record<string, any>;
       const status: 'SUCCESS' | 'FAILED' = cfg.last_status === 'FAILED' ? 'FAILED' : 'SUCCESS';
       const dt = new Date(cfg.last_backup_at);
@@ -2515,9 +3339,8 @@ export class SheetBackupService {
       });
     }
 
-    // Tính stats hôm nay
-    const now = new Date();
-    const todayPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    // Tính stats hôm nay theo giờ Việt Nam; không fallback sang tổng lịch sử khi hôm nay bằng 0.
+    const todayKey = vietnamDateKey();
     let todayTotal = 0;
     let todaySuccess = 0;
     let todayFailed = 0;
@@ -2526,8 +3349,8 @@ export class SheetBackupService {
     for (const it of items) {
       if (!latestIso || it.backedUpAt > latestIso) latestIso = it.backedUpAt;
       const d = new Date(it.backedUpAt);
-      const dayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      if (dayStr === todayPrefix) {
+      const dayStr = vietnamDateKey(d);
+      if (dayStr === todayKey) {
         todayTotal++;
         if (it.status === 'SUCCESS') todaySuccess++;
         else todayFailed++;
@@ -2542,16 +3365,10 @@ export class SheetBackupService {
         : `${String(ld.getHours()).padStart(2, '0')}:${String(ld.getMinutes()).padStart(2, '0')}`;
     }
 
-    // Lọc theo query
+    // Lọc theo query; date range đã được áp dụng tại DB/fallback boundary.
     const filteredItems = items.filter((it) => {
       if (filterProgram && it.programType !== filterProgram) return false;
       if (filterStatus && it.status !== filterStatus) return false;
-      if (fromDateStr || toDateStr) {
-        const d = new Date(it.backedUpAt);
-        const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (fromDateStr && dayKey < fromDateStr) return false;
-        if (toDateStr && dayKey > toDateStr) return false;
-      }
       return true;
     });
 
@@ -2604,15 +3421,20 @@ export class SheetBackupService {
     }
 
     const allBatches = [...batchMap.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const total = allBatches.length;
     return {
       stats: {
-        todayTotal: todayTotal || items.length,
-        todaySuccess: todayTotal ? todaySuccess : items.filter((i) => i.status === 'SUCCESS').length,
-        todayFailed: todayTotal ? todayFailed : items.filter((i) => i.status === 'FAILED').length,
+        todayTotal,
+        todaySuccess,
+        todayFailed,
         lastRunTime,
       },
-      batches: allBatches.slice(0, limit),
-      total: allBatches.length,
+      batches: allBatches.slice((page - 1) * pageSize, page * pageSize),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      refreshedAt: new Date().toISOString(),
     };
   }
 }

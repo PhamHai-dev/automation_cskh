@@ -184,7 +184,9 @@ describe('D8 historical-assignment authorization (owner verdict 2026-10-26)', ()
       .set('Authorization', `Bearer ${teacherToken}`)
       .send({ status: AttendanceStatus.ATTENDED, lessonTopic: 'D8 buổi trong window' });
     expect(res.status).toBe(200);
-    expect(res.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(res.body.data).not.toHaveProperty('reconciliation_state');
+    const row = await prisma.attendance.findUnique({ where: { id: revokedAttendanceId } });
+    expect(row?.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
 
     // Reset the teacher opinion so the post-revocation case starts from PENDING_TEACHER.
     await prisma.attendance.update({
@@ -202,10 +204,11 @@ describe('D8 historical-assignment authorization (owner verdict 2026-10-26)', ()
       .send({ status: AttendanceStatus.ABSENT_APPROVED_A, lessonTopic: 'D8 bổ sung sau khi thôi assignment' });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(res.body.data).not.toHaveProperty('reconciliation_state');
     expect(res.body.data.teacher_status).toBe(AttendanceStatus.ABSENT_APPROVED_A);
 
     const row = await prisma.attendance.findUnique({ where: { id: revokedAttendanceId } });
+    expect(row?.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
     expect(row?.teacher_user_id).toBe(teacherUserId);
   });
 

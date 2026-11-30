@@ -124,6 +124,8 @@ Student (
   occupation?,
   zalo_uid?,
   note?,
+  deleted_at?,                         -- null = active; khác null = đã lưu trữ khỏi product UI
+  deleted_by_id? -> User,              -- actor ADMIN thực hiện lưu trữ; ON DELETE SET NULL
   created_at,
   updated_at
 )
@@ -132,6 +134,8 @@ Student (
 **Map từ Sheet 1:** Họ tên HV, Giới tính, SĐT, Email, DOB, Nghề nghiệp.
 
 > Một Student có thể có nhiều Enrollment nếu cùng một người mua/học nhiều gói ở các thời điểm khác nhau.
+
+**Lưu trữ mềm:** Student đã lưu trữ vẫn giữ nguyên toàn bộ Enrollment và các quan hệ lớp, điểm danh, chăm sóc, messaging. Các truy vấn product/automation bắt buộc lọc `Student.deleted_at IS NULL`; audit/history trong DB không bị xóa.
 
 ### 3.3. Enrollment — một lần/gói học của Student
 
@@ -142,7 +146,8 @@ Enrollment (
   id,
   external_id?,                     -- map cột ID của Excel/hệ thống cũ; unique nếu nghiệp vụ xác nhận
   student_id -> Student,
-  package_id? -> Package,
+  package_id? -> Package,             -- source of truth: Kaiwa Gói học / JLPT Gói SP
+  course_code?,                       -- JLPT Mã khóa học, tách biệt với package_id
   cs_id -> User(role=cs),
 
   paid_at?,                         -- Ngày nộp học phí
@@ -151,7 +156,7 @@ Enrollment (
   course_content?,                  -- Nội dung khoá, vd Thường
   payment_status?,                  -- Full phí/...
   course_teacher_type?,             -- Khoá học: GV Việt Nam / GV Nhật Bản
-  level?,                           -- Trình độ: Kaiwa 1/2/3...
+  level?,                           -- Trình độ Kaiwa/legacy; không lưu Gói SP JLPT mới
   total_sessions,
   class_model?,                     -- Mô hình lớp / Mô hình: 1-1, nhóm...
   sales_note?,
@@ -171,6 +176,10 @@ Enrollment (
   updated_at
 )
 ```
+
+**Quy tắc package (chốt 2026-11-17):** cả Kaiwa `Gói học` và JLPT `Gói SP` đều được chuẩn hóa qua `Enrollment.package_id -> Package`. JLPT `Mã khóa học` lưu riêng tại `Enrollment.course_code`; các ghi mới không dùng `Enrollment.level` để lưu `Gói SP`.
+
+DB local đã áp dụng migration này ngày 2026-11-20 sau snapshot/đối chiếu để xử lý API P2022. Không được chạy app dùng Prisma client mới trên database thiếu migration; chạy `npm exec prisma migrate status` và `npm exec prisma migrate deploy` trong backend khi triển khai phiên bản này. Không dùng reset/db push để bỏ qua migration dữ liệu.
 
 **Không có `class_id` trong Enrollment.** Một Enrollment có thể đi qua nhiều lớp trong cùng hành trình học; quan hệ này được lưu ở `EnrollmentClass`.
 
@@ -363,7 +372,112 @@ Attendance (
 
 Sheet 3 hiện đang trải ngày thành hàng trăm cột. Khi đưa vào DB, mỗi ngày/buổi trở thành một `ClassSession`, mỗi ô điểm danh trở thành một `Attendance`.
 
-### 3.10. Business rule cho Attendance
+### 3.10. Mở rộng Nhật ký học tập JLPT
+
+`Class` có nguồn chương trình tường minh; JLPT dùng template toàn cục theo nghiệp vụ, không có FK template trên từng lớp:
+
+```text
+Class (
+  ...,
+  program_type[KAIWA|JLPT]
+)
+```
+
+`ClassSession` thêm metadata không duplicate lịch:
+
+```text
+ClassSession (
+  ...,
+  session_type[LESSON|TEST],
+  session_title?
+)
+```
+
+Toàn bộ JLPT N2–N5 dùng một template singleton. Template xác định cấu trúc vị trí buổi nhưng không chứa level/course code, không tạo hoặc sở hữu ngày/giờ thực tế:
+
+```text
+JlptSessionTemplate (
+  id,
+  singleton_key[GLOBAL],
+  name,
+  total_sessions,
+  active,
+  created_by_id -> User,
+  updated_by_id -> User,
+  UNIQUE(singleton_key)
+)
+
+JlptSessionTemplateItem (
+  id,
+  template_id -> JlptSessionTemplate,
+  session_number,
+  session_type[LESSON|TEST],
+  session_title?,
+  UNIQUE(template_id, session_number)
+)
+```
+
+Tên TEST unique theo template/lớp được enforce ở service vì MySQL không hỗ trợ partial unique phù hợp. Thay đổi template toàn cục phải kiểm tra scope của toàn bộ Class JLPT bị ảnh hưởng.
+
+```text
+JlptLearningRecord (
+  id,
+  enrollment_class_id -> EnrollmentClass,
+  class_session_id -> ClassSession,
+  preparation_rating?[A|B|C],
+  attitude_rating?[A|B|C],
+  homework_completed?,
+  test_correct_answers?,
+  created_by_id -> User,
+  updated_by_id -> User,
+  created_at,
+  updated_at,
+  UNIQUE(enrollment_class_id, class_session_id)
+)
+```
+
+Record này không lưu Attendance status, note, ngày hoặc giờ. Service bắt buộc kiểm tra `EnrollmentClass.class_id = ClassSession.class_id` và Class là JLPT.
+
+```text
+JlptTemplateChangeRequest (
+  id,
+  template_id -> JlptSessionTemplate,
+  class_id -> Class,
+  requested_by_id -> User,
+  before_snapshot,
+  proposed_snapshot,
+  status[PENDING|APPROVED|REJECTED],
+  reviewed_by_id? -> User,
+  review_reason?,
+  reviewed_at?,
+  created_at,
+  updated_at
+)
+
+JlptNormalizationTask (
+  id,
+  source_type[MANUAL_IMPORT|GOOGLE_SHEET_SYNC],
+  issue_type[AMBIGUOUS_ABSENCE|SESSION_HEADER_MISMATCH],
+  status[PENDING|RESOLVED|REJECTED],
+  import_batch_id? -> ImportBatch,
+  sync_run_item_id? -> GoogleSheetSyncRunItem,
+  class_id? -> Class,
+  enrollment_class_id? -> EnrollmentClass,
+  class_session_id? -> ClassSession,
+  raw_payload,
+  source_note?,
+  proposed_metadata?,
+  resolution?,
+  resolved_by_id? -> User,
+  resolved_at?,
+  created_at,
+  updated_at
+)
+```
+
+Các FK Student/session có thể null ở issue header cấp sheet, nhưng `class_id` phải có khi task đã match được lớp. ADMIN xử lý toàn bộ; MANAGE chỉ xử lý task chứng minh được Class/Enrollment thuộc scope.
+
+### 3.11. Business rule cho Attendance
 
 Phải chốt rule trước khi code automation:
 

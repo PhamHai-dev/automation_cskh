@@ -118,11 +118,15 @@ describe('markByTeacher — CANCELLED session guard (C.6)', () => {
 
     const result = await service.markByTeacher(attendanceId, { status: AttendanceStatus.ATTENDED }, TEACHER);
 
-    expect(result.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(result).not.toHaveProperty('reconciliation_state');
+    expect(result.teacher_status).toBe(AttendanceStatus.ATTENDED);
     expect(mockPrisma.attendance.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: attendanceId },
-        data: expect.objectContaining({ teacher_status: AttendanceStatus.ATTENDED }),
+        data: expect.objectContaining({
+          teacher_status: AttendanceStatus.ATTENDED,
+          reconciliation_state: ReconciliationState.PENDING_CS,
+        }),
       })
     );
     expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
@@ -162,7 +166,8 @@ describe('markByTeacher — D8 inactive assignment within window (owner verdict 
 
     const result = await service.markByTeacher(attendanceId, { status: AttendanceStatus.ATTENDED }, TEACHER);
 
-    expect(result.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(result).not.toHaveProperty('reconciliation_state');
+    expect(result.teacher_status).toBe(AttendanceStatus.ATTENDED);
     expect(mockPrisma.classTeacher.findMany).toHaveBeenCalledWith({
       where: { class_id: 5, teacher: { user_id: TEACHER.id } },
       select: { active: true, start_date: true, end_date: true },

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { studentsApi } from '../api/students.api';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { studentsApi, StudentsListMeta } from '../api/students.api';
 import { careApi } from '../../care/api/care.api';
 import { Student, CreateStudentDTO } from '../types/students.types';
 import { teachersApi } from '../../teachers/api/teachers.api';
@@ -12,13 +12,15 @@ import {
   normalizeClassModel,
   CLASS_MODEL_BADGE_STYLES,
   resolveEffectiveEnrollmentStatus,
-  formatCourseContentDisplay,
   formatScheduleTimeDisplay,
 } from '../../classes/types/classes.types';
 import { CareSelectCell } from '../components/CareSelectCell';
+import { ReassignCsModal } from '../components/ReassignCsModal';
+import { getEnrollmentPackageLabel } from '../../enrollments/utils/enrollmentDisplay';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
-import { FilterBar } from '../../../components/common/FilterBar';
+import { FilterBar, ActiveFilterChip } from '../../../components/common/FilterBar';
+import { AdvancedFilterDrawer } from '../../../components/common/AdvancedFilterDrawer';
 import { DataTable, Column } from '../../../components/common/DataTable';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
@@ -29,6 +31,8 @@ import { HorizontalTabs } from '../../../components/ui/HorizontalTabs';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useColumnVisibility } from '../../preferences/hooks/useColumnVisibility';
 import { ColumnVisibilityDropdown } from '../../preferences/components/ColumnVisibilityDropdown';
+import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
+import { useQuery, invalidateQueries } from '../../../hooks/useQuery';
 import {
   Edit,
   Plus,
@@ -49,6 +53,10 @@ import {
   Clock,
   ChevronLeft,
   ChevronRight,
+  ArrowRightLeft,
+  Lock,
+  Trash2,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 const GENDER_LABELS: Record<string, string> = {
@@ -56,6 +64,99 @@ const GENDER_LABELS: Record<string, string> = {
   FEMALE: 'Nữ',
   OTHER: 'Khác',
 };
+
+type StudentExtendedFilterState = {
+  packageName: string;
+  courseCode: string;
+  teacherName: string;
+  teacherCode: string;
+  className: string;
+  classCode: string;
+  schedulePattern: string;
+  startTime: string;
+  startDateFrom: string;
+  startDateTo: string;
+  endDateFrom: string;
+  endDateTo: string;
+  totalSessionsMin: string;
+  totalSessionsMax: string;
+  remainingSessionsMin: string;
+  remainingSessionsMax: string;
+  hasClass: '' | 'true' | 'false';
+  hasTeacher: '' | 'true' | 'false';
+  birthYearMin: string;
+  birthYearMax: string;
+  occupation: string;
+};
+
+const EMPTY_STUDENT_EXTENDED_FILTERS: StudentExtendedFilterState = {
+  packageName: '',
+  courseCode: '',
+  teacherName: '',
+  teacherCode: '',
+  className: '',
+  classCode: '',
+  schedulePattern: '',
+  startTime: '',
+  startDateFrom: '',
+  startDateTo: '',
+  endDateFrom: '',
+  endDateTo: '',
+  totalSessionsMin: '',
+  totalSessionsMax: '',
+  remainingSessionsMin: '',
+  remainingSessionsMax: '',
+  hasClass: '',
+  hasTeacher: '',
+  birthYearMin: '',
+  birthYearMax: '',
+  occupation: '',
+};
+
+const pickExtendedFilters = (state: StudentExtendedFilterState): StudentExtendedFilterState => ({
+  packageName: state.packageName,
+  courseCode: state.courseCode,
+  teacherName: state.teacherName,
+  teacherCode: state.teacherCode,
+  className: state.className,
+  classCode: state.classCode,
+  schedulePattern: state.schedulePattern,
+  startTime: state.startTime,
+  startDateFrom: state.startDateFrom,
+  startDateTo: state.startDateTo,
+  endDateFrom: state.endDateFrom,
+  endDateTo: state.endDateTo,
+  totalSessionsMin: state.totalSessionsMin,
+  totalSessionsMax: state.totalSessionsMax,
+  remainingSessionsMin: state.remainingSessionsMin,
+  remainingSessionsMax: state.remainingSessionsMax,
+  hasClass: state.hasClass,
+  hasTeacher: state.hasTeacher,
+  birthYearMin: state.birthYearMin,
+  birthYearMax: state.birthYearMax,
+  occupation: state.occupation,
+});
+
+const countExtendedFilterGroups = (state: StudentExtendedFilterState): number =>
+  (state.packageName ? 1 : 0) +
+  (state.courseCode ? 1 : 0) +
+  (state.teacherName ? 1 : 0) +
+  (state.teacherCode ? 1 : 0) +
+  (state.className ? 1 : 0) +
+  (state.classCode ? 1 : 0) +
+  (state.schedulePattern ? 1 : 0) +
+  (state.startTime ? 1 : 0) +
+  (state.startDateFrom || state.startDateTo ? 1 : 0) +
+  (state.endDateFrom || state.endDateTo ? 1 : 0) +
+  (state.totalSessionsMin || state.totalSessionsMax ? 1 : 0) +
+  (state.remainingSessionsMin || state.remainingSessionsMax ? 1 : 0) +
+  (state.hasClass ? 1 : 0) +
+  (state.hasTeacher ? 1 : 0) +
+  (state.birthYearMin || state.birthYearMax ? 1 : 0) +
+  (state.occupation ? 1 : 0);
+
+const optionalNumber = (value: string): number | undefined =>
+  value.trim() === '' ? undefined : Number(value);
 
 const ENROLLMENT_STATUS_LABELS: Record<
   string,
@@ -88,6 +189,7 @@ interface InlineEditableCellProps {
   multiline?: boolean;
   className?: string;
   isUrgent?: boolean;
+  disabled?: boolean;
 }
 
 const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
@@ -97,6 +199,7 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
   multiline = false,
   className = '',
   isUrgent = false,
+  disabled = false,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(value || '');
@@ -106,6 +209,25 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
   useEffect(() => {
     setDraft(value || '');
   }, [value]);
+
+  if (disabled) {
+    return (
+      <div
+        className={`p-1.5 rounded-lg min-h-[28px] flex items-center justify-between gap-1 ${
+          isUrgent && value ? 'bg-rose-50 text-rose-900 border border-rose-200' : ''
+        } ${className}`}
+        title={value ? `${value} (Chỉ xem)` : 'Chỉ xem'}
+      >
+        <span
+          className={`text-xs block truncate max-w-[200px] ${
+            value ? 'text-text-secondary font-medium' : 'text-text-muted italic'
+          }`}
+        >
+          {value || '—'}
+        </span>
+      </div>
+    );
+  }
 
   const handleCommit = async () => {
     setIsEditing(false);
@@ -143,10 +265,10 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
               }
             }}
             rows={2}
-            className="w-full text-xs p-1.5 bg-white border-2 border-primary rounded-lg focus:outline-none shadow-md resize-none text-slate-800"
+            className="w-full text-xs p-1.5 bg-surface border-2 border-primary rounded-lg focus:outline-none shadow-md resize-none text-text-primary"
             placeholder={placeholder}
           />
-          <div className="text-[10px] text-slate-400 text-right pr-1">Enter: Lưu • Esc: Hủy</div>
+          <div className="text-[10px] text-text-muted text-right pr-1">Enter: Lưu • Esc: Hủy</div>
         </div>
       );
     }
@@ -168,7 +290,7 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
               setDraft(value || '');
             }
           }}
-          className="w-full text-xs p-1 bg-white border-2 border-primary rounded-lg focus:outline-none shadow-md text-slate-800"
+          className="w-full text-xs p-1 bg-surface border-2 border-primary rounded-lg focus:outline-none shadow-md text-text-primary"
           placeholder={placeholder}
         />
       </div>
@@ -185,7 +307,7 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
     >
       <span
         className={`text-xs block truncate max-w-[200px] ${
-          value ? 'text-slate-800 font-medium' : 'text-slate-400 italic'
+          value ? 'text-text-primary font-medium' : 'text-text-muted italic'
         }`}
       >
         {value || placeholder}
@@ -201,49 +323,321 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
   );
 };
 
-export const StudentsPage: React.FC = () => {
+export interface StudentsPageProps {
+  mode?: 'students' | 'care_reports';
+}
+
+export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   const toast = useToast();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
   const isAdminOrManage = Boolean(
     user?.roles?.some((r) => r === 'ADMIN' || r === 'MANAGE'),
   );
   const isCSOnly = Boolean(user?.roles?.includes('CS') && !isAdminOrManage);
 
-  // Active tab state: 'students' (Tab 1) | 'care_reports' (Tab 2)
-  const [activeTab, setActiveTab] = useState<'students' | 'care_reports'>('students');
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  // Column visibility preference (per user, per tab)
-  const { visible: visibleColumns } = useColumnVisibility(
-    activeTab === 'students' ? 'students.tab1' : 'students.tab2',
-  );
+  // Active mode: 'students' (Hồ sơ học viên) | 'care_reports' (Báo cáo học tập & chăm sóc)
+  const activeTab: 'students' | 'care_reports' =
+    mode ?? (searchParams.get('tab') === 'care_reports' ? 'care_reports' : 'students');
 
-  // Helper: keep a column unless the user hid it (columns without key are always kept)
-  const keepColumn = (col: Column<Student>): boolean =>
-    !col.key || visibleColumns[col.key] !== false;
-
-  const [students, setStudents] = useState<Student[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  // Care milestones state (mặc định các mốc chuẩn: 1, 3, 10, 15)
-  const [configuredMilestones, setConfiguredMilestones] = useState<number[]>([1, 3, 10, 15]);
+  // Care milestones state (theo đúng các mốc nguồn Kaiwa/JLPT)
+  const [configuredMilestones, setConfiguredMilestones] = useState<number[]>([
+    1, 3, 10, 15, 20, 25, 29, 30, 35, 40, 45, 55, 59, 60, 89, 90,
+  ]);
   const [isAddMilestoneModalOpen, setIsAddMilestoneModalOpen] = useState(false);
   const [newMilestoneInput, setNewMilestoneInput] = useState<number | ''>('');
   const [addingMilestone, setAddingMilestone] = useState(false);
 
-  // Filter states
-  const [searchTerm, setSearchTerm] = useState('');
-  const [programFilter, setProgramFilter] = useState<'ALL' | 'KAIWA' | 'JLPT'>('ALL');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [modelFilter, setModelFilter] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('');
-  const [csFilter, setCsFilter] = useState('');
+  // Filter & Pagination states synced with URL
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
+  const debouncedSearch = useDebouncedValue(searchTerm.trim(), 300);
+  const [programFilter, setProgramFilter] = useState<'ALL' | 'KAIWA' | 'JLPT'>(() => {
+    const p = (searchParams.get('program') || '').toUpperCase();
+    return p === 'KAIWA' || p === 'JLPT' ? p : 'ALL';
+  });
+
+  // Column visibility preference (per user, per page, auto-adjusted by programFilter)
+  const { visible: visibleColumns } = useColumnVisibility(
+    activeTab === 'students' ? 'students.tab1' : 'students.tab2',
+    programFilter,
+  );
+
+  // Helper: keep a column unless hidden by user/program filter (columns without key are always kept)
+  const keepColumn = (col: Column<Student>): boolean =>
+    !col.key || visibleColumns[col.key] !== false;
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
+  const [modelFilter, setModelFilter] = useState(() => searchParams.get('model') || '');
+  const [paymentFilter, setPaymentFilter] = useState(() => searchParams.get('payment') || '');
+  const [csFilter, setCsFilter] = useState(() => searchParams.get('cs') || '');
+  const [cvhtFilter, setCvhtFilter] = useState(() => searchParams.get('cvht') || '');
+  const [saleFilter, setSaleFilter] = useState(() => searchParams.get('sale') || '');
+  const [genderFilter, setGenderFilter] = useState(() => searchParams.get('gender') || '');
+  const [extendedFilters, setExtendedFilters] = useState<StudentExtendedFilterState>(() => ({
+    packageName: searchParams.get('package') || '',
+    courseCode: searchParams.get('courseCode') || '',
+    teacherName: searchParams.get('teacher') || '',
+    teacherCode: searchParams.get('teacherCode') || '',
+    className: searchParams.get('class') || '',
+    classCode: searchParams.get('classCode') || '',
+    schedulePattern: searchParams.get('schedule') || '',
+    startTime: searchParams.get('startTime') || '',
+    startDateFrom: searchParams.get('startFrom') || '',
+    startDateTo: searchParams.get('startTo') || '',
+    endDateFrom: searchParams.get('endFrom') || '',
+    endDateTo: searchParams.get('endTo') || '',
+    totalSessionsMin: searchParams.get('totalMin') || '',
+    totalSessionsMax: searchParams.get('totalMax') || '',
+    remainingSessionsMin: searchParams.get('remainingMin') || '',
+    remainingSessionsMax: searchParams.get('remainingMax') || '',
+    hasClass: (searchParams.get('hasClass') || '') as '' | 'true' | 'false',
+    hasTeacher: (searchParams.get('hasTeacher') || '') as '' | 'true' | 'false',
+    birthYearMin: searchParams.get('birthYearMin') || '',
+    birthYearMax: searchParams.get('birthYearMax') || '',
+    occupation: searchParams.get('occupation') || '',
+  }));
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [advancedFilterDraft, setAdvancedFilterDraft] = useState({
+    model: modelFilter,
+    payment: paymentFilter,
+    sale: saleFilter,
+    gender: genderFilter,
+    cvht: cvhtFilter,
+    ...extendedFilters,
+  });
+  const openAdvancedStudentFilters = () => {
+    setAdvancedFilterDraft({
+      model: modelFilter,
+      payment: paymentFilter,
+      sale: saleFilter,
+      gender: genderFilter,
+      cvht: cvhtFilter,
+      ...extendedFilters,
+    });
+    setShowAdvancedFilters(true);
+  };
+  const closeAdvancedStudentFilters = () => setShowAdvancedFilters(false);
+  const applyAdvancedStudentFilters = () => {
+    setModelFilter(advancedFilterDraft.model);
+    setPaymentFilter(advancedFilterDraft.payment);
+    setSaleFilter(advancedFilterDraft.sale);
+    setGenderFilter(advancedFilterDraft.gender);
+    setCvhtFilter(advancedFilterDraft.cvht);
+    setExtendedFilters(pickExtendedFilters(advancedFilterDraft));
+    if (advancedFilterDraft.cvht) setCsFilter('');
+    setShowAdvancedFilters(false);
+  };
+  const clearAdvancedStudentDraft = () => {
+    setAdvancedFilterDraft({
+      model: '',
+      payment: '',
+      sale: '',
+      gender: '',
+      cvht: '',
+      ...EMPTY_STUDENT_EXTENDED_FILTERS,
+    });
+  };
+  const [page, setPage] = useState<number>(() => Math.max(1, Number(searchParams.get('page')) || 1));
+  const [pageSize, setPageSize] = useState<number>(() => {
+    const ps = Number(searchParams.get('pageSize'));
+    return [25, 50, 100, 200].includes(ps) ? ps : 25;
+  });
+  const currentUrlFilterSignatureRef = React.useRef('');
+  currentUrlFilterSignatureRef.current = JSON.stringify({
+    search: searchTerm,
+    program: programFilter,
+    status: statusFilter,
+    model: modelFilter,
+    payment: paymentFilter,
+    cs: csFilter,
+    cvht: cvhtFilter,
+    sale: saleFilter,
+    gender: genderFilter,
+    extended: extendedFilters,
+  });
+  const skipPageResetAfterUrlRestoreRef = React.useRef(false);
+  const skipUrlWriteAfterRestoreRef = React.useRef(false);
+
+  // Sync external URL changes (e.g. Back/Forward or global search link)
+  useEffect(() => {
+    const queryValue = (key: string) => searchParams.get(key) || '';
+    const nextProgram = queryValue('program').toUpperCase();
+    const normalizedProgram = nextProgram === 'KAIWA' || nextProgram === 'JLPT' ? nextProgram : 'ALL';
+    const nextExtended: StudentExtendedFilterState = {
+      packageName: queryValue('package'),
+      courseCode: queryValue('courseCode'),
+      teacherName: queryValue('teacher'),
+      teacherCode: queryValue('teacherCode'),
+      className: queryValue('class'),
+      classCode: queryValue('classCode'),
+      schedulePattern: queryValue('schedule'),
+      startTime: queryValue('startTime'),
+      startDateFrom: queryValue('startFrom'),
+      startDateTo: queryValue('startTo'),
+      endDateFrom: queryValue('endFrom'),
+      endDateTo: queryValue('endTo'),
+      totalSessionsMin: queryValue('totalMin'),
+      totalSessionsMax: queryValue('totalMax'),
+      remainingSessionsMin: queryValue('remainingMin'),
+      remainingSessionsMax: queryValue('remainingMax'),
+      hasClass: queryValue('hasClass') as '' | 'true' | 'false',
+      hasTeacher: queryValue('hasTeacher') as '' | 'true' | 'false',
+      birthYearMin: queryValue('birthYearMin'),
+      birthYearMax: queryValue('birthYearMax'),
+      occupation: queryValue('occupation'),
+    };
+    const nextUrlFilterSignature = JSON.stringify({
+      search: queryValue('search'),
+      program: normalizedProgram,
+      status: queryValue('status'),
+      model: queryValue('model'),
+      payment: queryValue('payment'),
+      cs: queryValue('cs'),
+      cvht: queryValue('cvht'),
+      sale: queryValue('sale'),
+      gender: queryValue('gender'),
+      extended: nextExtended,
+    });
+    if (nextUrlFilterSignature !== currentUrlFilterSignatureRef.current) {
+      skipPageResetAfterUrlRestoreRef.current = true;
+    }
+    skipUrlWriteAfterRestoreRef.current = true;
+
+    setSearchTerm((current) => current === queryValue('search') ? current : queryValue('search'));
+    setProgramFilter((current) => current === normalizedProgram ? current : normalizedProgram);
+    setStatusFilter((current) => current === queryValue('status') ? current : queryValue('status'));
+    setModelFilter((current) => current === queryValue('model') ? current : queryValue('model'));
+    setPaymentFilter((current) => current === queryValue('payment') ? current : queryValue('payment'));
+    setCsFilter((current) => current === queryValue('cs') ? current : queryValue('cs'));
+    setCvhtFilter((current) => current === queryValue('cvht') ? current : queryValue('cvht'));
+    setSaleFilter((current) => current === queryValue('sale') ? current : queryValue('sale'));
+    setGenderFilter((current) => current === queryValue('gender') ? current : queryValue('gender'));
+    setExtendedFilters((current) =>
+      JSON.stringify(current) === JSON.stringify(nextExtended) ? current : nextExtended,
+    );
+    const nextPage = Math.max(1, Number(queryValue('page')) || 1);
+    const requestedPageSize = Number(queryValue('pageSize'));
+    const nextPageSize = [25, 50, 100, 200].includes(requestedPageSize) ? requestedPageSize : 25;
+    setPage((current) => current === nextPage ? current : nextPage);
+    setPageSize((current) => current === nextPageSize ? current : nextPageSize);
+  }, [searchParams]);
+
+  // Reset page to 1 when any filter or debounced search changes
+  const isFirstFilterRenderRef = React.useRef(true);
+  useEffect(() => {
+    if (isFirstFilterRenderRef.current) {
+      isFirstFilterRenderRef.current = false;
+      return;
+    }
+    if (skipPageResetAfterUrlRestoreRef.current) {
+      skipPageResetAfterUrlRestoreRef.current = false;
+      return;
+    }
+    setPage(1);
+  }, [
+    debouncedSearch,
+    programFilter,
+    statusFilter,
+    modelFilter,
+    paymentFilter,
+    csFilter,
+    cvhtFilter,
+    saleFilter,
+    genderFilter,
+    extendedFilters,
+  ]);
+
+  // Sync filters and pagination to URL
+  useEffect(() => {
+    if (skipUrlWriteAfterRestoreRef.current) {
+      skipUrlWriteAfterRestoreRef.current = false;
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('tab');
+    if (searchTerm.trim()) next.set('search', searchTerm.trim());
+    else next.delete('search');
+    if (programFilter !== 'ALL') next.set('program', programFilter);
+    else next.delete('program');
+    if (statusFilter) next.set('status', statusFilter);
+    else next.delete('status');
+    if (modelFilter) next.set('model', modelFilter);
+    else next.delete('model');
+    if (paymentFilter) next.set('payment', paymentFilter);
+    else next.delete('payment');
+    if (isAdminOrManage && csFilter) next.set('cs', csFilter);
+    else next.delete('cs');
+    if (isAdminOrManage && cvhtFilter) next.set('cvht', cvhtFilter);
+    else next.delete('cvht');
+    if (saleFilter) next.set('sale', saleFilter);
+    else next.delete('sale');
+    if (genderFilter) next.set('gender', genderFilter);
+    else next.delete('gender');
+    const extendedUrlEntries: Array<[string, string]> = [
+      ['package', extendedFilters.packageName],
+      ['courseCode', extendedFilters.courseCode],
+      ['teacher', extendedFilters.teacherName],
+      ['teacherCode', extendedFilters.teacherCode],
+      ['class', extendedFilters.className],
+      ['classCode', extendedFilters.classCode],
+      ['schedule', extendedFilters.schedulePattern],
+      ['startTime', extendedFilters.startTime],
+      ['startFrom', extendedFilters.startDateFrom],
+      ['startTo', extendedFilters.startDateTo],
+      ['endFrom', extendedFilters.endDateFrom],
+      ['endTo', extendedFilters.endDateTo],
+      ['totalMin', extendedFilters.totalSessionsMin],
+      ['totalMax', extendedFilters.totalSessionsMax],
+      ['remainingMin', extendedFilters.remainingSessionsMin],
+      ['remainingMax', extendedFilters.remainingSessionsMax],
+      ['hasClass', extendedFilters.hasClass],
+      ['hasTeacher', extendedFilters.hasTeacher],
+      ['birthYearMin', extendedFilters.birthYearMin],
+      ['birthYearMax', extendedFilters.birthYearMax],
+      ['occupation', extendedFilters.occupation],
+    ];
+    extendedUrlEntries.forEach(([key, value]) => {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    });
+    if (page > 1) next.set('page', String(page));
+    else next.delete('page');
+    if (pageSize !== 25) next.set('pageSize', String(pageSize));
+    else next.delete('pageSize');
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    activeTab,
+    searchTerm,
+    programFilter,
+    statusFilter,
+    modelFilter,
+    paymentFilter,
+    csFilter,
+    cvhtFilter,
+    saleFilter,
+    genderFilter,
+    extendedFilters,
+    page,
+    pageSize,
+    isAdminOrManage,
+    searchParams,
+    setSearchParams,
+  ]);
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
   const [viewingStudent, setViewingStudent] = useState<Student | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reassignTargetStudents, setReassignTargetStudents] = useState<Student[] | null>(null);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<number[]>([]);
+  const [deleteTargetStudent, setDeleteTargetStudent] = useState<Student | null>(null);
+  const [deletingStudent, setDeletingStudent] = useState(false);
 
   // Form states
   const initialFormData: CreateStudentDTO = {
@@ -254,6 +648,7 @@ export const StudentsPage: React.FC = () => {
     phone: '',
     email: '',
     date_of_birth: '',
+    birth_year: undefined,
     parent_name: '',
     parent_phone: '',
     school: '',
@@ -263,6 +658,8 @@ export const StudentsPage: React.FC = () => {
     note: '',
 
     // 2. Khóa học & Tài chính
+    package_code: '',
+    course_code: '',
     paid_at: '',
     sale_name: '',
     student_source_status: 'Học viên chuẩn',
@@ -284,7 +681,6 @@ export const StudentsPage: React.FC = () => {
     status: 'STUDYING',
     start_time: '20h00',
     schedule_pattern: '246',
-    duration_minutes: 30,
 
     // 4. Báo cáo & CSKH
     study_report_url: '',
@@ -300,20 +696,116 @@ export const StudentsPage: React.FC = () => {
     program_metadata: {},
   };
 
-  const [teachersList, setTeachersList] = useState<Teacher[]>([]);
   const [formData, setFormData] = useState<CreateStudentDTO>(initialFormData);
   const [formModalTab, setFormModalTab] = useState<'profile' | 'course' | 'class' | 'care'>('profile');
 
-  const fetchStudents = async () => {
-    try {
-      setLoading(true);
-      const data = await studentsApi.list();
-      setStudents(data);
-    } catch (err: any) {
-      toast.error(err.response?.data?.error?.message || 'Không thể tải danh sách học viên');
-    } finally {
-      setLoading(false);
+  const queryParams = useMemo(() => {
+    let parsedCsId: number | undefined;
+    let parsedCvht: string | undefined;
+    if (isAdminOrManage) {
+      if (cvhtFilter) {
+        parsedCvht = cvhtFilter;
+      } else if (csFilter) {
+        if (csFilter.startsWith('ID:')) {
+          parsedCsId = Number(csFilter.slice(3)) || undefined;
+        } else {
+          parsedCvht = csFilter; // 'UNASSIGNED' or 'CODE:xxx'
+        }
+      }
     }
+    return {
+      page,
+      pageSize,
+      search: debouncedSearch || undefined,
+      program_type: programFilter !== 'ALL' ? programFilter : undefined,
+      status: statusFilter || undefined,
+      model: modelFilter || undefined,
+      payment: paymentFilter || undefined,
+      cs_id: parsedCsId,
+      cvht: parsedCvht,
+      sale: saleFilter || undefined,
+      gender: genderFilter || undefined,
+      package_name: extendedFilters.packageName || undefined,
+      course_code: extendedFilters.courseCode || undefined,
+      teacher_name: extendedFilters.teacherName || undefined,
+      teacher_code: extendedFilters.teacherCode || undefined,
+      class_name: extendedFilters.className || undefined,
+      class_code: extendedFilters.classCode || undefined,
+      schedule_pattern: extendedFilters.schedulePattern || undefined,
+      start_time: extendedFilters.startTime || undefined,
+      start_date_op: extendedFilters.startDateFrom || extendedFilters.startDateTo ? 'RANGE' as const : undefined,
+      start_date_from: extendedFilters.startDateFrom || undefined,
+      start_date_to: extendedFilters.startDateTo || undefined,
+      end_date_op: extendedFilters.endDateFrom || extendedFilters.endDateTo ? 'RANGE' as const : undefined,
+      end_date_from: extendedFilters.endDateFrom || undefined,
+      end_date_to: extendedFilters.endDateTo || undefined,
+      total_sessions_op: extendedFilters.totalSessionsMin || extendedFilters.totalSessionsMax ? 'RANGE' as const : undefined,
+      total_sessions_min: optionalNumber(extendedFilters.totalSessionsMin),
+      total_sessions_max: optionalNumber(extendedFilters.totalSessionsMax),
+      remaining_sessions_op: extendedFilters.remainingSessionsMin || extendedFilters.remainingSessionsMax ? 'RANGE' as const : undefined,
+      remaining_sessions_min: optionalNumber(extendedFilters.remainingSessionsMin),
+      remaining_sessions_max: optionalNumber(extendedFilters.remainingSessionsMax),
+      has_class: extendedFilters.hasClass ? extendedFilters.hasClass === 'true' : undefined,
+      has_teacher: extendedFilters.hasTeacher ? extendedFilters.hasTeacher === 'true' : undefined,
+      birth_year_min: optionalNumber(extendedFilters.birthYearMin),
+      birth_year_max: optionalNumber(extendedFilters.birthYearMax),
+      occupation: extendedFilters.occupation || undefined,
+    };
+  }, [
+    page,
+    pageSize,
+    debouncedSearch,
+    programFilter,
+    statusFilter,
+    modelFilter,
+    paymentFilter,
+    csFilter,
+    cvhtFilter,
+    saleFilter,
+    genderFilter,
+    extendedFilters,
+    isAdminOrManage,
+  ]);
+
+  const {
+    data: paginatedResult,
+    isLoading: loading,
+    isFetching,
+    mutateData: mutateStudentsData,
+  } = useQuery({
+    queryKey: ['students', 'paginated', queryParams],
+    queryFn: (signal) => studentsApi.listPaginated(queryParams, signal),
+    staleTime: 30 * 1000,
+    keepPreviousData: true,
+    onError: (err: any) => {
+      toast.error(err.response?.data?.error?.message || 'Không thể tải danh sách học viên');
+    },
+  });
+
+  const students = useMemo(() => paginatedResult?.data || [], [paginatedResult]);
+  const studentsMeta: StudentsListMeta | null = paginatedResult?.meta || null;
+
+  const setStudents = (updater: (prev: Student[]) => Student[]) => {
+    mutateStudentsData((prev) => {
+      if (!prev) return prev as any;
+      return {
+        ...prev,
+        data: updater(prev.data),
+      };
+    });
+  };
+
+  const { data: teachersList = [] } = useQuery<Teacher[]>({
+    queryKey: ['teachers', 'list', { page: 1, pageSize: 100 }],
+    // The teachers endpoint is server-paginated by default; request a bounded
+    // page explicitly instead of relying on the old unpaginated response.
+    queryFn: (signal) => teachersApi.list({ page: 1, pageSize: 100 }, signal),
+    staleTime: 5 * 60 * 1000,
+    keepPreviousData: true,
+  });
+
+  const fetchStudents = async () => {
+    invalidateQueries(['students', 'enrollments', 'classes']);
   };
 
   const fetchMilestones = async () => {
@@ -327,46 +819,9 @@ export const StudentsPage: React.FC = () => {
     }
   };
 
-  const fetchTeachers = async () => {
-    try {
-      const data = await teachersApi.list();
-      setTeachersList(data);
-    } catch (err) {
-      console.error('Lỗi khi tải danh sách giáo viên:', err);
-    }
-  };
-
   useEffect(() => {
-    fetchStudents();
     fetchMilestones();
-    fetchTeachers();
   }, []);
-
-  // Chuẩn hóa mô hình lớp về 1:1 | 1:2 | 1:n
-  const normalizeModel = (model?: string | null): '1:1' | '1:2' | '1:n' =>
-    normalizeClassModel(model);
-
-  // Chuẩn hóa tình trạng học phí về PAID | DEBT | UNSET
-  const classifyPaymentStatus = (raw?: string | null): 'PAID' | 'DEBT' | 'UNSET' => {
-    const val = (raw || '').trim();
-    if (!val || val === '—') return 'UNSET';
-    const lower = val.toLowerCase();
-    if (lower.includes('đủ') || lower.includes('hoàn tất') || lower === 'paid') {
-      return 'PAID';
-    }
-    if (
-      lower.includes('nợ') ||
-      lower.includes('chưa') ||
-      lower.includes('phần') ||
-      lower.includes('thiếu') ||
-      lower === 'debt' ||
-      lower === 'partial' ||
-      lower === 'unpaid'
-    ) {
-      return 'DEBT';
-    }
-    return 'PAID';
-  };
 
   // Tập học viên thuộc phạm vi quyền của user đang đăng nhập (tầng dữ liệu cơ sở allRows)
   const allRows = useMemo(() => {
@@ -391,6 +846,7 @@ export const StudentsPage: React.FC = () => {
 
       if (userId && enrCsId === userId) return true;
       if (userStaffCode && enrCsCode && enrCsCode === userStaffCode) return true;
+      if (userId && enr?.cs_viewers?.some((v) => v.cs_id === userId)) return true;
       return false;
     });
 
@@ -404,15 +860,36 @@ export const StudentsPage: React.FC = () => {
           enr?.cs?.id ||
           (enr as any)?.cs_staff_code ||
           enr?.cs?.staff_code ||
-          (enr?.cs as any)?.code,
+          (enr?.cs as any)?.code ||
+          (enr?.cs_viewers && enr.cs_viewers.length > 0),
       );
     });
 
     return anyRowHasCsIdentity ? matchedByExplicitOwner : students;
   }, [students, isCSOnly, user]);
 
+  // Kiểm tra học viên ở chế độ Chỉ xem (Read-only) đối với tài khoản CS đang đăng nhập
+  const isStudentReadonlyForUser = (student: Student): boolean => {
+    if (isAdminOrManage) return false;
+    if (isCSOnly) {
+      const enr = student.enrollments?.[0];
+      if (!enr) return false;
+      const enrCsId = (enr as any)?.cs_user_id ?? enr?.cs_id ?? enr?.cs?.id;
+      if (user?.id && enrCsId && enrCsId !== user.id) {
+        return true;
+      }
+      if (user?.id && enr.cs_viewers?.some((v) => v.cs_id === user.id) && enrCsId !== user.id) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   // Counts by program_type
   const programCounts = useMemo(() => {
+    if (studentsMeta?.facets?.programCounts) {
+      return studentsMeta.facets.programCounts;
+    }
     let kaiwa = 0;
     let jlpt = 0;
     allRows.forEach((s) => {
@@ -424,12 +901,17 @@ export const StudentsPage: React.FC = () => {
         kaiwa++;
       }
     });
-    return { all: allRows.length, kaiwa, jlpt };
-  }, [allRows]);
+    return { all: studentsMeta?.total ?? allRows.length, kaiwa, jlpt };
+  }, [allRows, studentsMeta]);
 
   // Danh sách CSKH thực tế trích xuất từ dữ liệu thuộc phạm vi xem của ADMIN / MANAGE
   const csOptions = useMemo(() => {
     const map = new Map<string, { value: string; label: string }>();
+    if (studentsMeta?.filterOptions?.csOptions) {
+      studentsMeta.filterOptions.csOptions.forEach((opt) => {
+        if (opt?.value) map.set(opt.value, opt);
+      });
+    }
     allRows.forEach((s) => {
       s.enrollments?.forEach((enr) => {
         const csId = (enr as any)?.cs_user_id ?? enr?.cs_id ?? enr?.cs?.id;
@@ -447,79 +929,19 @@ export const StudentsPage: React.FC = () => {
           const label =
             code && name
               ? `${code} - ${name}`
-              : code || name || `CSKH #${csId}`;
+              : code || name || `CVHT #${csId}`;
           map.set(key, { value: key, label });
         }
       });
     });
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'vi-VN'));
-  }, [allRows]);
+  }, [allRows, studentsMeta]);
 
-  // Filtered students list matching Sheet 1 & Sheet JLPT
-  const filteredStudents = useMemo(() => {
-    const query = searchTerm.toLowerCase().trim();
-
-    return allRows.filter((s) => {
-      // Primary enrollment for Sheet 1 attributes
-      const enr = s.enrollments?.[0];
-      const ec = enr?.enrollment_classes?.[0];
-
-      // 1. Search term: Mã HV, Họ tên, SĐT, Email, Lớp học...
-      if (query) {
-        const classCode =
-          ec?.class?.class_code ||
-          enr?.program_metadata?.latest_class_code ||
-          '';
-        const className = ec?.class?.class_name || '';
-        const teacherName = ec?.class?.class_teachers?.[0]?.teacher?.name || '';
-        const matchSearch =
-          s.full_name.toLowerCase().includes(query) ||
-          (s.phone && s.phone.toLowerCase().includes(query)) ||
-          (s.external_id && s.external_id.toLowerCase().includes(query)) ||
-          `hv_${s.id}`.includes(query) ||
-          (s.email && s.email.toLowerCase().includes(query)) ||
-          classCode.toLowerCase().includes(query) ||
-          className.toLowerCase().includes(query) ||
-          teacherName.toLowerCase().includes(query);
-        if (!matchSearch) return false;
-      }
-
-      // 2. Chương trình (ALL | KAIWA | JLPT)
-      if (programFilter !== 'ALL') {
-        const pType = (enr?.program_type || 'KAIWA').toUpperCase();
-        if (pType !== programFilter) return false;
-      }
-
-      // 3. Trạng thái học (chuẩn hóa theo việc đã được xếp lớp hay chưa)
-      if (statusFilter) {
-        const hasAssignedClass = Boolean(
-          ec?.class?.id ||
-            ec?.class?.class_code ||
-            ec?.class?.class_name ||
-            enr?.program_metadata?.latest_class_code
-        );
-        const stStatus = resolveEffectiveEnrollmentStatus(
-          enr?.status,
-          hasAssignedClass,
-          `${enr?.class_model || ''} ${enr?.level || ''}`
-        );
-        if (stStatus !== statusFilter) return false;
-      }
-
-      // 4. Mô hình lớp (1:1 | 1:2 | 1:n)
-      if (modelFilter) {
-        const rawModel = enr?.class_model || ec?.class?.model_type || '';
-        if (normalizeModel(rawModel) !== modelFilter) return false;
-      }
-
-      // 5. Tình trạng học phí (PAID | DEBT | UNSET)
-      if (paymentFilter) {
-        if (classifyPaymentStatus(enr?.payment_status) !== paymentFilter) return false;
-      }
-
-      // 6. CSKH phụ trách (chỉ áp dụng khi ADMIN / MANAGE chọn lọc)
-      if (isAdminOrManage && csFilter) {
-        const csId = (enr as any)?.cs_user_id ?? enr?.cs_id ?? enr?.cs?.id;
+  // Danh sách mã CVHT phụ trách để bấm lọc nhanh 1-click (từ test_diem_danh)
+  const cvhtList = useMemo(() => {
+    const set = new Set<string>(studentsMeta?.filterOptions?.cvhtList || []);
+    allRows.forEach((s) => {
+      s.enrollments?.forEach((enr) => {
         const code = (
           (enr as any)?.cs_staff_code ||
           enr?.cs?.staff_code ||
@@ -528,40 +950,95 @@ export const StudentsPage: React.FC = () => {
         )
           .trim()
           .toUpperCase();
-        const name = (enr?.cs?.name || '').trim();
-        const hasCs = Boolean(csId || code || name);
-
-        if (csFilter === 'UNASSIGNED') {
-          if (hasCs) return false;
-        } else if (csFilter.startsWith('CODE:')) {
-          const targetCode = csFilter.slice(5);
-          if (code !== targetCode) return false;
-        } else if (csFilter.startsWith('ID:')) {
-          const targetId = Number(csFilter.slice(3));
-          if (csId !== targetId) return false;
-        }
-      }
-
-      return true;
+        if (code) set.add(code);
+      });
     });
-  }, [
-    allRows,
-    searchTerm,
-    programFilter,
-    statusFilter,
-    modelFilter,
-    paymentFilter,
-    csFilter,
-    isAdminOrManage,
-  ]);
+    if (cvhtFilter) set.add(cvhtFilter.toUpperCase());
+    return Array.from(set).filter(Boolean).sort();
+  }, [allRows, studentsMeta, cvhtFilter]);
 
+  // Danh sách Sale phụ trách (từ test_diem_danh)
+  const salesList = useMemo(() => {
+    const set = new Set<string>(studentsMeta?.filterOptions?.salesList || []);
+    allRows.forEach((s) => {
+      s.enrollments?.forEach((enr) => {
+        if (enr?.sale_name) set.add(enr.sale_name.trim());
+        if ((enr as any)?.sale?.name) set.add((enr as any).sale.name.trim());
+        if (enr?.cs?.name) set.add(enr.cs.name.trim());
+        if (enr?.cs?.email) set.add(enr.cs.email.trim());
+      });
+    });
+    if (saleFilter) set.add(saleFilter);
+    return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi-VN'));
+  }, [allRows, studentsMeta, saleFilter]);
+
+  // Server already filters and paginates the current page
+  const filteredStudents = allRows;
+  const totalStudents = studentsMeta?.total ?? filteredStudents.length;
+  const totalPages = studentsMeta?.totalPages ?? Math.max(1, Math.ceil(totalStudents / pageSize));
+  useEffect(() => {
+    if (studentsMeta && page > totalPages && totalPages >= 1) {
+      setPage(1);
+    }
+  }, [page, totalPages, studentsMeta]);
+
+  const paginatedStudents = filteredStudents;
+
+  const appliedAdvancedFiltersCount =
+    (modelFilter ? 1 : 0) +
+    (paymentFilter ? 1 : 0) +
+    (saleFilter ? 1 : 0) +
+    (genderFilter ? 1 : 0) +
+    (isAdminOrManage && cvhtFilter ? 1 : 0) +
+    countExtendedFilterGroups(extendedFilters);
+  const draftAdvancedFiltersCount =
+    (advancedFilterDraft.model ? 1 : 0) +
+    (advancedFilterDraft.payment ? 1 : 0) +
+    (advancedFilterDraft.sale ? 1 : 0) +
+    (advancedFilterDraft.gender ? 1 : 0) +
+    (isAdminOrManage && advancedFilterDraft.cvht ? 1 : 0) +
+    countExtendedFilterGroups(advancedFilterDraft);
   const activeFiltersCount =
+    appliedAdvancedFiltersCount +
     (searchTerm.trim() ? 1 : 0) +
     (programFilter !== 'ALL' ? 1 : 0) +
     (statusFilter ? 1 : 0) +
-    (modelFilter ? 1 : 0) +
-    (paymentFilter ? 1 : 0) +
     (isAdminOrManage && csFilter ? 1 : 0);
+
+  const studentFilterChips = useMemo<ActiveFilterChip[]>(() => {
+    const chips: ActiveFilterChip[] = [];
+    const clearExtended = (...fields: (keyof StudentExtendedFilterState)[]) => {
+      setExtendedFilters((previous) => {
+        const next = { ...previous };
+        fields.forEach((field) => { next[field] = EMPTY_STUDENT_EXTENDED_FILTERS[field] as never; });
+        return next;
+      });
+    };
+    const rangeLabel = (minimum: string, maximum: string) =>
+      minimum && maximum ? `${minimum}–${maximum}` : minimum ? `≥ ${minimum}` : `≤ ${maximum}`;
+
+    if (searchTerm.trim()) chips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
+    if (programFilter !== 'ALL') chips.push({ id: 'program', label: 'Chương trình', value: programFilter === 'KAIWA' ? 'Kaiwa' : 'JLPT', tone: programFilter === 'KAIWA' ? 'kaiwa' : 'jlpt', onRemove: () => setProgramFilter('ALL') });
+    if (statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: statusFilter, onRemove: () => setStatusFilter('') });
+    if (modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: modelFilter, onRemove: () => setModelFilter('') });
+    if (paymentFilter) chips.push({ id: 'payment', label: 'Học phí', value: paymentFilter, tone: programFilter === 'JLPT' ? 'jlpt' : 'neutral', onRemove: () => setPaymentFilter('') });
+    if (isAdminOrManage && csFilter) chips.push({ id: 'cs', label: 'CVHT', value: csOptions.find((option) => option.value === csFilter)?.label || csFilter, onRemove: () => setCsFilter('') });
+    if (isAdminOrManage && cvhtFilter) chips.push({ id: 'cvht', label: 'CVHT nhanh', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
+    if (saleFilter) chips.push({ id: 'sale', label: 'Sale', value: saleFilter, onRemove: () => setSaleFilter('') });
+    if (genderFilter) chips.push({ id: 'gender', label: 'Giới tính', value: genderFilter, onRemove: () => setGenderFilter('') });
+    if (extendedFilters.packageName) chips.push({ id: 'package', label: 'Gói học', value: extendedFilters.packageName, onRemove: () => clearExtended('packageName') });
+    if (extendedFilters.courseCode) chips.push({ id: 'course-code', label: 'Mã khóa học', value: extendedFilters.courseCode, onRemove: () => clearExtended('courseCode') });
+    if (extendedFilters.className || extendedFilters.classCode) chips.push({ id: 'class', label: 'Lớp', value: [extendedFilters.classCode, extendedFilters.className].filter(Boolean).join(' · '), onRemove: () => clearExtended('className', 'classCode') });
+    if (extendedFilters.teacherName || extendedFilters.teacherCode) chips.push({ id: 'teacher', label: 'Giáo viên', value: [extendedFilters.teacherCode, extendedFilters.teacherName].filter(Boolean).join(' · '), onRemove: () => clearExtended('teacherName', 'teacherCode') });
+    if (extendedFilters.schedulePattern || extendedFilters.startTime) chips.push({ id: 'schedule', label: 'Lịch học', value: [extendedFilters.schedulePattern, extendedFilters.startTime].filter(Boolean).join(' · '), onRemove: () => clearExtended('schedulePattern', 'startTime') });
+    if (extendedFilters.totalSessionsMin || extendedFilters.totalSessionsMax) chips.push({ id: 'total-sessions', label: 'Tổng buổi', value: rangeLabel(extendedFilters.totalSessionsMin, extendedFilters.totalSessionsMax), onRemove: () => clearExtended('totalSessionsMin', 'totalSessionsMax') });
+    if (extendedFilters.remainingSessionsMin || extendedFilters.remainingSessionsMax) chips.push({ id: 'remaining-sessions', label: 'Còn lại', value: rangeLabel(extendedFilters.remainingSessionsMin, extendedFilters.remainingSessionsMax), onRemove: () => clearExtended('remainingSessionsMin', 'remainingSessionsMax') });
+    if (extendedFilters.hasClass) chips.push({ id: 'has-class', label: 'Xếp lớp', value: extendedFilters.hasClass === 'true' ? 'Đã xếp' : 'Chưa xếp', onRemove: () => clearExtended('hasClass') });
+    if (extendedFilters.hasTeacher) chips.push({ id: 'has-teacher', label: 'Giáo viên', value: extendedFilters.hasTeacher === 'true' ? 'Đã có' : 'Chưa có', onRemove: () => clearExtended('hasTeacher') });
+    if (extendedFilters.birthYearMin || extendedFilters.birthYearMax) chips.push({ id: 'birth-year', label: 'Năm sinh', value: rangeLabel(extendedFilters.birthYearMin, extendedFilters.birthYearMax), onRemove: () => clearExtended('birthYearMin', 'birthYearMax') });
+    if (extendedFilters.occupation) chips.push({ id: 'occupation', label: 'Nghề nghiệp', value: extendedFilters.occupation, onRemove: () => clearExtended('occupation') });
+    return chips;
+  }, [searchTerm, programFilter, statusFilter, modelFilter, paymentFilter, csFilter, cvhtFilter, saleFilter, genderFilter, extendedFilters, isAdminOrManage, csOptions]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -570,34 +1047,15 @@ export const StudentsPage: React.FC = () => {
     setModelFilter('');
     setPaymentFilter('');
     setCsFilter('');
+    setCvhtFilter('');
+    setSaleFilter('');
+    setGenderFilter('');
+    setExtendedFilters(EMPTY_STUDENT_EXTENDED_FILTERS);
+    setPage(1);
   };
 
-  // All active session milestones depending on programFilter (KAIWA vs JLPT vs ALL)
+  // All session milestones remain in the table registry; programFilter controls default visibility via useColumnVisibility
   const activeMilestones = useMemo(() => {
-    if (programFilter === 'KAIWA') {
-      const set = new Set<number>([1, 3, 10, 15, 20, 25, 27]);
-      filteredStudents.forEach((st) => {
-        st.enrollments?.forEach((enr) => {
-          enr.care_logs?.forEach((cl) => {
-            if (cl.after_session_number) set.add(cl.after_session_number);
-          });
-        });
-      });
-      return Array.from(set).sort((a, b) => a - b);
-    }
-
-    if (programFilter === 'JLPT') {
-      const set = new Set<number>([1, 15, 25, 30, 35, 40]);
-      filteredStudents.forEach((st) => {
-        st.enrollments?.forEach((enr) => {
-          enr.care_logs?.forEach((cl) => {
-            if (cl.after_session_number) set.add(cl.after_session_number);
-          });
-        });
-      });
-      return Array.from(set).sort((a, b) => a - b);
-    }
-
     const set = new Set<number>([...configuredMilestones, 1, 3, 10, 15, 20, 25, 27, 30, 35, 40]);
     filteredStudents.forEach((st) => {
       st.enrollments?.forEach((enr) => {
@@ -610,7 +1068,7 @@ export const StudentsPage: React.FC = () => {
     });
 
     return Array.from(set).sort((a, b) => a - b);
-  }, [configuredMilestones, filteredStudents, programFilter]);
+  }, [configuredMilestones, filteredStudents]);
 
   // Handle adding a new care milestone
   const handleAddMilestone = async () => {
@@ -664,12 +1122,13 @@ export const StudentsPage: React.FC = () => {
     }
   };
 
-  // Handler to update JLPT program_metadata directly via studentsApi.update
+  // Update metadata on the specific enrollment selected by the row. Never merge enrollments.
   const handleSaveProgramMetadata = async (
     student: Student,
-    patch: Record<string, any>
+    patch: Record<string, any>,
+    enrollmentId?: number
   ) => {
-    const enr = student.enrollments?.[0];
+    const enr = student.enrollments?.find((entry) => entry.id === enrollmentId) || student.enrollments?.[0];
     if (!enr) return;
     const nextMeta = {
       ...(enr.program_metadata || {}),
@@ -686,8 +1145,8 @@ export const StudentsPage: React.FC = () => {
           st.id === student.id
             ? {
                 ...st,
-                enrollments: st.enrollments?.map((e, idx) =>
-                  idx === 0 ? { ...e, program_metadata: nextMeta } : e
+                enrollments: st.enrollments?.map((e) =>
+                  e.id === enr.id ? { ...e, program_metadata: nextMeta } : e
                 ),
               }
             : st
@@ -764,6 +1223,7 @@ export const StudentsPage: React.FC = () => {
         date_of_birth: student.date_of_birth
           ? new Date(student.date_of_birth).toISOString().split('T')[0]
           : '',
+        birth_year: student.birth_year ?? undefined,
         parent_name: student.parent_name || '',
         parent_phone: student.parent_phone || '',
         school: student.school || '',
@@ -773,12 +1233,14 @@ export const StudentsPage: React.FC = () => {
         note: student.note || '',
 
         // 2. Gói học, Học phí & Tiến độ
+        package_code: enr?.package?.code || '',
+        course_code: enr?.course_code || '',
         paid_at: enr?.paid_at ? new Date(enr.paid_at).toISOString().split('T')[0] : '',
         sale_name: enr?.sale_name || enr?.sale?.name || enr?.cs?.name || '',
         student_source_status: enr?.student_source_status || 'Học viên chuẩn',
-        course_content: enr?.course_content || enr?.package?.name || 'Tiếng Nhật Kaiwa',
+        course_content: enr?.course_content || (enr?.program_type === 'KAIWA' ? enr?.package?.name : '') || 'Tiếng Nhật Kaiwa',
         payment_status: enr?.payment_status || 'Đã đóng đủ',
-        level: enr?.level || 'N5',
+        level: enr?.program_type === 'JLPT' ? '' : enr?.level || 'N5',
         total_sessions: enr?.total_sessions ?? 30,
         external_remaining_sessions: enr?.external_remaining_sessions ?? 30,
         attended_previous_years:
@@ -797,7 +1259,6 @@ export const StudentsPage: React.FC = () => {
         status: enr?.status || 'STUDYING',
         start_time: sched?.start_time || '20h00',
         schedule_pattern: sched?.schedule_pattern || '246',
-        duration_minutes: sched?.duration_minutes ?? 30,
 
         // 4. Báo cáo & CSKH
         study_report_url: enr?.study_report_url || '',
@@ -838,6 +1299,7 @@ export const StudentsPage: React.FC = () => {
       const payload: CreateStudentDTO = {
         ...formData,
         date_of_birth: formData.date_of_birth || undefined,
+        birth_year: formData.birth_year ? Number(formData.birth_year) : undefined,
         paid_at: formData.paid_at || undefined,
         attended_previous_years:
           formData.attended_previous_years !== '' && formData.attended_previous_years !== undefined
@@ -870,26 +1332,122 @@ export const StudentsPage: React.FC = () => {
     }
   };
 
-  const isJlptMode = programFilter === 'JLPT';
+  const handleSoftDeleteStudent = async () => {
+    if (!deleteTargetStudent || !isAdmin) return;
+
+    try {
+      setDeletingStudent(true);
+      await studentsApi.softDelete(deleteTargetStudent.id);
+      const deletedId = deleteTargetStudent.id;
+      setDeleteTargetStudent(null);
+      setSelectedStudentIds((prev) => prev.filter((id) => id !== deletedId));
+      setViewingStudent((current) => (current?.id === deletedId ? null : current));
+      toast.success('Đã xóa học viên khỏi giao diện. Dữ liệu lịch sử vẫn được lưu trong hệ thống.');
+      fetchStudents();
+    } catch (err: any) {
+      toast.error(
+        err.response?.data?.error?.message ||
+          err.response?.data?.message ||
+          'Không thể xóa học viên',
+      );
+    } finally {
+      setDeletingStudent(false);
+    }
+  };
+
+  const currentPageIds = useMemo(
+    () => paginatedStudents.map((s) => s.id),
+    [paginatedStudents]
+  );
+  const isAllPageSelected =
+    currentPageIds.length > 0 &&
+    currentPageIds.every((id) => selectedStudentIds.includes(id));
+
+  const toggleSelectAllCurrentPage = () => {
+    if (isAllPageSelected) {
+      setSelectedStudentIds((prev) =>
+        prev.filter((id) => !currentPageIds.includes(id))
+      );
+    } else {
+      setSelectedStudentIds((prev) =>
+        Array.from(new Set([...prev, ...currentPageIds]))
+      );
+    }
+  };
+
+  const toggleSelectStudent = (studentId: number) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(studentId)
+        ? prev.filter((id) => id !== studentId)
+        : [...prev, studentId]
+    );
+  };
+
+  const selectedStudentObjects = useMemo(() => {
+    const map = new Map<number, Student>();
+    students.forEach((s) => map.set(s.id, s));
+    return selectedStudentIds
+      .map((id) => map.get(id))
+      .filter((s): s is Student => Boolean(s));
+  }, [students, selectedStudentIds]);
 
   // --- CỘT CHUNG (A ➔ I): CỐ ĐỊNH Ở CẢ 2 TAB ---
   const commonColumnsAtoI: Column<Student>[] = [
+    ...(isAdminOrManage
+      ? [
+          {
+            align: 'center' as const, wrap: false, key: 'select',
+            header: (
+              <div className="flex items-center justify-center">
+                <input
+                  type="checkbox"
+                  checked={isAllPageSelected}
+                  onChange={toggleSelectAllCurrentPage}
+                  onClick={(e) => e.stopPropagation()}
+                  className="h-4 w-4 rounded border-border-strong text-primary focus:ring-primary cursor-pointer"
+                  title="Chọn tất cả học viên trên trang này"
+                />
+              </div>
+            ),
+            width: '40px',
+            className:
+              'sticky left-0 z-20 w-[40px] min-w-[40px] max-w-[40px] text-center border-r border-border/60 overflow-hidden',
+            cell: (item: Student) => (
+              <div
+                className="flex items-center justify-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedStudentIds.includes(item.id)}
+                  onChange={() => toggleSelectStudent(item.id)}
+                  className="h-4 w-4 rounded border-border-strong text-primary focus:ring-primary cursor-pointer"
+                />
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
-      key: 'stt',
+      align: 'center' as const, wrap: false, key: 'stt',
       header: '#',
       width: '52px',
-      className: 'sticky left-0 z-20 w-[52px] min-w-[52px] max-w-[52px] text-center border-r border-border/60 overflow-hidden',
-      cell: (item) => (
-        <span className="font-bold text-slate-400 text-xs text-center block">
-          {filteredStudents.indexOf(item) + 1}
+      className: `${
+        isAdminOrManage ? 'sticky left-[40px]' : 'sticky left-0'
+      } z-20 w-[52px] min-w-[52px] max-w-[52px] text-center border-r border-border/60 overflow-hidden`,
+      cell: (_item, rowIndex) => (
+        <span className="font-bold text-text-muted text-xs text-center block">
+          {(page - 1) * pageSize + rowIndex + 1}
         </span>
       ),
     },
     {
-      key: 'external_id',
+      align: 'center' as const, wrap: false, key: 'external_id',
       header: 'Mã học viên',
       width: '132px',
-      className: 'sticky left-[52px] z-20 w-[132px] min-w-[132px] max-w-[132px] border-r border-border/60 overflow-hidden',
+      className: `${
+        isAdminOrManage ? 'sticky left-[92px]' : 'sticky left-[52px]'
+      } z-20 w-[132px] min-w-[132px] max-w-[132px] border-r border-border/60 overflow-hidden`,
       cell: (item) => (
         <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded text-[11px] whitespace-nowrap inline-block max-w-full truncate">
           {item.external_id || `HV_${item.id}`}
@@ -897,18 +1455,19 @@ export const StudentsPage: React.FC = () => {
       ),
     },
     {
-      key: 'full_name',
+      align: 'left' as const, wrap: true, key: 'full_name',
       header: 'Họ và tên',
       width: '210px',
-      className:
-        'sticky left-[184px] z-20 w-[210px] min-w-[210px] max-w-[210px] border-r-2 border-border/80 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] overflow-hidden',
+      className: `${
+        isAdminOrManage ? 'sticky left-[224px]' : 'sticky left-[184px]'
+      } z-20 w-[210px] min-w-[210px] max-w-[210px] border-r-2 border-border/80 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] overflow-hidden`,
       cell: (item) => (
         <div className="flex items-center space-x-2 whitespace-nowrap overflow-hidden">
           <div className="w-7 h-7 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-xs shrink-0">
             {item.full_name.charAt(0).toUpperCase()}
           </div>
           <span
-            className="font-bold text-slate-900 text-xs hover:text-blue-600 cursor-pointer truncate"
+            className="font-bold text-text-primary text-xs hover:text-blue-600 cursor-pointer truncate"
             onClick={() => setViewingStudent(item)}
             title={item.full_name}
           >
@@ -918,7 +1477,7 @@ export const StudentsPage: React.FC = () => {
       ),
     },
     {
-      key: 'program_type',
+      align: 'center' as const, wrap: false, key: 'program_type',
       header: 'Khóa',
       cell: (item) => {
         const enr = item.enrollments?.[0];
@@ -938,39 +1497,109 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'cs_staff_code',
-      header: 'CSKH',
+      align: 'center' as const, wrap: false, key: 'cs_staff_code',
+      header: 'CVHT',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        const code = enr?.cs?.staff_code || enr?.cs?.name || '—';
+        const code =
+          enr?.cs?.staff_code ||
+          (enr?.cs as any)?.code ||
+          enr?.cs?.name ||
+          '—';
+        const isReadonly = isStudentReadonlyForUser(item);
+        const viewers = enr?.cs_viewers || [];
+
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold text-[11px] whitespace-nowrap">
-            {code}
-          </span>
+          <div className="flex flex-col items-start gap-1 whitespace-nowrap">
+            <div className="flex items-center gap-1">
+              <span
+                onClick={
+                  isAdminOrManage
+                    ? (e) => {
+                        e.stopPropagation();
+                        setReassignTargetStudents([item]);
+                      }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold text-[11px] ${
+                  isAdminOrManage
+                    ? 'cursor-pointer hover:bg-blue-100 hover:border-blue-300 transition-colors'
+                    : ''
+                }`}
+                title={
+                  isAdminOrManage
+                    ? 'Bấm để chuyển CVHT phụ trách'
+                    : `CVHT chính: ${code}`
+                }
+              >
+                <span>{code}</span>
+                {isAdminOrManage && (
+                  <ArrowRightLeft className="w-2.5 h-2.5 text-blue-500 shrink-0" />
+                )}
+              </span>
+
+              {isReadonly && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-[10px]"
+                  title="Học viên đã chuyển sang CVHT mới, bạn đang ở chế độ Chỉ xem"
+                >
+                  <Lock className="w-2.5 h-2.5 shrink-0" />
+                  <span>Chỉ xem (Đã chuyển)</span>
+                </span>
+              )}
+            </div>
+
+            {isAdminOrManage && viewers.length > 0 && (
+              <span
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReassignTargetStudents([item]);
+                }}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-medium cursor-pointer hover:bg-amber-100"
+                title={`CVHT cũ giữ quyền xem: ${viewers
+                  .map(
+                    (v) =>
+                      v.cs?.staff_code || v.cs?.code || v.cs?.name || `#${v.cs_id}`
+                  )
+                  .join(', ')} (Bấm để quản lý/thu hồi)`}
+              >
+                <Eye className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                <span>
+                  +{viewers.length} xem:{' '}
+                  {viewers
+                    .map(
+                      (v) =>
+                        v.cs?.staff_code || v.cs?.code || v.cs?.name || `#${v.cs_id}`
+                    )
+                    .join(', ')}
+                </span>
+              </span>
+            )}
+          </div>
         );
       },
     },
     {
-      key: 'paid_at',
+      align: 'center' as const, wrap: false, key: 'paid_at',
       header: 'Ngày nộp học phí',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const date = enr?.paid_at || enr?.start_date;
         return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
+          <span className="text-text-secondary text-xs whitespace-nowrap">
             {date ? new Date(date).toLocaleDateString('vi-VN') : '—'}
           </span>
         );
       },
     },
     {
-      key: 'sale_name',
+      align: 'left' as const, wrap: true, key: 'sale_name',
       header: 'Sale phụ trách',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const sale = enr?.sale_name || (enr as any)?.sale?.name || '—';
         return (
-          <div className="flex items-center gap-1.5 font-semibold text-slate-800 text-xs whitespace-nowrap">
+          <div className="flex items-center gap-1.5 font-semibold text-text-primary text-xs whitespace-nowrap">
             <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <span>{sale}</span>
           </div>
@@ -978,64 +1607,80 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'student_source_status',
-      header: 'Trạng thái học viên',
+      align: 'center' as const, wrap: false, key: 'student_source_status',
+      header: 'Trạng thái HV',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const status = enr?.student_source_status || '—';
         return (
-          <span className="text-[11px] font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full whitespace-nowrap">
+          <span className="text-[11px] font-medium text-text-secondary bg-surface-muted px-2 py-0.5 rounded-full whitespace-nowrap">
             {status}
           </span>
         );
       },
     },
     {
-      key: 'gender',
+      align: 'center' as const, wrap: false, key: 'gender',
       header: 'Giới tính',
       cell: (item) => (
-        <span className="text-slate-600 text-xs whitespace-nowrap">
+        <span className="text-text-secondary text-xs whitespace-nowrap">
           {item.gender ? GENDER_LABELS[item.gender] || item.gender : '—'}
         </span>
       ),
     },
     {
-      key: 'phone',
+      align: 'center' as const, wrap: false, key: 'phone',
       header: 'Số điện thoại',
       cell: (item) => (
-        <span className="font-mono text-slate-700 text-xs whitespace-nowrap">
+        <span className="font-mono text-text-secondary text-xs whitespace-nowrap">
           {item.phone || '—'}
         </span>
       ),
     },
     {
-      key: 'email',
+      align: 'left' as const, wrap: true, key: 'email',
       header: 'Email',
       cell: (item) => (
-        <span className="text-slate-600 text-xs max-w-[160px] truncate block" title={item.email || ''}>
+        <span className="text-text-secondary text-xs max-w-[160px] truncate block" title={item.email || ''}>
           {item.email || '—'}
         </span>
       ),
     },
     {
-      key: 'course_content',
-      header: isJlptMode ? 'Học phí thực nộp' : 'Nội dung khóa học',
+      align: 'left' as const, wrap: true, key: 'course_content',
+      header: 'Nội dung khóa',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        const val = isJlptMode
-          ? enr?.program_metadata?.tuition_fee || enr?.course_content || '—'
-          : formatCourseContentDisplay(
-              enr?.course_content,
-              enr?.program_type,
-              enr?.package?.name || enr?.package?.code,
-              enr?.level
-            );
+        const raw = cleanNoteText(enr?.course_content);
+        const isNumericTuition = /^\d+(?:\.\d+)?$/.test(raw);
         const displayVal =
-          isJlptMode && /^\d+(?:\.\d+)?$/.test(String(val).trim())
-            ? `${Number(val).toLocaleString('vi-VN')}đ`
-            : String(val);
+          (enr?.program_type || '').toUpperCase() === 'JLPT' || !raw || raw === '-' || isNumericTuition
+            ? '—'
+            : raw;
         return (
-          <span className="text-slate-700 text-xs whitespace-nowrap max-w-[180px] truncate block">
+          <span title={String(displayVal ?? '')} className="text-text-secondary text-xs whitespace-nowrap max-w-[180px] truncate block">
+            {displayVal}
+          </span>
+        );
+      },
+    },
+    {
+      align: 'right' as const, wrap: false, key: 'tuition_fee',
+      header: 'Học phí thực nộp',
+      cell: (item) => {
+        const enr = item.enrollments?.[0];
+        const rawVal =
+          (enr?.program_type || '').toUpperCase() === 'JLPT'
+            ? enr?.program_metadata?.tuition_fee
+            : null;
+        const val = rawVal !== null && rawVal !== undefined ? String(rawVal).trim() : '';
+        const displayVal = !val || val === '-'
+          ? '—'
+          : /^\d+(?:\.\d+)?$/.test(val)
+          ? `${Number(val).toLocaleString('vi-VN')}đ`
+          : val;
+        return (
+          <span title={String(displayVal ?? '')} className="text-text-secondary text-xs whitespace-nowrap max-w-[180px] truncate block">
             {displayVal}
           </span>
         );
@@ -1045,47 +1690,82 @@ export const StudentsPage: React.FC = () => {
 
   // --- CỘT THAO TÁC CUỐI BẢNG ---
   const actionColumn: Column<Student> = {
-    key: 'action',
+    align: 'center' as const, wrap: false, key: 'action',
     header: 'Thao tác',
-    className: 'text-right sticky right-0 z-20 border-l border-border/60 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.06)]',
-    cell: (item) => (
-      <div className="flex justify-end gap-1 whitespace-nowrap">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            setViewingStudent(item);
-          }}
-          title="Xem toàn bộ thông tin Sheet 1"
-        >
-          <Eye className="w-4 h-4 text-blue-600" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={(e) => {
-            e.stopPropagation();
-            openModal(item);
-          }}
-          title="Chỉnh sửa học viên"
-        >
-          <Edit className="w-4 h-4 text-slate-500 hover:text-blue-600" />
-        </Button>
-      </div>
-    ),
+    className: 'text-right',
+    cell: (item) => {
+      const isReadonly = isStudentReadonlyForUser(item);
+      return (
+        <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              setViewingStudent(item);
+            }}
+            title="Xem toàn bộ thông tin Sheet 1"
+          >
+            <Eye className="w-4 h-4 text-blue-600" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={isReadonly}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isReadonly) return;
+              openModal(item);
+            }}
+            title={
+              isReadonly
+                ? 'Chế độ Chỉ xem (không có quyền chỉnh sửa)'
+                : 'Chỉnh sửa học viên'
+            }
+          >
+            <Edit className="w-4 h-4 text-text-muted hover:text-blue-600" />
+          </Button>
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTargetStudent(item);
+              }}
+              title="Xóa học viên khỏi giao diện"
+              aria-label={`Xóa học viên ${item.full_name}`}
+            >
+              <Trash2 className="w-4 h-4 text-rose-600" />
+            </Button>
+          )}
+        </div>
+      );
+    },
+  };
+  const packageColumn: Column<Student> = {
+    align: 'left' as const, wrap: true, key: 'package_name',
+    header: 'Gói học',
+    cell: (item) => {
+      const enr = item.enrollments?.[0];
+      return (
+        <span className="font-semibold text-text-primary text-xs whitespace-nowrap">
+          {getEnrollmentPackageLabel(enr)}
+        </span>
+      );
+    },
   };
 
   // --- TAB 1: CỘT HỌC VIÊN (A ➔ I + J ➔ AJ) ---
   const tab1Columns: Column<Student>[] = [
     ...commonColumnsAtoI,
     {
-      key: 'payment_status',
+      align: 'center' as const, wrap: false, key: 'payment_status',
       header: 'Trạng thái thanh toán',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         if (!enr?.payment_status) {
-          return <span className="text-slate-400 text-xs">—</span>;
+          return <span className="text-text-muted text-xs">—</span>;
         }
         return (
           <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded whitespace-nowrap">
@@ -1094,49 +1774,73 @@ export const StudentsPage: React.FC = () => {
         );
       },
     },
+    packageColumn,
     {
-      key: 'package_name',
-      header: isJlptMode ? 'Mã khóa học' : 'Gói học',
+      align: 'center' as const, wrap: false, key: 'jlpt_course_code',
+      header: 'Mã khóa học',
       cell: (item) => {
         const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        const val = isJlpt ? enr?.course_code || '—' : '—';
         return (
-          <span className="font-semibold text-slate-800 text-xs whitespace-nowrap">
-            {enr?.package?.code || enr?.package?.name || '—'}
+          <span className="font-mono font-semibold text-text-secondary text-xs whitespace-nowrap">
+            {val}
           </span>
         );
       },
     },
     {
-      key: 'level',
-      header: isJlptMode ? 'Gói SP' : 'Trình độ (Kaiwa 1..4)',
+      align: 'center' as const, wrap: false, key: 'course_teacher_type',
+      header: 'Khóa học',
       cell: (item) => {
         const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
         return (
-          <span className="font-mono font-semibold text-slate-700 text-xs whitespace-nowrap">
-            {enr?.level || '—'}
+          <span className="text-text-secondary text-xs whitespace-nowrap">
+            {isJlpt ? '—' : enr?.course_teacher_type || '—'}
           </span>
         );
       },
     },
     {
-      key: 'total_sessions',
+      align: 'center' as const, wrap: false, key: 'level',
+      header: 'Trình độ',
+      cell: (item) => {
+        const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        return (
+          <span className="font-mono font-semibold text-text-secondary text-xs whitespace-nowrap">
+            {isJlpt ? '—' : enr?.level || '—'}
+          </span>
+        );
+      },
+    },
+    {
+      align: 'right' as const, wrap: false, key: 'total_sessions',
       header: 'Tổng số buổi',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         return (
-          <span className="font-bold text-slate-800 text-xs text-center block whitespace-nowrap">
+          <span className="font-bold text-text-primary text-xs text-center block whitespace-nowrap">
             {enr?.total_sessions ?? '—'}
           </span>
         );
       },
     },
     {
-      key: 'class_model',
-      header: 'Mô hình',
+      align: 'center' as const, wrap: false, key: 'class_model',
+      header: 'Mô hình lớp',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const ec = enr?.enrollment_classes?.[0];
-        const mNorm = normalizeClassModel(enr?.class_model || ec?.class?.model_type);
+        const rawModel =
+          enr?.class_model ||
+          enr?.program_metadata?.package_code ||
+          ec?.class?.model_type;
+        if (!rawModel) {
+          return <span className="text-text-muted text-xs">—</span>;
+        }
+        const mNorm = normalizeClassModel(rawModel);
         const mStyle = CLASS_MODEL_BADGE_STYLES[mNorm];
         return (
           <span
@@ -1148,7 +1852,7 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'class_code',
+      align: 'center' as const, wrap: false, key: 'class_code',
       header: 'Mã lớp',
       cell: (item) => {
         const enr = item.enrollments?.[0];
@@ -1156,7 +1860,6 @@ export const StudentsPage: React.FC = () => {
         const rawCode =
           ec?.class?.class_code ||
           enr?.program_metadata?.latest_class_code ||
-          ec?.class?.class_name ||
           '';
         const code = rawCode ? formatClassCode(rawCode, ec?.class?.id) : '—';
         return code !== '—' ? (
@@ -1164,19 +1867,19 @@ export const StudentsPage: React.FC = () => {
             {code}
           </span>
         ) : (
-          <span className="text-slate-400 text-xs">—</span>
+          <span className="text-text-muted text-xs">—</span>
         );
       },
     },
     {
-      key: 'sales_note',
+      align: 'left' as const, wrap: true, key: 'sales_note',
       header: 'Ghi chú sale',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const cleaned = cleanNoteText(enr?.sales_note);
         return (
           <span
-            className="text-slate-500 text-xs italic max-w-[150px] truncate block"
+            className="text-text-muted text-xs italic max-w-[150px] truncate block"
             title={cleaned}
           >
             {cleaned || '—'}
@@ -1185,30 +1888,30 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'date_of_birth',
-      header: 'Ngày sinh',
+      align: 'center' as const, wrap: false, key: 'birth_year',
+      header: 'Năm sinh',
       cell: (item) => (
-        <span className="text-slate-600 text-xs whitespace-nowrap">
-          {item.date_of_birth ? new Date(item.date_of_birth).toLocaleDateString('vi-VN') : '—'}
+        <span className="text-text-secondary text-xs whitespace-nowrap">
+          {item.birth_year ?? '—'}
         </span>
       ),
     },
     {
-      key: 'occupation',
+      align: 'left' as const, wrap: true, key: 'occupation',
       header: 'Nghề nghiệp',
       cell: (item) => (
-        <span className="text-slate-600 text-xs whitespace-nowrap">
+        <span className="text-text-secondary text-xs whitespace-nowrap">
           {item.occupation || '—'}
         </span>
       ),
     },
     {
-      key: 'remaining_sessions',
+      align: 'right' as const, wrap: false, key: 'remaining_sessions',
       header: 'Số buổi còn lại',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const ec = enr?.enrollment_classes?.[0];
-        if (!enr) return <span className="text-slate-400">—</span>;
+        if (!enr) return <span className="text-text-muted">—</span>;
 
         // Tính các buổi đã học năm nay:
         const currentYear = new Date().getFullYear();
@@ -1251,15 +1954,25 @@ export const StudentsPage: React.FC = () => {
 
         // Số buổi còn lại thực tế
         let rem: number;
+        const importedTotalAttended =
+          enr.total_attended !== null &&
+          enr.total_attended !== undefined &&
+          !Number.isNaN(Number(enr.total_attended))
+            ? Number(enr.total_attended)
+            : null;
         if (enr.total_sessions) {
-          rem = enr.total_sessions - attendedPrev - attendedThisYear;
+          if (attendedThisYear === 0 && attendedPrev === 0 && importedTotalAttended !== null) {
+            rem = enr.total_sessions - importedTotalAttended;
+          } else {
+            rem = enr.total_sessions - attendedPrev - attendedThisYear;
+          }
         } else if (
           enr.external_remaining_sessions !== null &&
           enr.external_remaining_sessions !== undefined
         ) {
           rem = Number(enr.external_remaining_sessions) - attendedThisYear;
         } else {
-          return <span className="text-slate-400">—</span>;
+          return <span className="text-text-muted">—</span>;
         }
 
         const isDebt = rem < 0;
@@ -1286,19 +1999,19 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'start_date',
+      align: 'center' as const, wrap: false, key: 'start_date',
       header: 'Ngày bắt đầu học',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
+          <span className="text-text-secondary text-xs whitespace-nowrap">
             {enr?.start_date ? new Date(enr.start_date).toLocaleDateString('vi-VN') : '—'}
           </span>
         );
       },
     },
     {
-      key: 'status',
+      align: 'center' as const, wrap: false, key: 'status',
       header: 'Trạng thái',
       cell: (item) => {
         const enr = item.enrollments?.[0];
@@ -1319,26 +2032,53 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'end_date',
-      header: isJlptMode ? 'Ngày KG dự kiến' : 'Ngày bảo lưu/kết thúc',
+      align: 'center' as const, wrap: false, key: 'expected_start_date',
+      header: 'Ngày KG dự kiến',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        const displayDate = isJlptMode
-          ? enr?.program_metadata?.expected_start_date ||
-            (enr?.handed_over_at ? new Date(enr.handed_over_at).toLocaleDateString('vi-VN') : null) ||
-            (enr?.end_date ? new Date(enr.end_date).toLocaleDateString('vi-VN') : null)
-          : enr?.end_date
-          ? new Date(enr.end_date).toLocaleDateString('vi-VN')
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        if (!isJlpt) return <span className="text-text-muted text-xs">—</span>;
+        const raw = enr?.program_metadata?.expected_start_date;
+        const displayDate = raw
+          ? /^\d{4}-\d{2}-\d{2}/.test(String(raw))
+            ? new Date(String(raw)).toLocaleDateString('vi-VN')
+            : String(raw)
           : null;
         return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
+          <span className="text-text-secondary text-xs whitespace-nowrap">
             {displayDate || '—'}
           </span>
         );
       },
     },
     {
-      key: 'start_time',
+      align: 'center' as const, wrap: false, key: 'end_date',
+      header: 'Ngày bảo lưu/kết thúc',
+      cell: (item) => {
+        const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        const displayDate = !isJlpt && enr?.end_date
+          ? new Date(enr.end_date).toLocaleDateString('vi-VN')
+          : null;
+        return (
+          <span className="text-text-secondary text-xs whitespace-nowrap">
+            {displayDate || '—'}
+          </span>
+        );
+      },
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'active_state',
+      header: 'Tình trạng',
+      cell: (item: Student) => <span className="text-text-secondary text-xs whitespace-nowrap">{item.enrollments?.[0]?.program_metadata?.active_state ?? '—'}</span>,
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'latest_class_code',
+      header: 'Mã lớp gần nhất',
+      cell: (item: Student) => <span className="text-text-secondary text-xs whitespace-nowrap">{item.enrollments?.[0]?.program_metadata?.latest_class_code ?? '—'}</span>,
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'start_time',
       header: 'Giờ học',
       cell: (item) => {
         const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
@@ -1348,15 +2088,15 @@ export const StudentsPage: React.FC = () => {
           .filter(Boolean);
         const displayTime = times.length > 0 ? times.join(', ') : '—';
         return (
-          <span className="font-mono text-slate-700 text-xs whitespace-nowrap">
+          <span className="font-mono text-text-secondary text-xs whitespace-nowrap">
             {displayTime}
           </span>
         );
       },
     },
     {
-      key: 'schedule_pattern',
-      header: 'Lịch học',
+      align: 'center' as const, wrap: false, key: 'schedule_pattern',
+      header: 'Buổi học',
       cell: (item) => {
         const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
         const schedules = ec?.class?.class_schedules || [];
@@ -1370,38 +2110,20 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'duration_minutes',
-      header: 'Thời lượng',
-      cell: (item) => {
-        const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
-        const schedules = ec?.class?.class_schedules || [];
-        const durations = schedules
-          .map((s) => (s.duration_minutes ? `${s.duration_minutes}p` : null))
-          .filter(Boolean);
-        const displayDuration =
-          durations.length > 0 ? Array.from(new Set(durations)).join(', ') : '—';
-        return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
-            {displayDuration}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'teacher_name',
+      align: 'left' as const, wrap: true, key: 'teacher_name',
       header: 'Giáo viên',
       cell: (item) => {
         const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
         const teacher = ec?.class?.class_teachers?.[0]?.teacher;
         return (
-          <span className="font-semibold text-slate-800 text-xs whitespace-nowrap">
+          <span className="font-semibold text-text-primary text-xs whitespace-nowrap">
             {teacher?.name || '—'}
           </span>
         );
       },
     },
     {
-      key: 'teacher_code',
+      align: 'center' as const, wrap: false, key: 'teacher_code',
       header: 'Mã giáo viên',
       cell: (item) => {
         const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
@@ -1411,18 +2133,18 @@ export const StudentsPage: React.FC = () => {
           (teacher as any)?.teacher_profile?.teacher_code ||
           (teacher as any)?.teacher_code ||
           '—';
-        return <span className="text-slate-500 font-mono text-xs whitespace-nowrap">{teacherCode}</span>;
+        return <span className="text-text-muted font-mono text-xs whitespace-nowrap">{teacherCode}</span>;
       },
     },
     {
-      key: 'class_name',
+      align: 'left' as const, wrap: true, key: 'class_name',
       header: 'Tên lớp',
       cell: (item) => {
         const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
         const cleaned = cleanClassIdentifier(ec?.class?.class_name) || ec?.class?.class_name || '—';
         return (
           <span
-            className="font-semibold text-slate-800 text-xs whitespace-nowrap max-w-[150px] truncate block"
+            className="font-semibold text-text-primary text-xs whitespace-nowrap max-w-[150px] truncate block"
             title={cleaned}
           >
             {cleaned}
@@ -1431,16 +2153,28 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'attended_prev',
-      header: 'Đã học năm trước',
+      align: 'right' as const, wrap: false, key: 'attended_prev',
+      header: 'Tổng số buổi đã học năm trước',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const ec = enr?.enrollment_classes?.[0];
+        const rawText = (enr?.program_metadata as any)?.attended_previous_years_raw;
+        if (rawText !== undefined && rawText !== null && String(rawText).trim() !== '') {
+          const str = String(rawText).trim();
+          return (
+            <span
+              className="font-semibold text-text-secondary text-xs block max-w-[200px] truncate whitespace-nowrap"
+              title={str}
+            >
+              {str}
+            </span>
+          );
+        }
 
-        // 1. Nếu có giá trị lưu từ Excel hoặc người dùng nhập
+        // 1. Nếu có giá trị số lưu từ Excel hoặc người dùng nhập
         if (enr?.attended_previous_years !== undefined && enr?.attended_previous_years !== null) {
           return (
-            <span className="font-semibold text-slate-700 text-xs text-center block whitespace-nowrap">
+            <span className="font-semibold text-text-secondary text-xs text-center block whitespace-nowrap">
               {enr.attended_previous_years} buổi
             </span>
           );
@@ -1459,7 +2193,7 @@ export const StudentsPage: React.FC = () => {
 
         if (attendedInPastYears > 0) {
           return (
-            <span className="font-semibold text-slate-700 text-xs text-center block whitespace-nowrap">
+            <span className="font-semibold text-text-secondary text-xs text-center block whitespace-nowrap">
               {attendedInPastYears} buổi
             </span>
           );
@@ -1497,16 +2231,17 @@ export const StudentsPage: React.FC = () => {
           }
         }
 
-        return <span className="text-slate-400 text-xs text-center block whitespace-nowrap">0</span>;
+        return <span className="text-text-muted text-xs text-center block whitespace-nowrap">0</span>;
       },
     },
     {
-      key: 'attended_this_year',
-      header: 'Đã học 2026',
+      align: 'right' as const, wrap: false, key: 'attended_this_year',
+      header: `Đã học ${new Date().getFullYear()}`,
       cell: (item) => {
-        const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
+        const enr = item.enrollments?.[0];
+        const ec = enr?.enrollment_classes?.[0];
         const currentYear = new Date().getFullYear();
-        const attendedCount =
+        const attendedFromLogs =
           ec?.attendance?.filter((a: any) => {
             if (!isAttendedCountable(a)) return false;
             const sessionDate = a.class_session?.session_date
@@ -1514,6 +2249,13 @@ export const StudentsPage: React.FC = () => {
               : null;
             return !sessionDate || sessionDate.getFullYear() === currentYear;
           }).length || 0;
+        const importedTotalAttended =
+          enr?.total_attended !== null &&
+          enr?.total_attended !== undefined &&
+          !Number.isNaN(Number(enr.total_attended))
+            ? Number(enr.total_attended)
+            : 0;
+        const attendedCount = attendedFromLogs > 0 ? attendedFromLogs : importedTotalAttended;
         return (
           <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs text-center block whitespace-nowrap">
             {attendedCount} buổi
@@ -1527,36 +2269,47 @@ export const StudentsPage: React.FC = () => {
   // --- TAB 2: CỘT BÁO CÁO HỌC TẬP & CHĂM SÓC ---
   const tab2Columns: Column<Student>[] = [
     ...commonColumnsAtoI,
+    packageColumn,
     {
-      key: 'study_report_url',
+      align: 'center' as const, wrap: false, key: 'study_report_url',
       header: 'Báo cáo học tập',
-      cell: (item: Student) => (
-        <div className="flex items-center justify-center whitespace-nowrap">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              navigate(`/students/${item.id}/study-report`);
-            }}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-primary bg-primary-soft border border-primary/30 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-            title={`Mở Báo cáo học tập của ${item.full_name}`}
-          >
-            <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
-            <span>Mở báo cáo</span>
-          </button>
-        </div>
-      ),
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        const reportUrl = enr?.study_report_url;
+        if (!isJlpt && !reportUrl) return <span className="text-text-muted text-xs"> </span>;
+
+        return (
+          <div className="flex items-center justify-center whitespace-nowrap">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/students/${item.id}/study-report`, {
+                  state: { from: activeTab === 'care_reports' ? '/students/care-reports' : '/students' },
+                });
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-primary bg-primary-soft border border-primary/30 hover:bg-blue-100 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+              title={`Mở Báo cáo học tập của ${item.full_name}`}
+            >
+              <FileText className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>Mở báo cáo</span>
+            </button>
+          </div>
+        );
+      },
     },
     {
-      key: 'exchange_info',
+      align: 'left' as const, wrap: true, key: 'exchange_info',
       header: 'Trao đổi với học viên',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        if (!enr) return <span className="text-slate-400">—</span>;
+        if (!enr) return <span className="text-text-muted">—</span>;
         return (
           <InlineEditableCell
             value={enr.exchange_info}
             multiline
+            disabled={isStudentReadonlyForUser(item)}
             placeholder="Ghi chú trao đổi..."
             onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'exchange_info', newVal)}
           />
@@ -1564,16 +2317,17 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'callback_note',
+      align: 'left' as const, wrap: true, key: 'callback_note',
       header: 'Lịch hẹn gọi',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        if (!enr) return <span className="text-slate-400">—</span>;
+        if (!enr) return <span className="text-text-muted">—</span>;
         return (
           <div className="flex items-center gap-1">
             <PhoneCall className="w-3.5 h-3.5 text-blue-500 shrink-0" />
             <InlineEditableCell
               value={enr.callback_note}
+              disabled={isStudentReadonlyForUser(item)}
               placeholder="Hẹn ngày/giờ gọi..."
               onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'callback_note', newVal)}
             />
@@ -1582,17 +2336,18 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'hot_issue_note',
+      align: 'left' as const, wrap: true, key: 'hot_issue_note',
       header: 'Điểm nóng',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        if (!enr) return <span className="text-slate-400">—</span>;
+        if (!enr) return <span className="text-text-muted">—</span>;
         return (
           <div className="flex items-center gap-1">
             <Flame className="w-3.5 h-3.5 text-rose-500 shrink-0" />
             <InlineEditableCell
               value={enr.hot_issue_note}
               isUrgent={!!enr.hot_issue_note}
+              disabled={isStudentReadonlyForUser(item)}
               placeholder="Vấn đề khẩn cấp..."
               onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'hot_issue_note', newVal)}
             />
@@ -1604,19 +2359,16 @@ export const StudentsPage: React.FC = () => {
     // --- DYNAMIC CARE SESSION COLUMNS (AO ➔ BC: Buổi 1, Buổi N...) ---
     ...activeMilestones.map((sessionNum) => {
       const label =
-        programFilter === 'JLPT'
-          ? sessionNum === 40
-            ? 'Cuối khóa (B40)'
-            : `Sau buổi ${sessionNum}`
-          : programFilter === 'KAIWA' && sessionNum === 27
-          ? 'Buổi 27-29'
+        programFilter === 'JLPT' && sessionNum === 40
+          ? 'Nội dung CS cuối khóa (B40)'
           : `Nội dung CS sau buổi ${sessionNum}`;
 
       return {
+        align: 'center' as const, wrap: false, key: `care_session_${sessionNum}`,
         header: (
           <div
             key={`head-sess-${sessionNum}`}
-            className="flex items-center gap-1 text-slate-800 whitespace-nowrap"
+            className="flex items-center gap-1 text-text-primary whitespace-nowrap"
           >
             <MessageSquare className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <span>{label}</span>
@@ -1624,11 +2376,12 @@ export const StudentsPage: React.FC = () => {
         ),
         cell: (item: Student) => {
           const enr = item.enrollments?.[0];
-          if (!enr) return <span className="text-slate-400">—</span>;
+          if (!enr) return <span className="text-text-muted">—</span>;
           const log = enr.care_logs?.find((cl) => cl.after_session_number === sessionNum);
           return (
             <CareSelectCell
               value={log?.content}
+              disabled={isStudentReadonlyForUser(item)}
               placeholder="Chọn phản hồi..."
               onSave={(newVal) => handleSaveSessionCareLog(enr.id, sessionNum, newVal)}
             />
@@ -1637,173 +2390,156 @@ export const StudentsPage: React.FC = () => {
       };
     }),
 
-    // --- CÁC CỘT ĐẶC THÙ CỦA KHÓA JLPT (Đọc/Ghi trực tiếp program_metadata) ---
-    ...(programFilter === 'JLPT'
-      ? [
-          {
-            key: 'satisfaction_score_b18',
-            header: 'Điểm hài lòng (B18)',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              return (
-                <InlineEditableCell
-                  value={enr.program_metadata?.satisfaction_score_b18 || ''}
-                  placeholder="Điểm B18..."
-                  onSave={(newVal) =>
-                    handleSaveProgramMetadata(item, { satisfaction_score_b18: newVal })
-                  }
-                />
-              );
-            },
-          },
-          {
-            key: 'exam_registration',
-            header: 'ĐK Thi',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              return (
-                <InlineEditableCell
-                  value={enr.program_metadata?.exam_registration || ''}
-                  placeholder="VD: T7.2026"
-                  onSave={(newVal) =>
-                    handleSaveProgramMetadata(item, { exam_registration: newVal })
-                  }
-                />
-              );
-            },
-          },
-          {
-            key: 'exam_score',
-            header: 'Điểm thi thật',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              const rawVal = enr.program_metadata?.exam_score;
-              return (
-                <InlineEditableCell
-                  value={rawVal !== undefined && rawVal !== null ? String(rawVal) : ''}
-                  placeholder="Điểm thi..."
-                  onSave={(newVal) => handleSaveProgramMetadata(item, { exam_score: newVal })}
-                />
-              );
-            },
-          },
-          {
-            key: 'exam_result',
-            header: 'Tình trạng thi',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              return (
-                <InlineEditableCell
-                  value={enr.program_metadata?.exam_result || ''}
-                  placeholder="pass / not pass..."
-                  onSave={(newVal) => handleSaveProgramMetadata(item, { exam_result: newVal })}
-                />
-              );
-            },
-          },
-          {
-            key: 'test_scores_summary',
-            header: 'Kiểm tra (L1–L7)',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              const scoresObj = enr.program_metadata?.test_scores || {};
-              const summaryStr = Object.entries(scoresObj)
-                .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-                .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
-                .join(' | ');
-              return (
-                <InlineEditableCell
-                  value={summaryStr}
-                  placeholder="L1: 80 | L2: 85..."
-                  onSave={async (newVal) => {
-                    const parsed: Record<string, string> = {
-                      ...(enr.program_metadata?.test_scores as Record<string, string> | undefined),
-                    };
-                    newVal.split('|').forEach((part) => {
-                      const [k, ...rest] = part.split(':');
-                      if (k && rest.length > 0) {
-                        parsed[k.trim().toLowerCase()] = rest.join(':').trim();
-                      }
-                    });
-                    if (!newVal.includes(':') && newVal.trim()) {
-                      parsed.l1 = newVal.trim();
-                    }
-                    await handleSaveProgramMetadata(item, { test_scores: parsed });
-                  }}
-                />
-              );
-            },
-          },
-          {
-            key: 'special_support',
-            header: 'HT Đặc biệt (L1–L3)',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              const supObj = enr.program_metadata?.special_support || {};
-              const summaryStr = Object.entries(supObj)
-                .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
-                .map(([k, v]) => `${k.toUpperCase()}: ${v}`)
-                .join(' | ');
-              return (
-                <InlineEditableCell
-                  value={summaryStr}
-                  multiline
-                  placeholder="L1: Hỗ trợ..."
-                  onSave={async (newVal) => {
-                    const parsed: Record<string, string | null> = {
-                      ...(enr.program_metadata?.special_support || {}),
-                    };
-                    if (newVal.includes(':')) {
-                      newVal.split('|').forEach((part) => {
-                        const [k, ...rest] = part.split(':');
-                        if (k && rest.length > 0) {
-                          parsed[k.trim().toLowerCase()] = rest.join(':').trim();
-                        }
-                      });
-                    } else {
-                      parsed.l1 = newVal.trim();
-                    }
-                    await handleSaveProgramMetadata(item, { special_support: parsed });
-                  }}
-                />
-              );
-            },
-          },
-          {
-            key: 'renewal_note',
-            header: 'Tái tục',
-            cell: (item: Student) => {
-              const enr = item.enrollments?.[0];
-              if (!enr) return <span className="text-slate-400">—</span>;
-              return (
-                <InlineEditableCell
-                  value={enr.program_metadata?.renewal_note || ''}
-                  placeholder="Ghi chú tái tục..."
-                  onSave={(newVal) => handleSaveProgramMetadata(item, { renewal_note: newVal })}
-                />
-              );
-            },
-          },
-        ]
-      : []),
+    // --- CÁC CỘT ĐẶC THÙ CỦA KHÓA JLPT (Đọc/Ghi trực tiếp program_metadata; tự ẩn khi lọc Kaiwa nhưng vẫn bật lại được) ---
+    {
+      align: 'right' as const, wrap: false, key: 'satisfaction_score_b18',
+      header: 'Điểm hài lòng (B18)',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        return (
+          <InlineEditableCell
+            value={enr.program_metadata?.satisfaction_score_b18 || ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="Điểm B18..."
+            onSave={(newVal) =>
+              handleSaveProgramMetadata(item, { satisfaction_score_b18: newVal })
+            }
+          />
+        );
+      },
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'exam_registration',
+      header: 'Tình trạng đăng ký thi',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        return (
+          <InlineEditableCell
+            value={enr.program_metadata?.exam_registration || ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="VD: T7.2026"
+            onSave={(newVal) =>
+              handleSaveProgramMetadata(item, { exam_registration: newVal })
+            }
+          />
+        );
+      },
+    },
+    {
+      align: 'right' as const, wrap: false, key: 'exam_score',
+      header: 'Điểm thi thật',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        const rawVal = enr.program_metadata?.exam_score;
+        return (
+          <InlineEditableCell
+            value={rawVal !== undefined && rawVal !== null ? String(rawVal) : ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="Điểm thi..."
+            onSave={(newVal) => handleSaveProgramMetadata(item, { exam_score: newVal })}
+          />
+        );
+      },
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'exam_result',
+      header: 'Tình trạng thi',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        return (
+          <InlineEditableCell
+            value={enr.program_metadata?.exam_result || ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="pass / not pass..."
+            onSave={(newVal) => handleSaveProgramMetadata(item, { exam_result: newVal })}
+          />
+        );
+      },
+    },
+    ...Array.from({ length: 7 }, (_, index) => ({
+      align: 'right' as const, wrap: false, key: `test_score_l${index + 1}`,
+      header: `Kiểm tra lần ${index + 1}`,
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        const key = `l${index + 1}`;
+        return <InlineEditableCell
+          value={String(enr.program_metadata?.test_scores?.[key] ?? '')}
+          disabled={isStudentReadonlyForUser(item)}
+          placeholder={`Lần ${index + 1}...`}
+          onSave={(value) => handleSaveProgramMetadata(item, {
+            test_scores: { ...(enr.program_metadata?.test_scores || {}), [key]: value },
+          })}
+        />;
+      },
+    })),
+    ...Array.from({ length: 3 }, (_, index) => ({
+      align: 'left' as const, wrap: true, key: `special_support_l${index + 1}`,
+      header: `HT đặc biệt lần ${index + 1}`,
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        const key = `l${index + 1}`;
+        return <InlineEditableCell
+          value={enr.program_metadata?.special_support?.[key] ?? ''}
+          multiline
+          disabled={isStudentReadonlyForUser(item)}
+          placeholder={`Lần ${index + 1}...`}
+          onSave={(value) => handleSaveProgramMetadata(item, {
+            special_support: { ...(enr.program_metadata?.special_support || {}), [key]: value },
+          })}
+        />;
+      },
+    })),
+    {
+      align: 'left' as const, wrap: true, key: 'renewal_note',
+      header: 'Tái tục',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        return (
+          <InlineEditableCell
+            value={enr.program_metadata?.renewal_note || ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="Ghi chú tái tục..."
+            onSave={(newVal) => handleSaveProgramMetadata(item, { renewal_note: newVal })}
+          />
+        );
+      },
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'latest_class_code',
+      header: 'Mã lớp gần nhất',
+      cell: (item: Student) => {
+        const enr = item.enrollments?.[0];
+        if (!enr) return <span className="text-text-muted">—</span>;
+        return (
+          <InlineEditableCell
+            value={enr.program_metadata?.latest_class_code || ''}
+            disabled={isStudentReadonlyForUser(item)}
+            placeholder="Mã lớp gần nhất..."
+            onSave={(newVal) => handleSaveProgramMetadata(item, { latest_class_code: newVal })}
+          />
+        );
+      },
+    },
 
     // --- CÁC CỘT CUỐI (BD ➔ BH) ---
     {
-      key: 'post_course_care',
+      align: 'left' as const, wrap: true, key: 'post_course_care',
       header: 'Chăm sóc sau kết thúc',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        if (!enr) return <span className="text-slate-400">—</span>;
+        if (!enr) return <span className="text-text-muted">—</span>;
         return (
           <InlineEditableCell
             value={enr.post_course_care}
             multiline
+            disabled={isStudentReadonlyForUser(item)}
             placeholder="Đánh giá/tái tục sau khóa..."
             onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'post_course_care', newVal)}
           />
@@ -1811,51 +2547,48 @@ export const StudentsPage: React.FC = () => {
       },
     },
     {
-      key: 'end_date',
-      header: 'Ngày kết thúc',
-      cell: (item) => {
-        const enr = item.enrollments?.[0];
-        return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
-            {enr?.end_date ? new Date(enr.end_date).toLocaleDateString('vi-VN') : '—'}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'handed_over_at',
+      align: 'center' as const, wrap: false, key: 'handed_over_at',
       header: 'Ngày bàn giao',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
+          <span className="text-text-secondary text-xs whitespace-nowrap">
             {enr?.handed_over_at ? new Date(enr.handed_over_at).toLocaleDateString('vi-VN') : '—'}
           </span>
         );
       },
     },
     {
-      key: 'paid_month',
+      align: 'center' as const, wrap: false, key: 'paid_month',
       header: 'Tháng nộp học phí',
       cell: (item) => {
         const enr = item.enrollments?.[0];
+        const rawPaidMonth = enr?.program_metadata?.paid_month;
+        if (rawPaidMonth !== undefined && rawPaidMonth !== null && String(rawPaidMonth).trim() !== '') {
+          return (
+            <span className="text-text-secondary font-semibold text-xs whitespace-nowrap">
+              {String(rawPaidMonth).trim()}
+            </span>
+          );
+        }
         const date = enr?.paid_at || enr?.start_date;
-        if (!date) return <span className="text-slate-400">—</span>;
+        if (!date) return <span className="text-text-muted">—</span>;
         const d = new Date(date);
+        if (Number.isNaN(d.getTime())) return <span className="text-text-muted">—</span>;
         return (
-          <span className="text-slate-700 font-semibold text-xs whitespace-nowrap">
-            Tháng {d.getMonth() + 1}/{d.getFullYear()}
+          <span className="text-text-secondary font-semibold text-xs whitespace-nowrap">
+            {String(d.getMonth() + 1).padStart(2, '0')}/{d.getFullYear()}
           </span>
         );
       },
     },
     {
-      key: 'account_created_at',
+      align: 'center' as const, wrap: false, key: 'account_created_at',
       header: 'Ngày tạo tài khoản',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         return (
-          <span className="text-slate-600 text-xs whitespace-nowrap">
+          <span className="text-text-secondary text-xs whitespace-nowrap">
             {enr?.account_created_at
               ? new Date(enr.account_created_at).toLocaleDateString('vi-VN')
               : '—'}
@@ -1870,16 +2603,16 @@ export const StudentsPage: React.FC = () => {
     <PageContainer>
       {/* Page Header */}
       <PageHeader
-        title="Danh sách học viên"
+        title={activeTab === 'care_reports' ? 'Báo cáo học tập & Chăm sóc' : 'Hồ sơ học viên'}
         actions={
           <div className="flex items-center gap-2">
+
             {activeTab === 'care_reports' && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => setIsAddMilestoneModalOpen(true)}
-                leftIcon={<PlusCircle className="w-4 h-4 text-emerald-600" />}
-                className="border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                leftIcon={<PlusCircle className="w-4 h-4" />}
               >
                 Thêm mốc buổi CS
               </Button>
@@ -1896,85 +2629,127 @@ export const StudentsPage: React.FC = () => {
         }
       />
 
-      <HorizontalTabs
-        ariaLabel="Nội dung danh sách học viên"
-        value={activeTab}
-        onChange={setActiveTab}
-        className="mb-4"
-        items={[
-          {
-            value: 'students',
-            label: 'Hồ sơ học viên',
-            icon: <Users />,
-            badge: `${filteredStudents.length} HV`,
-          },
-          {
-            value: 'care_reports',
-            label: 'Báo cáo học tập & chăm sóc',
-            icon: <FileText />,
-          },
-        ]}
-      />
-
-      {/* Unified FilterBar */}
+      {/* Bộ lọc chung: tìm kiếm, điều kiện và các điều kiện đang áp dụng. */}
       <FilterBar
-        title="Tìm kiếm & Lọc học viên"
+        viewControls={<>
+        <div className="learning-filter-display-start">
+          <div className="text-xs font-semibold text-text-secondary inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs">
+            <span>Hiển thị:</span>
+            <strong className="text-primary font-extrabold">{paginatedStudents.length}</strong>
+            <span className="text-text-muted">/ {totalStudents} học viên</span>
+          </div>
+          <ColumnVisibilityDropdown
+            scope={activeTab === 'students' ? 'students.tab1' : 'students.tab2'}
+            programFilter={programFilter}
+          />
+          {isFetching && !loading && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-[11px] font-bold text-primary">
+              <span className="h-2 w-2 rounded-full bg-primary animate-ping" />
+              <span>Đang đồng bộ...</span>
+            </span>
+          )}
+        </div>
+
+      </>}
+        variant="learning"
+        title="Tìm kiếm & Bộ lọc"
         activeCount={activeFiltersCount}
+        chips={studentFilterChips}
+        resultSummary={`${totalStudents.toLocaleString('vi-VN')} học viên`}
         onClear={handleResetFilters}
-        gridClassName={`grid grid-cols-1 sm:grid-cols-2 ${
-          isAdminOrManage ? 'lg:grid-cols-3 xl:grid-cols-6' : 'lg:grid-cols-3 xl:grid-cols-5'
-        } gap-3.5 items-end`}
       >
         {/* 1. Tìm kiếm */}
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Tìm kiếm
-          </label>
-          <div className="relative">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Mã HV, Họ tên, SĐT, Email, Lớp học..."
-              className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-            />
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          </div>
+        <div className="learning-filter-search relative">
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Mã HV, họ tên, SĐT, email, lớp, GV..."
+            aria-label="Tìm kiếm học viên"
+            className="h-9 w-full rounded-xl border border-border bg-white pl-9 pr-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+          />
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
         </div>
 
         {/* 2. Chương trình */}
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Chương trình
-          </label>
+        <div className="min-w-[148px] shrink-0">
           <select
             value={programFilter}
             onChange={(e) => setProgramFilter(e.target.value as 'ALL' | 'KAIWA' | 'JLPT')}
-            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
+            aria-label="Lọc theo chương trình"
+            className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
           >
             <option value="ALL">Tất cả chương trình ({programCounts.all})</option>
-            <option value="KAIWA">Giao tiếp (Kaiwa) ({programCounts.kaiwa})</option>
-            <option value="JLPT">Luyện thi (JLPT) ({programCounts.jlpt})</option>
+            <option value="KAIWA">Kaiwa ({programCounts.kaiwa})</option>
+            <option value="JLPT">JLPT ({programCounts.jlpt})</option>
           </select>
         </div>
 
         {/* 3. Trạng thái học */}
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Trạng thái học
-          </label>
+        <div className="min-w-[132px] shrink-0">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
+            aria-label="Lọc theo trạng thái học"
+            className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
           >
             <option value="">Tất cả trạng thái</option>
             <option value="STUDYING">Đang học</option>
             <option value="PAUSED">Bảo lưu</option>
             <option value="WAITING_CLASS">Chờ lớp</option>
             <option value="FINISHED">Kết thúc</option>
+            <option value="UPCOMING">Sắp học</option>
+            <option value="NOT_STARTED">Chưa học</option>
           </select>
         </div>
+
+        {/* 4. CVHT phụ trách là điều kiện nhanh cho ADMIN / MANAGE */}
+        {isAdminOrManage && (
+          <div className="min-w-[150px] shrink-0">
+            <select
+              value={csFilter}
+              onChange={(e) => {
+                setCsFilter(e.target.value);
+                if (e.target.value) setCvhtFilter('');
+              }}
+              aria-label="Lọc theo CVHT phụ trách"
+              className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+            >
+              <option value="">Tất cả CVHT</option>
+              <option value="UNASSIGNED">Chưa phân công</option>
+              {csOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <Button
+          type="button"
+          variant={showAdvancedFilters ? 'primary' : 'outline'}
+          size="sm"
+          onClick={openAdvancedStudentFilters}
+          className="h-9 shrink-0 gap-1.5 px-3 text-xs font-bold"
+          leftIcon={<SlidersHorizontal className="h-4 w-4" />}
+        >
+          Bộ lọc
+          {appliedAdvancedFiltersCount > 0 && (
+            <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-black text-amber-950">
+              {appliedAdvancedFiltersCount}
+            </span>
+          )}
+        </Button>
+
+        <AdvancedFilterDrawer
+          open={showAdvancedFilters}
+          onClose={closeAdvancedStudentFilters}
+          onApply={applyAdvancedStudentFilters}
+          applyLabel={`Áp dụng${draftAdvancedFiltersCount > 0 ? ` • ${draftAdvancedFiltersCount} điều kiện` : ''}`}
+          activeCount={draftAdvancedFiltersCount}
+          onReset={clearAdvancedStudentDraft}
+          title="Bộ lọc học viên nâng cao"
+        >
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 
         {/* 4. Mô hình lớp */}
         <div>
@@ -1982,8 +2757,8 @@ export const StudentsPage: React.FC = () => {
             Mô hình lớp
           </label>
           <select
-            value={modelFilter}
-            onChange={(e) => setModelFilter(e.target.value)}
+            value={advancedFilterDraft.model}
+            onChange={(e) => setAdvancedFilterDraft((previous) => ({ ...previous, model: e.target.value }))}
             className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
           >
             <option value="">Tất cả mô hình</option>
@@ -1999,8 +2774,8 @@ export const StudentsPage: React.FC = () => {
             Tình trạng học phí
           </label>
           <select
-            value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value)}
+            value={advancedFilterDraft.payment}
+            onChange={(e) => setAdvancedFilterDraft((previous) => ({ ...previous, payment: e.target.value }))}
             className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
           >
             <option value="">Tất cả học phí</option>
@@ -2010,50 +2785,284 @@ export const StudentsPage: React.FC = () => {
           </select>
         </div>
 
-        {/* 6. CSKH phụ trách (CHỈ hiển thị khi ADMIN / MANAGE, ẩn hoàn toàn khi CS) */}
+
+
+        {/* 7. Sale phụ trách */}
+        <div>
+          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
+            Sale phụ trách
+          </label>
+          <select
+            value={advancedFilterDraft.sale}
+            onChange={(e) => setAdvancedFilterDraft((previous) => ({ ...previous, sale: e.target.value }))}
+            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
+          >
+            <option value="">Tất cả nhân viên Sale</option>
+            {salesList.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* 8. Giới tính */}
+        <div>
+          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
+            Giới tính
+          </label>
+          <select
+            value={advancedFilterDraft.gender}
+            onChange={(e) => setAdvancedFilterDraft((previous) => ({ ...previous, gender: e.target.value }))}
+            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
+          >
+            <option value="">Tất cả giới tính</option>
+            <option value="MALE">Nam</option>
+            <option value="FEMALE">Nữ</option>
+            <option value="OTHER">Khác</option>
+          </select>
+        </div>
+
+        <div className="col-span-full mt-1 border-t border-border/60 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">Khóa học & lớp</p>
+        </div>
+        {[
+          ['packageName', 'Gói học / mã gói', 'Tên hoặc mã gói học'],
+          ['courseCode', 'Mã khóa học', 'Ví dụ: JLPT-N3'],
+          ['className', 'Tên lớp', 'Nhập tên lớp'],
+          ['classCode', 'Mã lớp', 'Nhập mã lớp'],
+          ['teacherName', 'Tên giáo viên', 'Nhập tên giáo viên'],
+          ['teacherCode', 'Mã giáo viên', 'Ví dụ: GV01'],
+          ['schedulePattern', 'Lịch học', 'Ví dụ: 246, 357, LKCD'],
+          ['startTime', 'Giờ học', 'Ví dụ: 20:00'],
+        ].map(([field, label, placeholder]) => (
+          <div key={field}>
+            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{label}</label>
+            <input
+              value={advancedFilterDraft[field as keyof StudentExtendedFilterState]}
+              onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, [field]: event.target.value }))}
+              placeholder={placeholder}
+              className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+            />
+          </div>
+        ))}
+
+        <div>
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">Tình trạng xếp lớp</label>
+          <select
+            value={advancedFilterDraft.hasClass}
+            onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, hasClass: event.target.value as '' | 'true' | 'false' }))}
+            className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="">Tất cả</option>
+            <option value="true">Đã xếp lớp</option>
+            <option value="false">Chưa xếp lớp</option>
+          </select>
+        </div>
+        <div>
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">Tình trạng giáo viên</label>
+          <select
+            value={advancedFilterDraft.hasTeacher}
+            onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, hasTeacher: event.target.value as '' | 'true' | 'false' }))}
+            className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none focus:ring-2 focus:ring-primary"
+          >
+            <option value="">Tất cả</option>
+            <option value="true">Đã có giáo viên</option>
+            <option value="false">Chưa có giáo viên</option>
+          </select>
+        </div>
+
+        <div className="col-span-full mt-1 border-t border-border/60 pt-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">Tiến độ & thời gian</p>
+        </div>
+        {[
+          ['totalSessionsMin', 'Tổng buổi từ'],
+          ['totalSessionsMax', 'Tổng buổi đến'],
+          ['remainingSessionsMin', 'Buổi còn lại từ'],
+          ['remainingSessionsMax', 'Buổi còn lại đến'],
+          ['birthYearMin', 'Năm sinh từ'],
+          ['birthYearMax', 'Năm sinh đến'],
+        ].map(([field, label]) => (
+          <div key={field}>
+            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{label}</label>
+            <input
+              type="number"
+              value={advancedFilterDraft[field as keyof StudentExtendedFilterState]}
+              onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, [field]: event.target.value }))}
+              className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+            />
+          </div>
+        ))}
+        {[
+          ['startDateFrom', 'Bắt đầu từ'],
+          ['startDateTo', 'Bắt đầu đến'],
+          ['endDateFrom', 'Kết thúc từ'],
+          ['endDateTo', 'Kết thúc đến'],
+        ].map(([field, label]) => (
+          <div key={field}>
+            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{label}</label>
+            <input
+              type="date"
+              value={advancedFilterDraft[field as keyof StudentExtendedFilterState]}
+              onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, [field]: event.target.value }))}
+              className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+            />
+          </div>
+        ))}
+        <div className="col-span-full">
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">Nghề nghiệp</label>
+          <input
+            value={advancedFilterDraft.occupation}
+            onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, occupation: event.target.value }))}
+            placeholder="Nhập nghề nghiệp"
+            className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
+          />
+        </div>
+
+        {/* 9. Dải nút bấm nhanh CVHT phụ trách (1-click cho ADMIN / MANAGE) */}
         {isAdminOrManage && (
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-              CSKH phụ trách
-            </label>
-            <select
-              value={csFilter}
-              onChange={(e) => setCsFilter(e.target.value)}
-              className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-white text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
-            >
-              <option value="">Tất cả CSKH phụ trách</option>
-              <option value="UNASSIGNED">Chưa phân công CSKH</option>
-              {csOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
+          <div className="col-span-full pt-2.5 border-t border-border/60 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-text-secondary uppercase tracking-wider whitespace-nowrap">
+              CVHT phụ trách:
+            </span>
+            <div className="inline-flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAdvancedFilterDraft((previous) => ({ ...previous, cvht: '' }))}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                  advancedFilterDraft.cvht === ''
+                    ? 'bg-primary text-white border-primary shadow-2xs'
+                    : 'bg-surface text-text-secondary border-border hover:bg-surface-subtle'
+                }`}
+              >
+                Tất cả CVHT
+              </button>
+              {cvhtList.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => {
+                    const nextCode = code === advancedFilterDraft.cvht ? '' : code;
+                    setAdvancedFilterDraft((previous) => ({ ...previous, cvht: nextCode }));
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${
+                    advancedFilterDraft.cvht === code
+                      ? 'bg-primary text-white border-primary shadow-2xs'
+                      : 'bg-blue-50/70 text-blue-800 border-blue-200 hover:bg-blue-100'
+                  }`}
+                >
+                  {code}
+                </button>
               ))}
-            </select>
+            </div>
           </div>
         )}
+          </div>
+        </AdvancedFilterDrawer>
       </FilterBar>
 
-      {/* Thanh trạng thái hiển thị & tùy chọn cột */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs font-semibold text-text-secondary inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs">
-          <span>Hiển thị:</span>
-          <strong className="text-primary font-extrabold">{filteredStudents.length}</strong>
-          <span className="text-text-muted">/ {allRows.length} học viên</span>
+      {/* Bulk Action Bar khi chọn học viên (dành cho Admin / Manage) */}
+      {isAdminOrManage && selectedStudentIds.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-primary/40 bg-blue-50/90 px-4 py-2.5 shadow-soft animate-in fade-in duration-150">
+          <div className="flex items-center gap-2 text-xs font-bold text-text-primary">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-primary text-white text-xs font-extrabold">
+              {selectedStudentIds.length}
+            </span>
+            <span>
+              Đã chọn <strong className="text-primary">{selectedStudentIds.length} học viên</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                if (selectedStudentObjects.length > 0) {
+                  setReassignTargetStudents(selectedStudentObjects);
+                } else {
+                  toast.warning('Vui lòng chọn học viên trên trang hiện tại');
+                }
+              }}
+              leftIcon={<ArrowRightLeft className="w-3.5 h-3.5" />}
+            >
+              Chuyển CVHT phụ trách
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSelectedStudentIds([])}
+              className="bg-surface"
+            >
+              Bỏ chọn
+            </Button>
+          </div>
         </div>
-        <ColumnVisibilityDropdown
-          scope={activeTab === 'students' ? 'students.tab1' : 'students.tab2'}
-        />
-      </div>
+      )}
 
       {/* Main Table View */}
-      <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
+      <div className={`bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden transition-opacity ${isFetching && !loading ? 'opacity-90' : ''}`}>
         <DataTable
-          data={filteredStudents}
+          data={paginatedStudents}
           columns={(activeTab === 'students' ? tab1Columns : tab2Columns).filter(keepColumn)}
           isLoading={loading}
+          serverPagination
+          total={totalStudents}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(ps) => {
+            setPageSize(ps);
+            setPage(1);
+          }}
           emptyMessage="Không tìm thấy học viên nào phù hợp với điều kiện lọc."
         />
       </div>
+
+      <Modal
+        isOpen={Boolean(deleteTargetStudent)}
+        onClose={() => !deletingStudent && setDeleteTargetStudent(null)}
+        title="Xóa học viên khỏi giao diện?"
+        description="Dữ liệu sẽ được lưu trữ, không bị xóa vĩnh viễn khỏi cơ sở dữ liệu."
+        size="sm"
+        closeOnOutsideClick={!deletingStudent}
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setDeleteTargetStudent(null)}
+              disabled={deletingStudent}
+            >
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              onClick={() => void handleSoftDeleteStudent()}
+              disabled={deletingStudent}
+              isLoading={deletingStudent}
+              leftIcon={!deletingStudent ? <Trash2 className="w-4 h-4" /> : undefined}
+            >
+              {deletingStudent ? 'Đang xóa...' : 'Xác nhận xóa'}
+            </Button>
+          </>
+        }
+      >
+        {deleteTargetStudent && (
+          <div className="space-y-3 text-sm">
+            <p className="text-text-primary">
+              Bạn sắp xóa học viên{' '}
+              <strong>{deleteTargetStudent.full_name}</strong>
+              {deleteTargetStudent.external_id ? ` (${deleteTargetStudent.external_id})` : ''} khỏi tất cả giao diện.
+            </p>
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
+              Hồ sơ, ghi danh, lớp học, điểm danh và lịch sử chăm sóc vẫn được giữ nguyên trong cơ sở dữ liệu để tra cứu/audit khi cần.
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal Thêm Mốc Buổi Chăm Sóc */}
       {isAddMilestoneModalOpen && (
@@ -2064,11 +3073,11 @@ export const StudentsPage: React.FC = () => {
         >
           <div className="space-y-4 text-xs">
             <p className="text-text-secondary">
-              Nhập số thứ tự buổi học bạn muốn bổ sung vào bảng chăm sóc (ví dụ: <strong>3</strong>, <strong>5</strong>, <strong>10</strong>, <strong>15</strong>...). Cột này sẽ được lưu chung trên hệ thống để toàn bộ CSKH/Admin cùng thấy.
+              Nhập số thứ tự buổi học bạn muốn bổ sung vào bảng chăm sóc (ví dụ: <strong>3</strong>, <strong>5</strong>, <strong>10</strong>, <strong>15</strong>...). Cột này sẽ được lưu chung trên hệ thống để toàn bộ CVHT/Admin cùng thấy.
             </p>
 
             <div>
-              <label className="block font-bold text-slate-800 mb-1">
+              <label className="block font-bold text-text-primary mb-1">
                 Số thứ tự buổi học (Số nguyên dương):
               </label>
               <Input
@@ -2083,12 +3092,12 @@ export const StudentsPage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 pt-2">
-              <span className="text-slate-500">Mốc đang có:</span>
+              <span className="text-text-muted">Mốc đang có:</span>
               <div className="flex flex-wrap gap-1">
                 {activeMilestones.map((m) => (
                   <span
                     key={m}
-                    className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono font-bold text-[11px]"
+                    className="px-2 py-0.5 rounded bg-surface-muted text-text-secondary font-mono font-bold text-[11px]"
                   >
                     Buổi {m}
                   </span>
@@ -2125,57 +3134,55 @@ export const StudentsPage: React.FC = () => {
           onClose={() => setViewingStudent(null)}
           title={`Hồ sơ chi tiết Sheet 1 — ${viewingStudent.full_name}`}
         >
-          <div className="space-y-5 text-xs text-slate-700">
+          <div className="space-y-5 text-xs text-text-secondary">
             {/* Section 1: Personal info */}
             <div>
-              <h4 className="font-bold text-slate-900 text-sm mb-2.5 flex items-center gap-2 border-b border-slate-100 pb-1.5">
+              <h4 className="font-bold text-text-primary text-sm mb-2.5 flex items-center gap-2 border-b border-border-subtle pb-1.5">
                 <UserCheck className="w-4 h-4 text-blue-600" />
                 1. Thông tin cá nhân & Liên hệ
               </h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-surface-subtle p-3.5 rounded-xl border border-border/70">
                 <div>
-                  <span className="text-slate-500 block">Mã học viên:</span>
-                  <strong className="text-slate-900 font-mono">
+                  <span className="text-text-muted block">Mã học viên:</span>
+                  <strong className="text-text-primary font-mono">
                     {viewingStudent.external_id || `HV_${viewingStudent.id}`}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Họ và tên:</span>
-                  <strong className="text-slate-900">{viewingStudent.full_name}</strong>
+                  <span className="text-text-muted block">Họ và tên:</span>
+                  <strong className="text-text-primary">{viewingStudent.full_name}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Giới tính:</span>
-                  <strong className="text-slate-900">
+                  <span className="text-text-muted block">Giới tính:</span>
+                  <strong className="text-text-primary">
                     {viewingStudent.gender ? GENDER_LABELS[viewingStudent.gender] || viewingStudent.gender : '—'}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Số điện thoại:</span>
-                  <strong className="text-slate-900 font-mono">{viewingStudent.phone || '—'}</strong>
+                  <span className="text-text-muted block">Số điện thoại:</span>
+                  <strong className="text-text-primary font-mono">{viewingStudent.phone || '—'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Email:</span>
-                  <strong className="text-slate-900">{viewingStudent.email || '—'}</strong>
+                  <span className="text-text-muted block">Email:</span>
+                  <strong className="text-text-primary">{viewingStudent.email || '—'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Ngày sinh:</span>
-                  <strong className="text-slate-900">
-                    {viewingStudent.date_of_birth
-                      ? new Date(viewingStudent.date_of_birth).toLocaleDateString('vi-VN')
-                      : '—'}
+                  <span className="text-text-muted block">Năm sinh:</span>
+                  <strong className="text-text-primary">
+                    {viewingStudent.birth_year ?? '—'}
                   </strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Nghề nghiệp:</span>
-                  <strong className="text-slate-900">{viewingStudent.occupation || '—'}</strong>
+                  <span className="text-text-muted block">Nghề nghiệp:</span>
+                  <strong className="text-text-primary">{viewingStudent.occupation || '—'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Trường học:</span>
-                  <strong className="text-slate-900">{viewingStudent.school || '—'}</strong>
+                  <span className="text-text-muted block">Trường học:</span>
+                  <strong className="text-text-primary">{viewingStudent.school || '—'}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Phụ huynh:</span>
-                  <strong className="text-slate-900">
+                  <span className="text-text-muted block">Phụ huynh:</span>
+                  <strong className="text-text-primary">
                     {viewingStudent.parent_name || '—'}{' '}
                     {viewingStudent.parent_phone ? `(${viewingStudent.parent_phone})` : ''}
                   </strong>
@@ -2186,26 +3193,26 @@ export const StudentsPage: React.FC = () => {
             {/* Section 2: Enrollment Info */}
             {viewingStudent.enrollments?.[0] && (
               <div>
-                <h4 className="font-bold text-slate-900 text-sm mb-2.5 flex items-center gap-2 border-b border-slate-100 pb-1.5">
+                <h4 className="font-bold text-text-primary text-sm mb-2.5 flex items-center gap-2 border-b border-border-subtle pb-1.5">
                   <FileText className="w-4 h-4 text-emerald-600" />
                   2. Khóa học & Lịch học
                 </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-surface-subtle p-3.5 rounded-xl border border-border/70">
                   <div>
-                    <span className="text-slate-500 block">Gói học:</span>
-                    <strong className="text-slate-900">
-                      {viewingStudent.enrollments[0].package?.name || '—'}
+                    <span className="text-text-muted block">Gói học:</span>
+                    <strong className="text-text-primary">
+                      {getEnrollmentPackageLabel(viewingStudent.enrollments[0])}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Trình độ:</span>
-                    <strong className="text-slate-900 font-mono">
-                      {viewingStudent.enrollments[0].level || 'N5'}
+                    <span className="text-text-muted block">Mã khóa học:</span>
+                    <strong className="text-text-primary font-mono">
+                      {viewingStudent.enrollments[0].course_code || '—'}
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Sale phụ trách:</span>
-                    <strong className="text-slate-900">
+                    <span className="text-text-muted block">Sale phụ trách:</span>
+                    <strong className="text-text-primary">
                       {viewingStudent.enrollments[0].sale_name ||
                         viewingStudent.enrollments[0].sale?.name ||
                         viewingStudent.enrollments[0].cs?.name ||
@@ -2213,13 +3220,13 @@ export const StudentsPage: React.FC = () => {
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Tổng số buổi:</span>
-                    <strong className="text-slate-900">
+                    <span className="text-text-muted block">Tổng số buổi:</span>
+                    <strong className="text-text-primary">
                       {viewingStudent.enrollments[0].total_sessions} buổi
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Số buổi còn lại:</span>
+                    <span className="text-text-muted block">Số buổi còn lại:</span>
                     <strong
                       className={`font-bold ${
                         (viewingStudent.enrollments[0].external_remaining_sessions || 0) < 0
@@ -2231,7 +3238,37 @@ export const StudentsPage: React.FC = () => {
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">Trạng thái:</span>
+                    <span className="text-text-muted block">
+                      Tổng số buổi đã học năm trước:
+                    </span>
+                    {(() => {
+                      const rawPrev = (viewingStudent.enrollments[0].program_metadata as any)
+                        ?.attended_previous_years_raw;
+                      const hasRaw =
+                        rawPrev !== undefined &&
+                        rawPrev !== null &&
+                        String(rawPrev).trim() !== '';
+                      if (hasRaw) {
+                        const rawStr = String(rawPrev).trim();
+                        return (
+                          <strong
+                            className="text-text-primary block whitespace-pre-line break-words"
+                            title={rawStr}
+                          >
+                            {rawStr}
+                          </strong>
+                        );
+                      }
+                      const numPrev = viewingStudent.enrollments[0].attended_previous_years;
+                      return (
+                        <strong className="text-text-primary">
+                          {numPrev !== undefined && numPrev !== null ? `${numPrev} buổi` : '—'}
+                        </strong>
+                      );
+                    })()}
+                  </div>
+                  <div>
+                    <span className="text-text-muted block">Trạng thái:</span>
                     <Badge
                       variant={
                         ENROLLMENT_STATUS_LABELS[viewingStudent.enrollments[0].status]?.variant ||
@@ -2249,14 +3286,14 @@ export const StudentsPage: React.FC = () => {
             {/* Section 3: Care & Reports Info */}
             {viewingStudent.enrollments?.[0] && (
               <div>
-                <h4 className="font-bold text-slate-900 text-sm mb-2.5 flex items-center gap-2 border-b border-slate-100 pb-1.5">
+                <h4 className="font-bold text-text-primary text-sm mb-2.5 flex items-center gap-2 border-b border-border-subtle pb-1.5">
                   <MessageSquare className="w-4 h-4 text-blue-600" />
                   3. Báo cáo học tập & Thông tin chăm sóc
                 </h4>
-                <div className="space-y-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200/70">
+                <div className="space-y-3 bg-surface-subtle p-3.5 rounded-xl border border-border/70">
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <span className="text-slate-500 block mb-0.5">Link Báo cáo học tập:</span>
+                      <span className="text-text-muted block mb-0.5">Link Báo cáo học tập:</span>
                       {viewingStudent.enrollments[0].study_report_url ? (
                         <a
                           href={
@@ -2272,31 +3309,31 @@ export const StudentsPage: React.FC = () => {
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       ) : (
-                        <span className="text-slate-400">Chưa có link</span>
+                        <span className="text-text-muted">Chưa có link</span>
                       )}
                     </div>
                     <div>
-                      <span className="text-slate-500 block mb-0.5">Lịch hẹn gọi:</span>
-                      <strong className="text-slate-900">
+                      <span className="text-text-muted block mb-0.5">Lịch hẹn gọi:</span>
+                      <strong className="text-text-primary">
                         {viewingStudent.enrollments[0].callback_note || '—'}
                       </strong>
                     </div>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 block mb-0.5">Thông tin trao đổi với HV:</span>
-                    <p className="bg-white p-2 rounded-lg border border-slate-200 text-slate-800">
+                    <span className="text-text-muted block mb-0.5">Thông tin trao đổi với HV:</span>
+                    <p className="bg-surface p-2 rounded-lg border border-border text-text-primary">
                       {viewingStudent.enrollments[0].exchange_info || 'Chưa có thông tin trao đổi'}
                     </p>
                   </div>
 
                   <div>
-                    <span className="text-slate-500 block mb-0.5">Điểm nóng (Vấn đề cần lưu ý):</span>
+                    <span className="text-text-muted block mb-0.5">Điểm nóng (Vấn đề cần lưu ý):</span>
                     <p
-                      className={`p-2 rounded-lg border text-slate-800 ${
+                      className={`p-2 rounded-lg border text-text-primary ${
                         viewingStudent.enrollments[0].hot_issue_note
                           ? 'bg-rose-50 border-rose-200 text-rose-900 font-medium'
-                          : 'bg-white border-slate-200 text-slate-500'
+                          : 'bg-surface border-border text-text-muted'
                       }`}
                     >
                       {viewingStudent.enrollments[0].hot_issue_note || 'Không có điểm nóng'}
@@ -2304,8 +3341,8 @@ export const StudentsPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <span className="text-slate-500 block mb-0.5">Chăm sóc sau kết thúc:</span>
-                    <p className="bg-white p-2 rounded-lg border border-slate-200 text-slate-800">
+                    <span className="text-text-muted block mb-0.5">Chăm sóc sau kết thúc:</span>
+                    <p className="bg-surface p-2 rounded-lg border border-border text-text-primary">
                       {viewingStudent.enrollments[0].post_course_care || 'Chưa có thông tin sau kết thúc'}
                     </p>
                   </div>
@@ -2313,15 +3350,15 @@ export const StudentsPage: React.FC = () => {
                   {/* Care Logs List */}
                   {viewingStudent.enrollments[0].care_logs &&
                     viewingStudent.enrollments[0].care_logs.length > 0 && (
-                      <div className="pt-2 border-t border-slate-200">
-                        <span className="text-slate-700 font-bold block mb-1.5">
+                      <div className="pt-2 border-t border-border">
+                        <span className="text-text-secondary font-bold block mb-1.5">
                           Nhật ký chăm sóc sau các buổi:
                         </span>
                         <div className="space-y-1.5 max-h-40 overflow-y-auto">
                           {viewingStudent.enrollments[0].care_logs.map((cl) => (
                             <div
                               key={cl.id}
-                              className="bg-emerald-50/70 border border-emerald-200/80 p-2 rounded-lg text-slate-800 flex items-start gap-2"
+                              className="bg-emerald-50/70 border border-emerald-200/80 p-2 rounded-lg text-text-primary flex items-start gap-2"
                             >
                               <Badge variant="success" size="sm">
                                 Buổi {cl.after_session_number}
@@ -2335,8 +3372,79 @@ export const StudentsPage: React.FC = () => {
                 </div>
               </div>
             )}
+
+            {/* Footer actions inside Viewing Modal */}
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-border">
+              <div className="flex items-center gap-2">
+                {isStudentReadonlyForUser(viewingStudent) && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-xs">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Chỉ xem (Đã chuyển sang CVHT mới)</span>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {isAdminOrManage && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const target = viewingStudent;
+                      setViewingStudent(null);
+                      setReassignTargetStudents([target]);
+                    }}
+                    leftIcon={<UserCheck className="w-4 h-4 text-indigo-600" />}
+                    className="border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                  >
+                    Chuyển CVHT
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={isStudentReadonlyForUser(viewingStudent)}
+                  onClick={() => {
+                    if (isStudentReadonlyForUser(viewingStudent)) return;
+                    const target = viewingStudent;
+                    setViewingStudent(null);
+                    openModal(target);
+                  }}
+                  leftIcon={<Edit className="w-4 h-4" />}
+                  title={
+                    isStudentReadonlyForUser(viewingStudent)
+                      ? 'Chế độ Chỉ xem (không có quyền chỉnh sửa)'
+                      : 'Chỉnh sửa hồ sơ học viên'
+                  }
+                >
+                  Chỉnh sửa hồ sơ
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setViewingStudent(null)}
+                >
+                  Đóng
+                </Button>
+              </div>
+            </div>
           </div>
         </Modal>
+      )}
+
+      {/* Modal Chuyển CVHT phụ trách (Lẻ hoặc Hàng loạt) */}
+      {reassignTargetStudents && reassignTargetStudents.length > 0 && (
+        <ReassignCsModal
+          isOpen={reassignTargetStudents.length > 0}
+          students={reassignTargetStudents}
+          onClose={() => setReassignTargetStudents(null)}
+          onSuccess={() => {
+            setSelectedStudentIds([]);
+            fetchStudents();
+          }}
+        />
       )}
 
       {/* Edit / Create Student Modal */}
@@ -2351,10 +3459,10 @@ export const StudentsPage: React.FC = () => {
                 {editingStudent ? <Edit className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 text-base">
+                <h3 className="font-bold text-text-primary text-base">
                   {editingStudent ? `Chỉnh sửa hồ sơ: ${editingStudent.full_name}` : 'Thêm mới học viên'}
                 </h3>
-                <p className="text-xs text-slate-500 font-normal">
+                <p className="text-xs text-text-muted font-normal">
                   Điền đầy đủ thông tin hồ sơ, tài chính, lớp học và ghi chú chăm sóc theo chuẩn Sheet 1
                 </p>
               </div>
@@ -2380,7 +3488,7 @@ export const StudentsPage: React.FC = () => {
               <div className="space-y-4 pt-1 animate-fadeIn text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Mã học viên (ID Sheet 1)
                     </label>
                     <Input
@@ -2390,7 +3498,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Họ và tên <span className="text-red-500">*</span>
                     </label>
                     <Input
@@ -2401,11 +3509,11 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Giới tính</label>
+                    <label className="block font-medium text-text-secondary mb-1">Giới tính</label>
                     <select
                       value={formData.gender || 'OTHER'}
                       onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                     >
                       <option value="MALE">Nam</option>
                       <option value="FEMALE">Nữ</option>
@@ -2416,15 +3524,22 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Ngày sinh (DOB)</label>
+                    <label className="block font-medium text-text-secondary mb-1">Năm sinh</label>
                     <Input
-                      type="date"
-                      value={formData.date_of_birth || ''}
-                      onChange={(e) => setFormData({ ...formData, date_of_birth: e.target.value })}
+                      type="number"
+                      min={1900}
+                      max={2100}
+                      value={formData.birth_year || ''}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          birth_year: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Số điện thoại</label>
+                    <label className="block font-medium text-text-secondary mb-1">Số điện thoại</label>
                     <Input
                       placeholder="0987654321"
                       value={formData.phone || ''}
@@ -2432,7 +3547,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Email</label>
+                    <label className="block font-medium text-text-secondary mb-1">Email</label>
                     <Input
                       type="email"
                       placeholder="email@example.com"
@@ -2444,7 +3559,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Zalo UID / SĐT Zalo</label>
+                    <label className="block font-medium text-text-secondary mb-1">Zalo UID / SĐT Zalo</label>
                     <Input
                       placeholder="Số điện thoại hoặc UID Zalo"
                       value={formData.zalo_uid || ''}
@@ -2452,7 +3567,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">LINE UID / ID LINE</label>
+                    <label className="block font-medium text-text-secondary mb-1">LINE UID / ID LINE</label>
                     <Input
                       placeholder="LINE UID (U...) hoặc SĐT LINE"
                       value={formData.line_uid || ''}
@@ -2460,7 +3575,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Nghề nghiệp</label>
+                    <label className="block font-medium text-text-secondary mb-1">Nghề nghiệp</label>
                     <Input
                       placeholder="Ví dụ: Kỹ sư, Sinh viên..."
                       value={formData.occupation || ''}
@@ -2468,7 +3583,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Trường học</label>
+                    <label className="block font-medium text-text-secondary mb-1">Trường học</label>
                     <Input
                       placeholder="Tên trường học"
                       value={formData.school || ''}
@@ -2479,7 +3594,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Họ tên Phụ huynh</label>
+                    <label className="block font-medium text-text-secondary mb-1">Họ tên Phụ huynh</label>
                     <Input
                       placeholder="Họ tên cha hoặc mẹ"
                       value={formData.parent_name || ''}
@@ -2487,7 +3602,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">SĐT Phụ huynh</label>
+                    <label className="block font-medium text-text-secondary mb-1">SĐT Phụ huynh</label>
                     <Input
                       placeholder="Số điện thoại phụ huynh"
                       value={formData.parent_phone || ''}
@@ -2497,13 +3612,13 @@ export const StudentsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Ghi chú cá nhân</label>
+                  <label className="block font-medium text-text-secondary mb-1">Ghi chú cá nhân</label>
                   <textarea
                     rows={2}
                     placeholder="Ghi chú thêm về học viên..."
                     value={formData.note || ''}
                     onChange={(e) => setFormData({ ...formData, note: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full text-xs p-2.5 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
               </div>
@@ -2514,7 +3629,45 @@ export const StudentsPage: React.FC = () => {
               <div className="space-y-4 pt-1 animate-fadeIn text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">Gói học</label>
+                    <Input
+                      placeholder={formData.program_type === 'JLPT' ? 'Ví dụ: N4CB (Gói SP)' : 'Ví dụ: CKAI451030JP'}
+                      value={formData.package_code || ''}
+                      onChange={(e) => setFormData({ ...formData, package_code: e.target.value })}
+                    />
+                    {formData.program_type === 'JLPT' && (
+                      <p className="mt-1 text-[10px] text-text-muted">Tương ứng cột Gói SP của dữ liệu JLPT.</p>
+                    )}
+                  </div>
+                  {formData.program_type === 'JLPT' && (
+                    <div>
+                      <label className="block font-medium text-text-secondary mb-1">Mã khóa học</label>
+                      <Input
+                        placeholder="Ví dụ: N4VIP16"
+                        value={formData.course_code || ''}
+                        onChange={(e) => setFormData({ ...formData, course_code: e.target.value })}
+                      />
+                    </div>
+                  )}
+                  {formData.program_type !== 'JLPT' && (
+                    <div>
+                      <label className="block font-medium text-text-secondary mb-1">Trình độ</label>
+                      <select
+                        value={formData.level || 'N5'}
+                        onChange={(e) => setFormData({ ...formData, level: e.target.value })}
+                        className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      >
+                        <option value="N5">N5 (Sơ cấp 1)</option>
+                        <option value="N4">N4 (Sơ cấp 2)</option>
+                        <option value="N3">N3 (Trung cấp)</option>
+                        <option value="N2">N2 (Trung - Cao cấp)</option>
+                        <option value="N1">N1 (Cao cấp)</option>
+                        <option value="Kaiwa">Giao tiếp Kaiwa</option>
+                      </select>
+                    </div>
+                  )}
+                  <div>
+                    <label className="block font-medium text-text-secondary mb-1">
                       Nội dung khóa học
                     </label>
                     <Input
@@ -2524,22 +3677,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Trình độ</label>
-                    <select
-                      value={formData.level || 'N5'}
-                      onChange={(e) => setFormData({ ...formData, level: e.target.value })}
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    >
-                      <option value="N5">N5 (Sơ cấp 1)</option>
-                      <option value="N4">N4 (Sơ cấp 2)</option>
-                      <option value="N3">N3 (Trung cấp)</option>
-                      <option value="N2">N2 (Trung - Cao cấp)</option>
-                      <option value="N1">N1 (Cao cấp)</option>
-                      <option value="Kaiwa">Giao tiếp Kaiwa</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-slate-700 mb-1">Sale phụ trách</label>
+                    <label className="block font-medium text-text-secondary mb-1">Sale phụ trách</label>
                     <Input
                       placeholder="Tên hoặc Email nhân viên Sale/CSKH"
                       value={formData.sale_name || ''}
@@ -2550,7 +3688,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Trạng thái học viên
                     </label>
                     <Input
@@ -2562,7 +3700,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Ngày nộp học phí
                     </label>
                     <Input
@@ -2572,13 +3710,13 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Trạng thái thanh toán
                     </label>
                     <select
                       value={formData.payment_status || 'Đã đóng đủ'}
                       onChange={(e) => setFormData({ ...formData, payment_status: e.target.value })}
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                     >
                       <option value="Đã đóng đủ">Đã đóng đủ</option>
                       <option value="Đóng 1 phần">Đóng 1 phần</option>
@@ -2590,7 +3728,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Tổng số buổi</label>
+                    <label className="block font-medium text-text-secondary mb-1">Tổng số buổi</label>
                     <Input
                       type="number"
                       min={1}
@@ -2600,7 +3738,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Số buổi còn lại
                     </label>
                     <Input
@@ -2613,8 +3751,8 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
-                      Đã học năm trước
+                    <label className="block font-medium text-text-secondary mb-1">
+                      Tổng số buổi đã học năm trước
                     </label>
                     <Input
                       type="number"
@@ -2624,13 +3762,33 @@ export const StudentsPage: React.FC = () => {
                         setFormData({ ...formData, attended_previous_years: e.target.value })
                       }
                     />
+                    {(() => {
+                      const rawPrev = (formData.program_metadata as any)
+                        ?.attended_previous_years_raw;
+                      if (
+                        rawPrev !== undefined &&
+                        rawPrev !== null &&
+                        String(rawPrev).trim() !== ''
+                      ) {
+                        const rawStr = String(rawPrev).trim();
+                        return (
+                          <div
+                            className="mt-1 text-[11px] text-text-muted truncate"
+                            title={rawStr}
+                          >
+                            Nguyên bản Sheet (Cột AI): <strong className="text-text-secondary">{rawStr}</strong>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Mô hình lớp</label>
+                    <label className="block font-medium text-text-secondary mb-1">Mô hình lớp</label>
                     <select
                       value={formData.class_model || 'Nhóm'}
                       onChange={(e) => setFormData({ ...formData, class_model: e.target.value })}
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                     >
                       <option value="Nhóm">Nhóm</option>
                       <option value="1:1">1:1 (Kèm 1-1)</option>
@@ -2640,13 +3798,13 @@ export const StudentsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">Ghi chú sale</label>
+                  <label className="block font-medium text-text-secondary mb-1">Ghi chú sale</label>
                   <textarea
                     rows={2}
                     placeholder="Ghi chú từ bộ phận Sale về học viên này..."
                     value={formData.sales_note || ''}
                     onChange={(e) => setFormData({ ...formData, sales_note: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full text-xs p-2.5 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
               </div>
@@ -2657,7 +3815,7 @@ export const StudentsPage: React.FC = () => {
               <div className="space-y-4 pt-1 animate-fadeIn text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Tên lớp học</label>
+                    <label className="block font-medium text-text-secondary mb-1">Tên lớp học</label>
                     <Input
                       placeholder="Ví dụ: Lớp N5 - K01 (246 Sáng)"
                       value={formData.class_name || ''}
@@ -2665,7 +3823,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Mã giáo viên
                     </label>
                     <Input
@@ -2693,7 +3851,7 @@ export const StudentsPage: React.FC = () => {
                     </datalist>
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Giáo viên phụ trách
                     </label>
                     <Input
@@ -2724,7 +3882,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Ngày bắt đầu học
                     </label>
                     <Input
@@ -2734,7 +3892,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Ngày kết thúc / bảo lưu
                     </label>
                     <Input
@@ -2744,11 +3902,11 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Trạng thái gói</label>
+                    <label className="block font-medium text-text-secondary mb-1">Trạng thái gói</label>
                     <select
                       value={formData.status || 'STUDYING'}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                      className="w-full text-xs px-3 py-2 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                     >
                       <option value="WAITING_CLASS">Chờ lớp (WAITING_CLASS)</option>
                       <option value="STUDYING">Đang học (STUDYING)</option>
@@ -2761,15 +3919,15 @@ export const StudentsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3 Cột chuẩn hóa: Giờ học, Lịch học, Thời lượng */}
+                {/* 2 cột chuẩn hóa: Giờ học, Buổi học */}
                 <div className="p-3.5 bg-blue-50/50 rounded-xl border border-blue-200/80">
                   <h5 className="font-bold text-blue-900 mb-2.5 flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-blue-600" />
-                    <span>Khung thời gian & Lịch học trong tuần</span>
+                    <span>Khung thời gian & Buổi học trong tuần</span>
                   </h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block font-medium text-slate-700 mb-1">Giờ học</label>
+                      <label className="block font-medium text-text-secondary mb-1">Giờ học</label>
                       <Input
                         placeholder="Ví dụ: 20h00, 19h30..."
                         value={formData.start_time || ''}
@@ -2777,27 +3935,14 @@ export const StudentsPage: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Lịch học (Thứ)
+                      <label className="block font-medium text-text-secondary mb-1">
+                        Buổi học
                       </label>
                       <Input
                         placeholder="Ví dụ: 246, 357, Thứ 2-4-6..."
                         value={formData.schedule_pattern || ''}
                         onChange={(e) =>
                           setFormData({ ...formData, schedule_pattern: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-medium text-slate-700 mb-1">
-                        Thời lượng (phút)
-                      </label>
-                      <Input
-                        type="number"
-                        placeholder="Ví dụ: 30, 45, 60..."
-                        value={formData.duration_minutes || ''}
-                        onChange={(e) =>
-                          setFormData({ ...formData, duration_minutes: e.target.value })
                         }
                       />
                     </div>
@@ -2810,7 +3955,7 @@ export const StudentsPage: React.FC = () => {
             {formModalTab === 'care' && (
               <div className="space-y-4 pt-1 animate-fadeIn text-xs">
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1 flex items-center gap-1">
+                  <label className="block font-medium text-text-secondary mb-1 flex items-center gap-1">
                     <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
                     <span>Đường dẫn Báo cáo học tập (Google Docs / Google Sheets)</span>
                   </label>
@@ -2826,7 +3971,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1 flex items-center gap-1">
+                    <label className="block font-medium text-text-secondary mb-1 flex items-center gap-1">
                       <PhoneCall className="w-3.5 h-3.5 text-blue-500" />
                       <span>Lịch hẹn gọi</span>
                     </label>
@@ -2837,7 +3982,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1 flex items-center gap-1">
+                    <label className="block font-medium text-text-secondary mb-1 flex items-center gap-1">
                       <Flame className="w-3.5 h-3.5 text-rose-500" />
                       <span>Điểm nóng / Vấn đề cần lưu ý</span>
                     </label>
@@ -2851,7 +3996,7 @@ export const StudentsPage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">Ngày bàn giao</label>
+                    <label className="block font-medium text-text-secondary mb-1">Ngày bàn giao</label>
                     <Input
                       type="date"
                       value={formData.handed_over_at || ''}
@@ -2861,7 +4006,7 @@ export const StudentsPage: React.FC = () => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-slate-700 mb-1">
+                    <label className="block font-medium text-text-secondary mb-1">
                       Ngày tạo tài khoản
                     </label>
                     <Input
@@ -2875,7 +4020,7 @@ export const StudentsPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">
+                  <label className="block font-medium text-text-secondary mb-1">
                     Thông tin trao đổi với Học viên / Phụ huynh
                   </label>
                   <textarea
@@ -2883,12 +4028,12 @@ export const StudentsPage: React.FC = () => {
                     placeholder="Ghi nhận thông tin phản hồi, nguyện vọng học tập..."
                     value={formData.exchange_info || ''}
                     onChange={(e) => setFormData({ ...formData, exchange_info: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full text-xs p-2.5 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-medium text-slate-700 mb-1">
+                  <label className="block font-medium text-text-secondary mb-1">
                     Chăm sóc sau kết thúc khóa học
                   </label>
                   <textarea
@@ -2896,14 +4041,14 @@ export const StudentsPage: React.FC = () => {
                     placeholder="Đánh giá kết quả cuối khóa, phương án tái tục hoặc giới thiệu..."
                     value={formData.post_course_care || ''}
                     onChange={(e) => setFormData({ ...formData, post_course_care: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    className="w-full text-xs p-2.5 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
                   />
                 </div>
               </div>
             )}
 
             {/* FORM FOOTER CONTROLS */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-200 mt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-border mt-6">
               {/* Tab Step Controls */}
               <div className="flex items-center gap-1.5">
                 {formModalTab !== 'profile' && (

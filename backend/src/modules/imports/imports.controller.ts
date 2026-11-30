@@ -4,20 +4,40 @@ import { SheetSyncService } from './sheet-sync.service';
 import { SheetBackupService } from './sheet-backup.service';
 import { ImportType } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
+import { JlptWorkbookService } from './jlpt-workbook.service';
 
 export class ImportsController {
   private service: ImportsService;
   private sheetSyncService: SheetSyncService;
   private sheetBackupService: SheetBackupService;
+  private jlptWorkbookService: JlptWorkbookService;
 
   constructor(
     service?: ImportsService,
     sheetSyncService?: SheetSyncService,
-    sheetBackupService?: SheetBackupService
+    sheetBackupService?: SheetBackupService,
+    jlptWorkbookService?: JlptWorkbookService
   ) {
     this.service = service || new ImportsService();
     this.sheetSyncService = sheetSyncService || new SheetSyncService();
     this.sheetBackupService = sheetBackupService || new SheetBackupService(this.sheetSyncService, this.service);
+    this.jlptWorkbookService = jlptWorkbookService || new JlptWorkbookService();
+  }
+
+  private isAdmin(req: Request) {
+    return Boolean(req.user?.roles.includes('ADMIN'));
+  }
+
+  private assertJlptSyncAdmin(req: Request, flowType?: unknown) {
+    if (String(flowType || '').toUpperCase() === 'JLPT_LEARNING_LOG' && !this.isAdmin(req)) {
+      throw new AppError(403, 'Chỉ ADMIN được cấu hình hoặc chạy đồng bộ nhật ký học tập JLPT');
+    }
+  }
+
+  private async assertJlptConfigAdmin(req: Request, idOrCode: string) {
+    const config = await this.sheetSyncService.findConfigByIdOrCode(idOrCode);
+    this.assertJlptSyncAdmin(req, config.flow_type);
+    return config;
   }
 
   upload = async (req: Request, res: Response, next: NextFunction) => {
@@ -288,9 +308,86 @@ export class ImportsController {
     }
   };
 
-  getSheetSyncConfigs = async (_req: Request, res: Response, next: NextFunction) => {
+  getSheetSyncConfigs = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await this.sheetSyncService.getConfigs();
+      const data = await this.sheetSyncService.getConfigs({
+        search: req.query.search ? String(req.query.search) : undefined,
+        flowType: req.query.flowType ? String(req.query.flowType) : undefined,
+        programType: req.query.programType ? String(req.query.programType) : undefined,
+        sourceType: req.query.sourceType ? String(req.query.sourceType) : undefined,
+        enabled: req.query.enabled !== undefined ? String(req.query.enabled) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        page: req.query.page ? parseInt(String(req.query.page), 10) : undefined,
+        pageSize: req.query.pageSize ? parseInt(String(req.query.pageSize), 10) : undefined,
+      });
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  createSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      this.assertJlptSyncAdmin(req, req.body?.flow_type);
+      const user = (req as any).user;
+      const data = await this.sheetSyncService.createConfig(req.body || {}, user?.id);
+      res.status(201).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  bulkPasteSheetSyncLinks = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      this.assertJlptSyncAdmin(req, req.body?.flow_type);
+      const user = (req as any).user;
+      const data = await this.sheetSyncService.bulkPasteLinks(req.body || {}, user?.id);
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  deleteSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const code = req.params.code;
+      await this.assertJlptConfigAdmin(req, code);
+      const data = await this.sheetSyncService.deleteConfig(code);
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  previewSheetSyncByCode = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const code = req.params.code;
+      await this.assertJlptConfigAdmin(req, code);
+      const data = await this.sheetSyncService.previewConfig(code, {
+        sync_year: req.body?.sync_year !== undefined ? (req.body.sync_year ? Number(req.body.sync_year) : null) : undefined,
+        filter_config: req.body?.filter_config,
+        limit: req.body?.limit ? Number(req.body.limit) : undefined,
+      });
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  commitSheetSyncByCode = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const code = req.params.code;
+      await this.assertJlptConfigAdmin(req, code);
+      const user = (req as any).user;
+      const data = await this.sheetSyncService.commitConfigSync(code, {
+        previewToken: req.body?.previewToken,
+        selectedItemKeys: req.body?.selectedItemKeys,
+        sync_year: req.body?.sync_year !== undefined ? (req.body.sync_year ? Number(req.body.sync_year) : null) : undefined,
+        filter_config: req.body?.filter_config,
+        actorId: user?.id,
+        triggerType: 'MANUAL',
+        limit: req.body?.limit ? Number(req.body.limit) : undefined,
+      });
       res.status(200).json({ data, meta: null });
     } catch (err) {
       next(err);
@@ -313,8 +410,26 @@ export class ImportsController {
   updateSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      const updated = await this.sheetSyncService.updateConfig(code, req.body || {});
+      const existing = await this.assertJlptConfigAdmin(req, code);
+      this.assertJlptSyncAdmin(req, req.body?.flow_type || existing.flow_type);
+      const user = (req as any).user;
+      const updated = await this.sheetSyncService.updateConfig(code, req.body || {}, user?.id);
       res.status(200).json({ data: updated, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  uploadSheetSyncLocalFile = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) {
+        throw new AppError(400, 'Vui lòng chọn file Excel (.xlsx) từ máy tính');
+      }
+      const code = req.params.code;
+      await this.assertJlptConfigAdmin(req, code);
+      const user = (req as any).user;
+      const data = await this.sheetSyncService.saveUploadedLocalFile(code, req.file, user?.id);
+      res.status(200).json({ data, meta: null });
     } catch (err) {
       next(err);
     }
@@ -323,6 +438,7 @@ export class ImportsController {
   syncSheetByCode = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
+      await this.assertJlptConfigAdmin(req, code);
       const user = (req as any).user;
       const forceFullSync = Boolean(req.body?.forceFullSync);
       const limit = req.body?.limit ? Number(req.body.limit) : undefined;
@@ -342,10 +458,14 @@ export class ImportsController {
       const user = (req as any).user;
       const forceFullSync = Boolean(req.body?.forceFullSync);
       const limit = req.body?.limit ? Number(req.body.limit) : undefined;
+      const flowType = req.body?.flowType ? String(req.body.flowType) : undefined;
+      this.assertJlptSyncAdmin(req, flowType);
       const data = await this.sheetSyncService.syncAll({
         forceFullSync,
         limit,
+        flowType,
         actorId: user?.id,
+        actorRoles: user?.roles || [],
       });
       res.status(200).json({ data, meta: null });
     } catch (err) {
@@ -403,7 +523,59 @@ export class ImportsController {
       if (isNaN(id)) {
         throw new AppError(400, 'id không hợp lệ');
       }
-      const data = await this.sheetBackupService.updateConfig(id, req.body || {});
+      const user = (req as any).user;
+      const roles: string[] = Array.isArray(user?.roles) ? user.roles : [];
+      const data = await this.sheetBackupService.updateConfig(id, req.body || {}, {
+        actorId: user?.id,
+        actorRoles: roles,
+      });
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  createSheetBackupConfig = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = (req as any).user;
+      const actor = {
+        id: user?.id || 1,
+        roles: (user?.roles as string[]) || ['ADMIN'],
+      };
+      const data = await this.sheetBackupService.createConfig(req.body || {}, actor);
+      res.status(201).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  deleteSheetBackupConfig = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = parseInt(req.params.id, 10);
+      if (isNaN(id)) {
+        throw new AppError(400, 'id không hợp lệ');
+      }
+      const user = (req as any).user;
+      const actor = {
+        id: user?.id || 1,
+        roles: (user?.roles as string[]) || ['ADMIN'],
+      };
+      const data = await this.sheetBackupService.deleteConfig(id, actor);
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  bulkPasteSheetBackupLinks = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const user = (req as any).user;
+      const actor = {
+        id: user?.id || 1,
+        roles: (user?.roles as string[]) || ['ADMIN'],
+      };
+      const rawText = String(req.body?.raw_text || '');
+      const data = await this.sheetBackupService.bulkPasteBackupLinks(rawText, actor);
       res.status(200).json({ data, meta: null });
     } catch (err) {
       next(err);
@@ -462,13 +634,15 @@ export class ImportsController {
       const status = req.query.status ? String(req.query.status) : undefined;
       const fromDate = req.query.fromDate ? String(req.query.fromDate) : undefined;
       const toDate = req.query.toDate ? String(req.query.toDate) : undefined;
-      const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 50;
+      const pageSize = req.query.pageSize ? parseInt(String(req.query.pageSize), 10) : 25;
+      const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
       const data = await this.sheetBackupService.getBackupHistory(actor, {
         programType,
         status,
         fromDate,
         toDate,
-        limit,
+        pageSize,
+        page,
       });
       res.status(200).json({ data, meta: null });
     } catch (err) {
@@ -478,19 +652,74 @@ export class ImportsController {
 
   getSheetSyncHistory = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const code = (req.query.code || req.query.programType)
-        ? String(req.query.code || req.query.programType)
-        : undefined;
+      const configId = req.query.configId ? parseInt(String(req.query.configId), 10) : undefined;
+      const code = req.query.code ? String(req.query.code) : undefined;
+      const flowType = req.query.flowType ? String(req.query.flowType) : undefined;
+      const programType = req.query.programType ? String(req.query.programType) : undefined;
+      const triggerType = req.query.triggerType ? String(req.query.triggerType) : undefined;
       const status = req.query.status ? String(req.query.status) : undefined;
       const fromDate = req.query.fromDate ? String(req.query.fromDate) : undefined;
       const toDate = req.query.toDate ? String(req.query.toDate) : undefined;
-      const limit = req.query.limit ? parseInt(String(req.query.limit), 10) : 50;
-      const data = await this.sheetSyncService.getSyncHistory({
+      const search = req.query.search ? String(req.query.search) : undefined;
+      const pageSize = req.query.pageSize ? parseInt(String(req.query.pageSize), 10) : 25;
+      const page = req.query.page ? parseInt(String(req.query.page), 10) : 1;
+      const user = req.user!;
+      const data = await this.sheetSyncService.getSyncHistory(user, {
+        configId,
         code,
+        flowType,
+        programType,
+        triggerType,
         status,
         fromDate,
         toDate,
-        limit,
+        search,
+        pageSize,
+        page,
+      });
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  getSheetSyncRunDetail = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const runId = parseInt(req.params.runId, 10);
+      if (Number.isNaN(runId)) {
+        throw new AppError(400, 'runId không hợp lệ');
+      }
+      const data = await this.sheetSyncService.getSyncRunDetail(
+        runId,
+        req.user!,
+        {
+          action: req.query.action ? String(req.query.action) : undefined,
+          status: req.query.status ? String(req.query.status) : undefined,
+          search: req.query.search ? String(req.query.search) : undefined,
+        },
+      );
+      res.status(200).json({ data, meta: null });
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  rollbackSheetSyncRun = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const runId = parseInt(req.params.runId, 10);
+      if (Number.isNaN(runId)) {
+        throw new AppError(400, 'runId không hợp lệ');
+      }
+      const user = (req as any).user;
+      const rawIds = Array.isArray(req.body?.itemIds)
+        ? req.body.itemIds
+        : Array.isArray(req.body?.changeIds)
+        ? req.body.changeIds
+        : undefined;
+      const data = await this.sheetSyncService.rollbackSyncRun(runId, {
+        itemIds: rawIds,
+        forceOverwriteConflicts: Boolean(req.body?.forceOverwriteConflicts),
+        actorId: user?.id,
       });
       res.status(200).json({ data, meta: null });
     } catch (err) {
@@ -522,5 +751,73 @@ export class ImportsController {
     } catch (err) {
       next(err);
     }
+  };
+  previewJlptWorkbook = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) throw new AppError(400, 'Vui lòng chọn workbook NKHT JLPT');
+      const targetYear = Number(req.body?.target_year);
+      const data = await this.jlptWorkbookService.preview(req.file.buffer, targetYear, req.user!);
+      res.status(200).json({ data, meta: null });
+    } catch (error) { next(error); }
+  };
+
+  confirmJlptWorkbook = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      if (!req.file) throw new AppError(400, 'Vui lòng chọn workbook NKHT JLPT');
+      const parseMap = (value: unknown, label: string) => {
+        if (typeof value !== 'string') throw new AppError(400, `${label} phải là JSON object`);
+        try { const parsed = JSON.parse(value); if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error(); return parsed; }
+        catch { throw new AppError(400, `${label} không phải JSON object hợp lệ`); }
+      };
+      const data = await this.jlptWorkbookService.confirm(
+        req.file.buffer,
+        Number(req.body?.target_year),
+        String(req.body?.preview_token || ''),
+        parseMap(req.body?.conflict_actions, 'conflict_actions'),
+        parseMap(req.body?.normalization_resolutions, 'normalization_resolutions'),
+        req.user!,
+        req.file.originalname,
+      );
+      res.status(200).json({ data, meta: null });
+    } catch (error) { next(error); }
+  };
+
+  exportJlptWorkbook = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parseIds = (value: unknown) => String(value || '').split(',').map(Number).filter((id) => Number.isInteger(id) && id > 0);
+      const result = await this.jlptWorkbookService.exportWorkbook(Number(req.query.year), parseIds(req.query.teacher_ids), parseIds(req.query.class_ids), req.user!);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="jlpt_nkht_${req.query.year}.xlsx"`);
+      if (result.warnings.length) res.setHeader('X-JLPT-Export-Warnings', encodeURIComponent(result.warnings.join(' | ')));
+      res.send(result.buffer);
+    } catch (error) { next(error); }
+  };
+
+  listJlptNormalizationTasks = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.jlptWorkbookService.listTasks(req.user!, {
+        page: req.query.page ? Number(req.query.page) : undefined,
+        pageSize: req.query.pageSize ? Number(req.query.pageSize) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        issueType: req.query.issue_type ? String(req.query.issue_type) : undefined,
+        runId: req.query.run_id ? Number(req.query.run_id) : undefined,
+        classId: req.query.class_id ? Number(req.query.class_id) : undefined,
+      });
+      res.status(200).json({ data, meta: null });
+    } catch (error) { next(error); }
+  };
+
+  resolveJlptNormalizationTask = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.jlptWorkbookService.resolveTask(Number(req.params.taskId), req.body || {}, req.user!);
+      res.status(200).json({ data, meta: null });
+    } catch (error) { next(error); }
+  };
+
+  rejectJlptNormalizationTask = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const data = await this.jlptWorkbookService.rejectTask(Number(req.params.taskId), String(req.body?.reason || ''), req.user!);
+      res.status(200).json({ data, meta: null });
+    } catch (error) { next(error); }
   };
 }

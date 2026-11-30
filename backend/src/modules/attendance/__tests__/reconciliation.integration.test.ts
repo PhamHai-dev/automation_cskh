@@ -285,7 +285,7 @@ describe('Two-Party Attendance Reconciliation Integration Tests', () => {
       });
 
     expect(teacherRes.status).toBe(200);
-    expect(teacherRes.body.data.reconciliation_state).toBe(ReconciliationState.PENDING_CS);
+    expect(teacherRes.body.data).not.toHaveProperty('reconciliation_state');
     expect(teacherRes.body.data.teacher_status).toBe(AttendanceStatus.ATTENDED);
     expect(teacherRes.body.data.lesson_topic).toBe('Kaiwa 2 Bài 4');
 
@@ -295,7 +295,7 @@ describe('Two-Party Attendance Reconciliation Integration Tests', () => {
       .set('Authorization', `Bearer ${csToken}`);
     expect(pendingRes.status).toBe(200);
     const itemInPending = pendingRes.body.data.items.find((i: any) => i.id === attendance1.id);
-    expect(itemInPending).toBeDefined();
+    expect(itemInPending).toMatchObject({ reconciliation_state: ReconciliationState.PENDING_CS });
 
     // 2. CS marks identical status ATTENDED
     const csRes = await request(app)
