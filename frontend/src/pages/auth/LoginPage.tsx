@@ -9,13 +9,13 @@ import { useToast } from '../../components/ui/Toast';
 import { ArrowRight, Check, Eye, EyeOff, GraduationCap, Lock, Mail, ShieldCheck, UserRound } from 'lucide-react';
 
 const DEMO_ACCOUNTS = [
-  { label: 'Quản trị viên', role: 'ADMIN', email: 'admin@gmail.com', icon: ShieldCheck },
-  { label: 'Quản lý CVHT', role: 'MANAGE', email: 'manage@gmail.com', icon: ShieldCheck },
-  { label: 'CVHT 1', role: 'CS', email: 'cskh1@gmail.com', icon: UserRound },
-  { label: 'CVHT 2', role: 'CS', email: 'cskh2@gmail.com', icon: UserRound },
-  { label: 'CVHT 3', role: 'CS', email: 'cskh3@gmail.com', icon: UserRound },
-  { label: 'Giáo viên', role: 'TEACHER', email: 'teacher@gmail.com', icon: GraduationCap },
-] as const;
+  { label: 'Quản trị viên', role: 'ADMIN', email: import.meta.env.VITE_DEMO_ADMIN_EMAIL, icon: ShieldCheck },
+  { label: 'Quản lý CVHT', role: 'MANAGE', email: import.meta.env.VITE_DEMO_MANAGER_EMAIL, icon: ShieldCheck },
+  { label: 'CVHT 1', role: 'CS', email: import.meta.env.VITE_DEMO_CS1_EMAIL, icon: UserRound },
+  { label: 'CVHT 2', role: 'CS', email: import.meta.env.VITE_DEMO_CS2_EMAIL, icon: UserRound },
+  { label: 'CVHT 3', role: 'CS', email: import.meta.env.VITE_DEMO_CS3_EMAIL, icon: UserRound },
+  { label: 'Giáo viên', role: 'TEACHER', email: import.meta.env.VITE_DEMO_TEACHER_EMAIL, icon: GraduationCap },
+].filter(account => typeof account.email === 'string' && account.email.trim().length > 0);
 
 export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -55,7 +55,7 @@ export const LoginPage: React.FC = () => {
 
   const chooseDemoAccount = (demoEmail: string) => {
     setEmail(demoEmail);
-    setPassword('123456');
+    setPassword('');
     setError('');
     setShowDemoAccounts(false);
   };
@@ -148,7 +148,7 @@ export const LoginPage: React.FC = () => {
             </Button>
           </form>
 
-          {import.meta.env.DEV && (
+          {import.meta.env.DEV && DEMO_ACCOUNTS.length > 0 && (
             <>
               <div className="my-4 flex items-center gap-3 text-[11px] text-text-muted" aria-hidden="true">
                 <span className="h-px flex-1 bg-border-strong" />
@@ -178,14 +178,13 @@ export const LoginPage: React.FC = () => {
         <Modal isOpen onClose={() => setShowDemoAccounts(false)} size="sm" title="Chọn tài khoản trải nghiệm" description="Thông tin sẽ được tự động điền vào biểu mẫu.">
             <div className="space-y-2" role="listbox" aria-label="Tài khoản demo">
               {DEMO_ACCOUNTS.map(({ label, role, email: demoEmail, icon: Icon }) => (
-                <button key={demoEmail} id={`demo-account-${role.toLowerCase()}-${demoEmail.split('@')[0]}`} type="button" role="option" onClick={() => chooseDemoAccount(demoEmail)} className="group flex w-full items-center gap-3 rounded-xl border border-border bg-surface px-3 py-3 text-left transition-all hover:border-primary-border hover:bg-primary-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={`${demoEmail} · Mật khẩu: 123456`}>
+                <button key={demoEmail} id={`demo-account-${role.toLowerCase()}-${demoEmail.split('@')[0]}`} type="button" role="option" onClick={() => chooseDemoAccount(demoEmail)} className="group flex w-full items-center gap-3 rounded-xl border border-border bg-surface px-3 py-3 text-left transition-all hover:border-primary-border hover:bg-primary-soft/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary" title={demoEmail}>
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-soft text-primary"><Icon className="h-4 w-4" aria-hidden="true" /></span>
                   <span className="min-w-0 flex-1"><span className="block text-sm font-semibold text-text-primary">{label}</span><span className="mt-0.5 block truncate text-xs text-text-muted">{demoEmail}</span></span>
                   <span className="rounded-md bg-surface-muted px-2 py-1 text-[10px] font-bold text-text-muted">{role}</span><Check className="h-4 w-4 text-primary opacity-0 transition-opacity group-hover:opacity-100" aria-hidden="true" />
                 </button>
               ))}
             </div>
-            <p className="mt-4 rounded-lg bg-surface-muted px-3 py-2 text-xs text-text-muted">Mật khẩu dùng chung: <strong className="text-text-secondary">123456</strong></p>
         </Modal>
       )}
     </main>

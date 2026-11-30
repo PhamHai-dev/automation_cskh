@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import ExcelJS from 'exceljs';
 import {
   loadOptimizedWorkbook,
@@ -25,7 +23,7 @@ describe('approved workbook column mappings', () => {
     ws.getCell('W3').value = new Date('2026-02-01');
     ws.getCell('AE3').value = 'T2-T4';
     ws.getCell('AA3').value = '20:00';
-    ws.getCell('AI3').value = 'LÂM QUỐC HÙNG - Kaiwa 5 (24/06/2024) - 001';
+    ws.getCell('AI3').value = 'Học viên mẫu Kaiwa 01 - Kaiwa 5 (24/06/2024) - 001';
     ws.getCell('AJ3').value = 7;
     ws.getCell('BF3').value = 5;
     ws.getCell('BG3').value = 2026;
@@ -55,13 +53,13 @@ describe('approved workbook column mappings', () => {
     ws.getCell('K3').value = 'Gói học';
     ws.getCell('AK3').value = 'Báo cáo học tập';
 
-    ws.getCell('A4').value = '420267559';
-    ws.getCell('E4').value = 'LÂM QUỐC HÙNG';
+    ws.getCell('A4').value = 'KAIWA_SAMPLE_01';
+    ws.getCell('E4').value = 'Học viên mẫu Kaiwa 01';
     ws.getCell('K4').value = 'CKAI451030JP';
-    ws.getCell('AI4').value = 'LÂM QUỐC HÙNG - Kaiwa 5 (24/06/2024) - 001';
+    ws.getCell('AI4').value = 'Học viên mẫu Kaiwa 01 - Kaiwa 5 (24/06/2024) - 001';
     ws.getCell('AJ4').value = 54;
     ws.getCell('AK4').value = {
-      text: 'LÂM QUỐC HÙNG',
+      text: 'Học viên mẫu Kaiwa 01',
       hyperlink: 'https://docs.google.com/spreadsheets/d/1x1kTestSheetId/edit',
     } as any;
     ws.getCell('AL4').value = 'Trao đổi tiến độ tốt';
@@ -76,10 +74,10 @@ describe('approved workbook column mappings', () => {
     const [row] = parseKaiwaSheetRows(wb, '1.Chăm sóc', 3);
     expect(row.isKaiwaCareOnly).toBe(true);
     expect(row.isKaiwaMasterOnly).toBe(false);
-    expect(row.externalId).toBe('420267559');
-    expect(row.fullName).toBe('LÂM QUỐC HÙNG');
+    expect(row.externalId).toBe('KAIWA_SAMPLE_01');
+    expect(row.fullName).toBe('Học viên mẫu Kaiwa 01');
     expect(row.packageCode).toBe('CKAI451030JP');
-    expect(row.programMetadata.attended_previous_years_raw).toBe('LÂM QUỐC HÙNG - Kaiwa 5 (24/06/2024) - 001');
+    expect(row.programMetadata.attended_previous_years_raw).toBe('Học viên mẫu Kaiwa 01 - Kaiwa 5 (24/06/2024) - 001');
     expect(row.attendedPreviousYears).toBe(0);
     expect(row.totalAttended).toBeNull();
     expect(row.studyReportUrl).toBe('https://docs.google.com/spreadsheets/d/1x1kTestSheetId/edit');
@@ -94,34 +92,25 @@ describe('approved workbook column mappings', () => {
     expect(row.careLogs[1].after_session_number).toBe(90);
   });
 
-  it('parses real sample files Sheet3_cham_buoi.xlsx (1.Chăm sóc) and Format báo cáo học tập JLPT.xlsx (Chuyên cần HV)', async () => {
-    const chamBuoiPath = path.resolve(__dirname, '../../../../../docs/data/import_data/Sheet3_cham_buoi.xlsx');
-    if (fs.existsSync(chamBuoiPath)) {
-      const wbChamSoc = await loadOptimizedWorkbook(fs.readFileSync(chamBuoiPath), ['1.Chăm sóc']);
-      const careRows = parseKaiwaSheetRows(wbChamSoc, '1.Chăm sóc', 3, 10);
-      expect(careRows.length).toBeGreaterThan(0);
-      expect(careRows[0].isKaiwaCareOnly).toBe(true);
-      expect(careRows[0].externalId).toBe('420267559');
-      expect(careRows[0].programMetadata.attended_previous_years_raw).toContain('LÂM QUỐC HÙNG');
-      expect(careRows[0].totalAttended).toBeNull();
-      expect(careRows[0].studyReportUrl).toContain('https://docs.google.com/spreadsheets/d/');
-    }
+  it('parses a JLPT study report workbook with a detected header and attendance totals', async () => {
+    const source = new ExcelJS.Workbook();
+    const sheet = source.addWorksheet('Chuyên cần HV');
+    sheet.getRow(4).values = ['Mã lớp', 'Họ và tên', 'Số buổi tham gia', 'Tổng số buổi đã điểm danh', 'Tỷ lệ tham gia'];
+    sheet.getRow(5).values = ['JLPT_SAMPLE_CLASS', 'JLPT Sample Student', 14, 14, 1];
 
-    const jlptReportPath = path.resolve(__dirname, '../../../../../docs/data/import_data/Format báo cáo học tập JLPT.xlsx');
-    if (fs.existsSync(jlptReportPath)) {
-      const wbJlptReport = await loadOptimizedWorkbook(fs.readFileSync(jlptReportPath), ['Chuyên cần HV']);
-      const parsedReport = parseJlptStudyReportWorkbook(wbJlptReport, 'Chuyên cần HV');
-      expect(parsedReport.sheetName).toBe('Chuyên cần HV');
-      expect(parsedReport.jlptChuyenCanRows).toBeDefined();
-      expect(parsedReport.jlptChuyenCanRows!.length).toBeGreaterThan(10);
-      const firstRow = parsedReport.jlptChuyenCanRows![0];
-      expect(firstRow.classCode).toBe('N2AVIP11001');
-      expect(firstRow.studentName).toBe('Lý Nhật Minh');
-      expect(firstRow.attendedSessions).toBe(14);
-      expect(firstRow.totalMarkedSessions).toBe(14);
-      expect(firstRow.attendanceRate).toBe(1);
-    }
-  }, 30000);
+    const workbook = await loadOptimizedWorkbook(Buffer.from(await source.xlsx.writeBuffer()), ['Chuyên cần HV']);
+    const report = parseJlptStudyReportWorkbook(workbook, 'Chuyên cần HV');
+    expect(report.sheetName).toBe('Chuyên cần HV');
+    expect(report.jlptChuyenCanRows).toEqual([
+      expect.objectContaining({
+        classCode: 'JLPT_SAMPLE_CLASS',
+        studentName: 'JLPT Sample Student',
+        attendedSessions: 14,
+        totalMarkedSessions: 14,
+        attendanceRate: 1,
+      }),
+    ]);
+  });
 
   it('uses aggregate JLPT cells only for reconciliation, not profile attendance persistence', () => {
     const wb = new ExcelJS.Workbook();

@@ -87,19 +87,19 @@ export const KAIWA_PROFILE_HEADERS: string[] = [
 
 export const KAIWA_PROFILE_TEST_ROWS: Array<Array<string | number>> = [
   [
-    '427901798', '2026-01-10', 'Nguyễn Thu Trang', 'HV mới', 'Đỗ Phú Sĩ', 'Nam', '0987654321', 'dophusi@gmail.com',
+    'KAIWA_SAMPLE_01', '2026-01-10', 'Sale mẫu 01', 'HV mới', 'Học viên mẫu Kaiwa 01', 'Nam', '0000000001', 'kaiwa-01@example.test',
     'Giao tiếp phản xạ N4', 'Đã hoàn thành', 'KW36', 'GV Việt + Nhật', 'N4', 36, '1-1', 'Học viên cần luyện phản xạ nhanh',
     '1998-05-14', 'Kỹ sư IT', 'CVHT01', 24, '2026-01-15', 'Đang học', '', '19:30', 'T2-T4-T6', 30,
-    '', '', '', 'Tuần', 'T2, T4, T6', 'Trần Thị Mai', 'GV102', 'BS8_3002', 2, 10,
+    '', '', '', 'Tuần', 'T2, T4, T6', 'Giáo viên mẫu 01', 'GV102', 'BS8_3002', 2, 10,
     'https://docs.google.com/spreadsheets/d/1example_kaiwa_report_1', 'HV mong muốn giao tiếp công sở', '2026-03-20', 'Không có',
     'B1: HV hào hứng, tốc độ nói vừa phải', 'B3: Đã quen cách học, phát âm tốt', 'B10: Tiến bộ rõ từ vựng bài 1-5',
     '', '', '', '', '', '', '', '', '', '', '', '', '', '', '2026-01-11', '01/2026', '2026-01-11',
   ],
   [
-    '427901799', '2026-02-01', 'Lê Minh Tuấn', 'HV combo', 'Nguyễn Ngọc Ánh', 'Nữ', '0912345678', 'ngocanh.jp@gmail.com',
+    'KAIWA_SAMPLE_02', '2026-02-01', 'Sale mẫu 02', 'HV combo', 'Học viên mẫu Kaiwa 02', 'Nữ', '0000000002', 'kaiwa-02@example.test',
     'Kaiwa thương mại N3', 'Đã hoàn thành', 'KW60', 'GV Nhật', 'N3', 60, '1-2', 'Ưu tiên lịch tối sau 20h',
     '2000-11-22', 'Nhân viên XNK', 'CVHT01', 52, '2026-02-05', 'Đang học', '', '20:30', 'T3-T5-T7', 30,
-    '', '', '', 'Tuần', 'T3, T5, T7', 'Takahashi Ken', 'GV205', 'KW_N3_202', 0, 8,
+    '', '', '', 'Tuần', 'T3, T5, T7', 'Giáo viên mẫu 02', 'GV205', 'KW_N3_202', 0, 8,
     'https://docs.google.com/spreadsheets/d/1example_kaiwa_report_2', 'HV chăm chỉ, chuẩn bị bài đầy đủ', '2026-03-25', 'Cần hỗ trợ thêm kính ngữ',
     'B1: GV khen phát âm tự nhiên', 'B3: Tương tác tốt với bạn cùng lớp', '',
     '', '', '', '', '', '', '', '', '', '', '', '', '', '', '2026-02-02', '02/2026', '2026-02-02',
@@ -197,7 +197,7 @@ export const KAIWA_STUDY_REPORT_HEADERS: string[] = [
 
 export const KAIWA_STUDY_REPORT_TEST_ROWS: Array<Array<string | number>> = [
   [
-    '427901798', 'Đỗ Phú Sĩ', 'BS8_3002', 'KW36', 'N4', 'GV102', 'Trần Thị Mai', 'CVHT01', 'Đang học',
+    'KAIWA_SAMPLE_01', 'Học viên mẫu Kaiwa 01', 'BS8_3002', 'KW36', 'N4', 'GV102', 'Giáo viên mẫu 01', 'CVHT01', 'Đang học',
     'Học viên đặt mục tiêu phỏng vấn công ty Nhật vào tháng 6/2026',
     'Chuẩn bị từ vựng tốt (8/10)', 'Tích cực đặt câu hỏi', 'Hiểu 85% nội dung bài 1',
     'Đã xem trước ngữ pháp', 'Phản xạ nhanh hơn buổi 1', 'Nắm chắc cấu trúc câu ngắn',
@@ -210,7 +210,7 @@ export const KAIWA_STUDY_REPORT_TEST_ROWS: Array<Array<string | number>> = [
     '', '', '', '', '', '',
   ],
   [
-    '427901799', 'Nguyễn Ngọc Ánh', 'KW_N3_202', 'KW60', 'N3', 'GV205', 'Takahashi Ken', 'CVHT01', 'Đang học',
+    'KAIWA_SAMPLE_02', 'Học viên mẫu Kaiwa 02', 'KW_N3_202', 'KW60', 'N3', 'GV205', 'Giáo viên mẫu 02', 'CVHT01', 'Đang học',
     'Học viên cần cải thiện kỹ năng đàm phán với khách hàng Nhật',
     'Đọc kỹ tài liệu trước giờ học', 'Còn hơi rụt rè khi nói câu dài', 'Hiểu bài tốt (80%)',
     'Chuẩn bị đầy đủ bài tập', 'Đã tự tin mở lời với GV bản xứ', 'Hiểu 90% tốc độ nói tự nhiên',
@@ -286,7 +286,7 @@ export const JLPT_PROFILE_HEADERS: string[] = [
 
 export const JLPT_PROFILE_TEST_ROWS: Array<Array<string | number>> = [
   [
-    '510200301', 'Phạm Hoàng Nam', 'Active', '2026-01-05', 'Lê Hoàng Long', 'Nam', '0978112233', 'hoanglong.jlpt@gmail.com',
+    'JLPT_SAMPLE_01', 'Sale mẫu 03', 'Active', '2026-01-05', 'Học viên mẫu JLPT 01', 'Nam', '0000000003', 'jlpt-01@example.test',
     '1-n', 'N3', 6800000, 'Hoàn thành', 'Đăng ký combo N3 mục tiêu kỳ thi T7/2026', '2026-01-12', 'Active', 'CVHT01',
     'JLPT_N3', '2026-01-12', 'Đang học', '19:30', 'T2-T4-T6', 'GV505', 'N3A110005', 'N3A110005',
     'HV học đều, đặt mục tiêu 120/180 điểm JLPT N3', '2026-03-18', '9.5/10', '', 'Chưa thi', 'Không có',
@@ -295,7 +295,7 @@ export const JLPT_PROFILE_TEST_ROWS: Array<Array<string | number>> = [
     'Kèm 1-1 ngữ pháp bài 12', '', '', 'Tiềm năng lên N2', 'N3A110005', '01/2026', 'Đã đăng ký T7/2026', 'Chưa thi',
   ],
   [
-    '510200302', 'Vũ Thị Lan', 'Active', '2026-01-08', 'Trần Minh Châu', 'Nữ', '0934556677', 'minhchau.tran@gmail.com',
+    'JLPT_SAMPLE_02', 'Sale mẫu 04', 'Active', '2026-01-08', 'Học viên mẫu JLPT 02', 'Nữ', '0000000004', 'jlpt-02@example.test',
     '1-n', 'N4', 5200000, 'Hoàn thành', 'Học viên du học kỳ tháng 10', '2026-01-15', 'Active', 'CVHT01',
     'JLPT_N4', '2026-01-15', 'Đang học', '20:00', 'T3-T5-T7', 'GV505', 'N4VIP16001', 'N4VIP16001',
     'HV đôi khi bận làm thêm tối T5, đã nhắc làm BTVN đầy đủ', '2026-03-22', '9.0/10', '', 'Chưa thi', 'Vắng 2 buổi tuần trước',
@@ -340,16 +340,16 @@ export const JLPT_CHUYEN_CAN_HEADERS: string[] = [
 
 export const JLPT_CHUYEN_CAN_TEST_ROWS: Array<Array<string | number>> = [
   [
-    'N3A110005', 'Lê Hoàng Long', 16, 17, '94%', 85.0, 16, 1, 'Bình thường', 0, 'Bình thường',
+    'N3A110005', 'Học viên mẫu JLPT 01', 16, 17, '94%', 85.0, 16, 1, 'Bình thường', 0, 'Bình thường',
     'HV chăm chỉ, điểm KT3 đạt 88/100', 'Đang học', 'CVHT01', 'N3-LuyenDe',
     'KT4 - Luyện đề thực chiến 2', 16, 1, 'KT5 - Luyện đề thực chiến 3', 17, 0,
-    '🔔 Sắp kiểm tra KT5 (hôm nay)', '510200301', 'GV505',
+    '🔔 Sắp kiểm tra KT5 (hôm nay)', 'JLPT_SAMPLE_01', 'GV505',
   ],
   [
-    'N4VIP16001', 'Trần Minh Châu', 11, 15, '73%', 73.0, 10, 2, '⚠ Vắng liên tiếp 2 buổi', 2, '⚠ Không làm BTVN 2 buổi',
+    'N4VIP16001', 'Học viên mẫu JLPT 02', 11, 15, '73%', 73.0, 10, 2, '⚠ Vắng liên tiếp 2 buổi', 2, '⚠ Không làm BTVN 2 buổi',
     'Đã gọi điện nhắc HV làm bù BTVN bài 13-14', 'Đang học', 'CVHT01', 'N4',
     'KT3 - N4 Đề ôn tập 2', 14, 1, 'KT4 - N4 Đề ôn tập 3', 20, 5,
-    '❗ Cần đôn đốc chuyên cần & BTVN', '510200302', 'GV505',
+    '❗ Cần đôn đốc chuyên cần & BTVN', 'JLPT_SAMPLE_02', 'GV505',
   ],
 ];
 
@@ -373,11 +373,11 @@ export const JLPT_DAILY_REPORT_HEADERS: string[] = [
 
 export const JLPT_DAILY_REPORT_TEST_ROWS: Array<Array<string | number>> = [
   [
-    '510200301', 'Lê Hoàng Long', 'N3A110005', 'N3', 'GV505', 'CVHT01', 15, '2026-03-10', 'O', 'Đã làm đủ (9/10)', 88,
+    'JLPT_SAMPLE_01', 'Học viên mẫu JLPT 01', 'N3A110005', 'N3', 'GV505', 'CVHT01', 15, '2026-03-10', 'O', 'Đã làm đủ (9/10)', 88,
     'Kính gửi PH/HV, buổi học ngày 10/03:\n- Nội dung: Ngữ pháp N3 bài 15 + Đọc hiểu đoạn ngắn\n- Ưu điểm: Nhớ từ vựng tốt, phát biểu tích cực\n- Nhược điểm: Cần đọc kỹ câu hỏi phần Dokkai.',
   ],
   [
-    '510200302', 'Trần Minh Châu', 'N4VIP16001', 'N4', 'GV505', 'CVHT01', 14, '2026-03-12', 'O', 'Chưa hoàn thành hết', 70,
+    'JLPT_SAMPLE_02', 'Học viên mẫu JLPT 02', 'N4VIP16001', 'N4', 'GV505', 'CVHT01', 14, '2026-03-12', 'O', 'Chưa hoàn thành hết', 70,
     'Kính gửi PH/HV, buổi học ngày 12/03:\n- Nội dung: Ôn tập ngữ pháp bài 28-30 & KT3\n- Ưu điểm: Nắm được ý nghĩa mẫu câu\n- Nhược điểm: Chưa làm BTVN phần nghe, cần hoàn thành bù trước thứ 3.',
   ],
 ];
@@ -424,14 +424,14 @@ export const RECONCILIATION_HEADERS: string[] = [
 export const RECONCILIATION_MATCHED_TEST_ROWS: Array<Array<string | number>> = [
   [
     'SS-2026-1001', 2026, 3, '2026-03-10', '19:30 - 20:00', 'KAIWA', '1-1', 'BS8_3002', 'BS8_3002', 12,
-    '427901798', 'Đỗ Phú Sĩ', 'KW36', 'GV102', 'Trần Thị Mai', 'CVHT01', 'Nguyễn Thị Hạnh',
-    'ATTENDED (Có mặt)', '427901798-Bài 12', 'HV phát âm tốt', '2026-03-10 20:05',
+    'KAIWA_SAMPLE_01', 'Học viên mẫu Kaiwa 01', 'KW36', 'GV102', 'Giáo viên mẫu 01', 'CVHT01', 'CS mẫu 01',
+    'ATTENDED (Có mặt)', 'KAIWA_SAMPLE_01-Bài 12', 'HV phát âm tốt', '2026-03-10 20:05',
     'ATTENDED (Có mặt)', '1', 'Đã xác nhận qua Zoom', '2026-03-10 20:30',
     'MATCHED (Khớp)', 'ATTENDED (Có mặt)', '1', 'Có (-1 buổi)', '', '', '',
   ],
   [
     'SS-2026-1002', 2026, 3, '2026-03-12', '19:30 - 21:00', 'JLPT', '1-n', 'N3A110005', 'N3A110005', 15,
-    '510200301', 'Lê Hoàng Long', 'JLPT_N3', 'GV505', 'Sato Yumi', 'CVHT01', 'Nguyễn Thị Hạnh',
+    'JLPT_SAMPLE_01', 'Học viên mẫu JLPT 01', 'JLPT_N3', 'GV505', 'Giáo viên mẫu 03', 'CVHT01', 'CS mẫu 01',
     'ATTENDED (Có mặt)', 'N3A110005-Bài 15', 'Làm bài KT đạt 88đ', '2026-03-12 21:10',
     'ABSENT_APPROVED_A (Nghỉ phép A)', 'A', 'CSKH ghi nhầm sang bạn cùng tên', '2026-03-12 21:20',
     'RESOLVED (Đã phân xử)', 'ATTENDED (Có mặt)', '1', 'Có (-1 buổi)', 'Admin Hệ thống', '2026-03-13 09:00',
@@ -442,14 +442,14 @@ export const RECONCILIATION_MATCHED_TEST_ROWS: Array<Array<string | number>> = [
 export const RECONCILIATION_CONFLICT_TEST_ROWS: Array<Array<string | number>> = [
   [
     'SS-2026-1045', 2026, 3, '2026-03-14', '20:30 - 21:00', 'KAIWA', '1-2', 'KW_N3_202', 'KW_N3_202', 8,
-    '427901799', 'Nguyễn Ngọc Ánh', 'KW60', 'GV205', 'Takahashi Ken', 'CVHT01', 'Nguyễn Thị Hạnh',
-    'ABSENT_UNAPPROVED_C (Nghỉ sai QĐ C)', '427901799-C', 'HV báo nghỉ sát giờ học 15 phút', '2026-03-14 21:02',
+    'KAIWA_SAMPLE_02', 'Học viên mẫu Kaiwa 02', 'KW60', 'GV205', 'Giáo viên mẫu 02', 'CVHT01', 'CS mẫu 01',
+    'ABSENT_UNAPPROVED_C (Nghỉ sai QĐ C)', 'KAIWA_SAMPLE_02-C', 'HV báo nghỉ sát giờ học 15 phút', '2026-03-14 21:02',
     'ABSENT_APPROVED_A (Nghỉ phép A)', 'A', 'HV nhắn Zalo xin nghỉ từ sáng nhưng CSKH báo muộn', '2026-03-14 21:15',
     'CONFLICT (Đang lệch)', 'Chờ phân xử', '?', 'Chờ chốt', '', '', 'Cần Admin xác minh thời điểm HV nhắn tin xin nghỉ trên Zalo',
   ],
   [
     'SS-2026-1046', 2026, 3, '2026-03-15', '20:00 - 21:30', 'JLPT', '1-n', 'N4VIP16001', 'N4VIP16001', 15,
-    '510200302', 'Trần Minh Châu', 'JLPT_N4', 'GV505', 'Sato Yumi', 'CVHT01', 'Nguyễn Thị Hạnh',
+    'JLPT_SAMPLE_02', 'Học viên mẫu JLPT 02', 'JLPT_N4', 'GV505', 'Giáo viên mẫu 03', 'CVHT01', 'CS mẫu 01',
     'ATTENDED (Có mặt)', 'N4VIP16001-Bài 15', 'HV vào muộn 10p', '2026-03-15 21:35',
     'Chưa chấm', '', '', '',
     'PENDING_CS (Chờ CSKH chấm)', 'Chờ đối soát', '?', 'Chờ chốt', '', '', 'Chờ CVHT01 đối chiếu điểm danh cuối ngày',
@@ -612,38 +612,38 @@ function buildAttendanceSheet(
 
   if (layout === 'KAIWA_CS') {
     const row3Fixed = [
-      '427901798', 'Đỗ Phú Sĩ', 'KW36', 'Giao tiếp phản xạ N4', 36, 'GV Việt + Nhật',
-      'dophusi@gmail.com', '1-1', 24, '2026-01-15', 'Đang học', '',
+      'KAIWA_SAMPLE_01', 'Học viên mẫu Kaiwa 01', 'KW36', 'Giao tiếp phản xạ N4', 36, 'GV Việt + Nhật',
+      'kaiwa-01@example.test', '1-1', 24, '2026-01-15', 'Đang học', '',
       '19:30', 'T2-T4-T6', 30, '', '', '', 'Tuần', 'T2, T4, T6',
-      'Trần Thị Mai', 'GV102', 'BS8_3002', 12, 10, 1, 0, 0,
+      'Giáo viên mẫu 01', 'GV102', 'BS8_3002', 12, 10, 1, 0, 0,
     ];
     const row4Fixed = [
-      '427901799', 'Nguyễn Ngọc Ánh', 'KW60', 'Kaiwa thương mại N3', 60, 'GV Nhật',
-      'ngocanh.jp@gmail.com', '1-2', 52, '2026-02-05', 'Đang học', '',
+      'KAIWA_SAMPLE_02', 'Học viên mẫu Kaiwa 02', 'KW60', 'Kaiwa thương mại N3', 60, 'GV Nhật',
+      'kaiwa-02@example.test', '1-2', 52, '2026-02-05', 'Đang học', '',
       '20:30', 'T3-T5-T7', 30, '', '', '', 'Tuần', 'T3, T5, T7',
-      'Takahashi Ken', 'GV205', 'KW_N3_202', 8, 8, 0, 1, 0,
+      'Giáo viên mẫu 02', 'GV205', 'KW_N3_202', 8, 8, 0, 1, 0,
     ];
     row3Fixed.forEach((v, i) => { r3.getCell(i + 1).value = v; });
     row4Fixed.forEach((v, i) => { r4.getCell(i + 1).value = v; });
   } else if (layout === 'JLPT_OR_FINAL') {
     if (programForData === 'KAIWA') {
       const row3Fixed = [
-        'BS8_3002', '427901798', 'Đỗ Phú Sĩ', 'Đang học', '19:30', '',
+        'BS8_3002', 'KAIWA_SAMPLE_01', 'Học viên mẫu Kaiwa 01', 'Đang học', '19:30', '',
         'CVHT01', 'T2-T4-T6', 30, 'GV102', 36, 12,
       ];
       const row4Fixed = [
-        'KW_N3_202', '427901799', 'Nguyễn Ngọc Ánh', 'Đang học', '20:30', '',
+        'KW_N3_202', 'KAIWA_SAMPLE_02', 'Học viên mẫu Kaiwa 02', 'Đang học', '20:30', '',
         'CVHT01', 'T3-T5-T7', 30, 'GV205', 60, 8,
       ];
       row3Fixed.forEach((v, i) => { r3.getCell(i + 1).value = v; });
       row4Fixed.forEach((v, i) => { r4.getCell(i + 1).value = v; });
     } else {
       const row3Fixed = [
-        'N3A110005', '510200301', 'Lê Hoàng Long', 'Đang học', '19:30', '',
+        'N3A110005', 'JLPT_SAMPLE_01', 'Học viên mẫu JLPT 01', 'Đang học', '19:30', '',
         'CVHT01', 'T2-T4-T6', 90, 'GV505', 48, 16,
       ];
       const row4Fixed = [
-        'N4VIP16001', '510200302', 'Trần Minh Châu', 'Đang học', '20:00', '',
+        'N4VIP16001', 'JLPT_SAMPLE_02', 'Học viên mẫu JLPT 02', 'Đang học', '20:00', '',
         'CVHT01', 'T3-T5-T7', 90, 'GV505', 38, 11,
       ];
       row3Fixed.forEach((v, i) => { r3.getCell(i + 1).value = v; });
@@ -651,8 +651,8 @@ function buildAttendanceSheet(
     }
   } else {
     // TEACHER (`2026 スケジュール`)
-    const row3Fixed = ['1-1', '427901798', 'Đỗ Phú Sĩ', 36, 24, '19:30 - 20:00'];
-    const row4Fixed = ['1-n', 'N3A110005', 'Lê Hoàng Long (Lớp N3A110005)', 48, 32, '19:30 - 21:00'];
+    const row3Fixed = ['1-1', 'KAIWA_SAMPLE_01', 'Học viên mẫu Kaiwa 01', 36, 24, '19:30 - 20:00'];
+    const row4Fixed = ['1-n', 'N3A110005', 'Học viên mẫu JLPT 01 (Lớp N3A110005)', 48, 32, '19:30 - 21:00'];
     row3Fixed.forEach((v, i) => { r3.getCell(i + 1).value = v; });
     row4Fixed.forEach((v, i) => { r4.getCell(i + 1).value = v; });
   }
@@ -677,10 +677,10 @@ function buildAttendanceSheet(
   const d4 = sampleDateCols[`${year}-01-22`];
 
   if (layout === 'TEACHER') {
-    if (d1) r3.getCell(d1).value = '427901798-Bài 1';
-    if (d2) r3.getCell(d2).value = '427901798-Bài 2';
-    if (d3) r3.getCell(d3).value = '427901798-A';
-    if (d4) r3.getCell(d4).value = '427901798-Bài 3';
+    if (d1) r3.getCell(d1).value = 'KAIWA_SAMPLE_01-Bài 1';
+    if (d2) r3.getCell(d2).value = 'KAIWA_SAMPLE_01-Bài 2';
+    if (d3) r3.getCell(d3).value = 'KAIWA_SAMPLE_01-A';
+    if (d4) r3.getCell(d4).value = 'KAIWA_SAMPLE_01-Bài 3';
 
     if (d1) r4.getCell(d1).value = 'N3A110005-Bài 1';
     if (d2) r4.getCell(d2).value = 'N3A110005-Bài 2';

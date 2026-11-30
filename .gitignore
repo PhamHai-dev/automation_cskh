@@ -23,3 +23,9 @@ backups/
 docs/khao-sat.zip
 docs/khao-sat/**/*.zip
 backend/out/
+
+# Local credentials and source workbooks
+/.tmp_token
+/backend/.test-token
+/jlpt-audit-latest.json
+/docs/data/import_data/*.xlsx
