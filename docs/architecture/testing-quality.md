@@ -64,6 +64,8 @@ và review migration.
 - responsive check desktop/tablet/mobile
 - loading/empty/error state check
 
+Chạy `npm run lint` trong từng package với Node.js 22.13 trở lên trên dòng 22 LTS. ESLint áp dụng bộ quy tắc JavaScript, TypeScript và React Hooks. Mỗi `eslint-suppressions.json` chỉ ghi số lỗi đã có theo tệp và quy tắc. Khi sửa một lỗi trong danh sách, chạy `npm run lint -- --prune-suppressions` ở package đó và commit phần thay đổi của danh sách cùng bản sửa.
+
 ## 5. Permission test bắt buộc
 
 Không chỉ test UI ẩn button. Test backend:

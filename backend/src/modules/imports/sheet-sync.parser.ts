@@ -4,7 +4,7 @@ import { classifyClassModel } from './model-mapper';
 import { detectJlptMonthBlocks } from './attendance-sheet.util';
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const JSZip = require('jszip');
 
 /**

@@ -7,7 +7,7 @@
     "start": "node dist/server.js",
     "dev": "node ./node_modules/ts-node-dev/lib/bin.js --respawn --transpile-only src/server.ts",
     "build": "node ./node_modules/typescript/bin/tsc",
-    "lint": "eslint . --ext .ts",
+    "lint": "eslint . --max-warnings 0 --report-unused-disable-directives",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
     "test": "node ./node_modules/jest/bin/jest.js",
     "test:coverage": "node ./node_modules/jest/bin/jest.js --coverage",
@@ -40,6 +40,7 @@
     "zod": "^3.22.2"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@faker-js/faker": "^10.6.0",
     "@types/bcrypt": "^6.0.0",
     "@types/cookie-parser": "^1.4.10",
@@ -51,6 +52,10 @@
     "@types/node": "^20.5.9",
     "@types/qrcode": "1.5.6",
     "@types/supertest": "^7.2.1",
+    "@typescript-eslint/eslint-plugin": "8.74.0",
+    "@typescript-eslint/parser": "8.74.0",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
     "jest": "^30.5.1",
     "prisma": "^5.0.0",
     "socket.io-client": "4.8.3",

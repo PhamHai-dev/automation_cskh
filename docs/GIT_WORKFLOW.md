@@ -158,6 +158,13 @@ git push origin --delete feature/ten-tinh-nang   # remote
 3. Ưu tiên giữ **logic của `main`** trừ khi nhánh của bạn sửa đúng lỗi đó.
 4. Sau khi giải quyết xong, chạy lại checklist Section 5.
 
+### Sao lưu và thử khôi phục MySQL
+
+1. Xác nhận host, tên database đích và trạng thái migration bằng `npx prisma migrate status` trong `backend/`. Nếu có migration lỗi hoặc schema sửa thủ công, đối chiếu trước khi chạy tiếp.
+2. Tạm dừng các tiến trình ghi vào database. Dùng công cụ backup của dịch vụ hoặc `mysqldump --single-transaction --quick --no-tablespaces --routines --triggers --events --result-file=<backup.sql> <database>`. Đọc thông tin kết nối từ cấu hình riêng của máy triển khai. Lưu bản dump ở nơi giới hạn truy cập, ngoài Git.
+3. Khôi phục dump vào database kiểm thử riêng bằng tài khoản có quyền trên database đó. Đối chiếu lịch sử `_prisma_migrations`, số bản ghi chính và mẫu giá trị của `end_hold_week`, `end_hold_year`, `handover_month`, `renewal_deadline` trên `enrollments` và `duration_minutes` trên `class_schedules` nếu các cột còn tồn tại.
+4. Khi đã xác minh bản sao, chạy `npx prisma migrate deploy` với cấu hình database đích. Xác minh trạng thái migration, số bản ghi chính và endpoint `/health` trước khi mở lại lưu lượng. Nếu cần phục hồi, dùng bản dump đã kiểm chứng vì migration xóa cột không thể khôi phục giá trị cũ bằng DDL.
+
 ## 8. Câu hỏi thường gặp
 
 **Q: `git push` bị treo?**

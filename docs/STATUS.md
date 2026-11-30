@@ -1,5 +1,11 @@
 # Project Status
 
+## Kiểm tra sau tích hợp — 2026-11-30
+
+- Khôi phục `npm run lint` cho cả hai package bằng ESLint và danh sách lỗi có sẵn theo tệp/quy tắc. Lint thất bại khi số lỗi của một quy tắc trong tệp vượt số đã ghi nhận.
+- Diễn tập sao lưu MySQL trước migration xóa cột. Đã khôi phục database khác từ bản dump và đối chiếu giá trị của cả năm cột cũ. Database nguồn thử nghiệm tiếp tục nâng cấp đủ 30 migration và giữ bản ghi ghi danh đã dùng để đối chiếu.
+- Hiện chưa có môi trường production. Quy trình backup/restore cho lần triển khai sau nằm trong [Git workflow](GIT_WORKFLOW.md#sao-lưu-và-thử-khôi-phục-mysql).
+
 ## Tích hợp develop vào main — 2026-11-30
 
 - Migration `20261113064000_add_sheet_sync_history_prerequisites` bổ sung bảng và cột còn thiếu trước khi chuỗi migration cũ tạo index và khóa ngoại. Migration `20261130000000_add_enrollment_class_status_index` đồng bộ chỉ mục còn thiếu với Prisma schema.

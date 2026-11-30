@@ -350,7 +350,6 @@ export const AttendanceReconciliationPage: React.FC = () => {
 
   useEffect(() => {
     refreshAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshAll]);
 
   const handleDateChange = (start: string, end: string) => {

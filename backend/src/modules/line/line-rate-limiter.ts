@@ -104,7 +104,7 @@ export class LineRateLimiter {
       this.redisChecked = true;
       try {
         // Lazy-load redis-connection so unit tests without .env don't trigger env.ts process.exit
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { getRedisClient } = require('../../shared/queue/redis-connection');
         this.redis = getRedisClient();
         if (this.redis) log.info('LINE rate limiter using Redis backing');

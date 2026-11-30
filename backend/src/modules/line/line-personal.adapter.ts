@@ -42,7 +42,7 @@ export function createProxyFetch(
 ): ((input: any, init?: any) => Promise<any>) | undefined {
   if (!proxyUrl || !proxyUrl.trim()) return undefined;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { ProxyAgent } = require('undici');
     const dispatcher = new ProxyAgent({ uri: proxyUrl.trim(), allowH2: true, requestTls: { allowH2: true } });
     signal?.addEventListener('abort', () => {
