@@ -48,6 +48,9 @@ router.post('/sheet-backup/configs/bulk-links', requireRoles(['ADMIN', 'MANAGE']
 router.get('/sheet-backup/history', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.getSheetBackupHistory);
 router.put('/sheet-backup/configs/:id', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']), controller.updateSheetBackupConfig);
 router.delete('/sheet-backup/configs/:id', requireRoles(['ADMIN', 'MANAGE']), controller.deleteSheetBackupConfig);
+router.post('/sheet-backup/configs/:id/jlpt-preview', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.previewJlptBackup);
+router.get('/sheet-backup/configs/:id/jlpt-layout', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.getJlptBackupLayout);
+router.put('/sheet-backup/configs/:id/jlpt-layout', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.saveJlptBackupLayout);
 router.post('/sheet-backup/configs/:id/run', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']), controller.runSheetBackupForConfig);
 router.post('/sheet-backup/run-all', requireRoles(['ADMIN', 'MANAGE']), controller.runAllSheetBackups);
 router.get('/sheet-backup/configs/:id/download', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']), controller.downloadSheetBackup);

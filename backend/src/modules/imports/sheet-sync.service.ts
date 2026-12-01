@@ -75,9 +75,10 @@ export interface SheetSyncPreviewItem {
   fullName?: string;
   classCode: string | null;
   programType: string;
-  entityType: 'StudentEnrollment' | 'Attendance' | 'StudyReport';
-  action: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID';
-  classification?: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID';
+  entityType: 'StudentEnrollment' | 'Attendance' | 'StudyReport' | 'JlptLearningLog';
+  sourceContext?: Record<string, unknown>;
+  action: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID' | 'UNCHANGED';
+  classification?: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID' | 'UNCHANGED';
   defaultSelected: boolean;
   summaryText: string;
   fieldDiffs: SheetSyncFieldDiff[];
@@ -256,6 +257,9 @@ interface CachedPreviewSession {
   warnings: string[];
   items: SheetSyncPreviewItem[];
   discoveredReportLinks: DiscoveredStudyReportLink[];
+  actorId?: number;
+  configFingerprint?: string;
+  jlptPreview?: Awaited<ReturnType<JlptWorkbookService['previewLegacySync']>>;
 }
 
 const SERVICE_ACCOUNT_SETTING_KEY = 'GOOGLE_SERVICE_ACCOUNT_JSON';
@@ -1662,6 +1666,8 @@ export class SheetSyncService {
    */
   public async updateConfig(idOrCode: string, dto: UpdateSyncConfigDTO, userId?: number) {
     const existing = await this.findConfigByIdOrCode(idOrCode);
+    if (existing.last_status === 'SYNCING') throw new AppError(409, 'Không sửa cấu hình khi đang đồng bộ');
+    if ((dto.flow_type || existing.flow_type) === 'JLPT_LEARNING_LOG' && (dto.program_type || existing.program_type) !== 'JLPT') throw new AppError(400, 'NKHT chỉ áp dụng cho JLPT');
     const upperCode = existing.code.toUpperCase();
 
     if (dto.source_type === 'GOOGLE_SHEET' || dto.source_type === 'LOCAL_FILE') {
@@ -1829,7 +1835,9 @@ export class SheetSyncService {
       .filter((t): t is string => Boolean(t));
 
     const wantedSet = new Set(preferredSheets.map((s) => s.trim().toLowerCase()));
-    let sheetsToFetch = availableTitles.filter((t) => wantedSet.has(t.trim().toLowerCase()));
+    let sheetsToFetch = preferredSheets.length === 0
+      ? availableTitles
+      : availableTitles.filter((t) => wantedSet.has(t.trim().toLowerCase()));
     if (sheetsToFetch.length === 0) {
       sheetsToFetch = availableTitles.slice(0, 3);
     }
@@ -1938,11 +1946,12 @@ export class SheetSyncService {
         );
       } catch (err: any) {
         if (err instanceof AppError) throw err;
+        if (config.flow_type === 'JLPT_LEARNING_LOG') throw new AppError(502, 'Không đọc được Google Sheet NKHT; không dùng file local thay cho nguồn bị lỗi.');
         log.warn(`Failed to download Google Sheet (${sheetId}), falling back to local file`, {
           error: err?.message || String(err),
         });
       }
-    } else if (config.source_type === 'GOOGLE_SHEET' && !config.local_file_path) {
+    } else if (config.source_type === 'GOOGLE_SHEET' && (!config.local_file_path || config.flow_type === 'JLPT_LEARNING_LOG')) {
       throw new AppError(400, 'Vui lòng nhập Link Google Sheet hợp lệ');
     }
 
@@ -2010,6 +2019,7 @@ export class SheetSyncService {
       sync_year?: number | null;
       filter_config?: SyncFilterConfig;
       limit?: number;
+      actorId?: number;
     }
   ): Promise<SheetSyncPreviewResponse> {
     const config = await this.findConfigByIdOrCode(idOrCode);
@@ -2024,6 +2034,7 @@ export class SheetSyncService {
 
     const flowType = (config.flow_type || 'STUDENT_MASTER').toUpperCase() as SyncFlowType;
     const programType = (config.program_type?.toUpperCase() === 'JLPT' ? 'JLPT' : 'KAIWA') as 'JLPT' | 'KAIWA';
+    this.assertLegacyTeacherFlow(config);
 
     const effectiveSyncYear =
       options?.sync_year !== undefined
@@ -2047,7 +2058,18 @@ export class SheetSyncService {
 
     let session: CachedPreviewSession;
 
-    if (flowType === 'STUDENT_MASTER') {
+    if (flowType === 'JLPT_LEARNING_LOG') {
+      if (!effectiveSyncYear) throw new AppError(400, 'Cần chọn năm lịch NKHT trong cấu hình hoặc preview');
+      const jlptPreview = await new JlptWorkbookService().previewLegacySync(buffer, effectiveSyncYear, {
+        months: effectiveFilter.months, targetClassCode: config.target_class_code, targetExternalId: config.target_student_external_id, targetTeacherCode: config.target_teacher_code,
+      });
+      session = { previewToken: crypto.randomBytes(24).toString('hex'), configId: config.id, configCode: config.code,
+        createdAtMs: Date.now(), syncYear: effectiveSyncYear, filterConfig: effectiveFilter,
+        sheetName: 'NKHT + Lịch năm', fileHash, sourceLabel, totalRowsScanned: jlptPreview.totalCells,
+        filteredOutCount: jlptPreview.filteredOutCount, unchangedCount: jlptPreview.unchangedCount,
+        warnings: jlptPreview.warnings, items: jlptPreview.items, discoveredReportLinks: [], jlptPreview,
+        actorId: options?.actorId, configFingerprint: this.jlptConfigFingerprint(config) };
+    } else if (flowType === 'STUDENT_MASTER') {
       session = await this.buildStudentMasterPreview(
         config,
         workbook,
@@ -3470,6 +3492,11 @@ export class SheetSyncService {
     const startMs = Date.now();
     const config = await this.findConfigByIdOrCode(idOrCode);
     const triggerType: 'MANUAL' | 'AUTO' = options?.triggerType || 'MANUAL';
+    this.assertLegacyTeacherFlow(config);
+    if (config.flow_type === 'JLPT_LEARNING_LOG') return this.commitJlptPreview(config, options);
+    if (Array.isArray(options?.selectedItemKeys) && options.selectedItemKeys.length === 0) {
+      throw new AppError(400, 'Chưa chọn mục đồng bộ');
+    }
 
     let session = options?.previewToken ? previewCache.get(options.previewToken) : undefined;
     if (!session || session.configId !== config.id) {
@@ -4780,6 +4807,7 @@ export class SheetSyncService {
     const mode: 'DELTA' | 'FULL' = forceFullSync ? 'FULL' : 'DELTA';
     const flowType = (config.flow_type || 'STUDENT_MASTER').toUpperCase() as SyncFlowType;
 
+    this.assertLegacyTeacherFlow(config);
     if (flowType === 'JLPT_LEARNING_LOG') {
       return this.syncJlptLearningLog(config, { ...options, triggerType });
     }
@@ -5389,7 +5417,7 @@ export class SheetSyncService {
         flowType: run.flow_type,
         programType: run.program_type,
         triggerType: run.trigger_type,
-        mode: 'DELTA',
+        mode: run.flow_type === 'JLPT_LEARNING_LOG' ? 'FULL' : 'DELTA',
         status: run.status,
         syncYear: run.sync_year,
         filterSnapshot: run.filter_snapshot,
@@ -5412,6 +5440,7 @@ export class SheetSyncService {
         totalRowsScanned: run.total_rows,
         createdCount: run.created_count,
         updatedCount: run.updated_count,
+        conflictCount: run.conflict_count,
         failedOrSkippedCount: run.failed_count + run.conflict_count,
         rolledBackCount: run.rolled_back_count,
         remainingAppliedCount,
@@ -5510,6 +5539,7 @@ export class SheetSyncService {
     if (!run) {
       throw new AppError(404, `Không tìm thấy phiên đồng bộ #${runId}`);
     }
+
     if (!options?.actorId) throw new AppError(401, 'Không xác định được người thực hiện');
     const rollbackActor = await prisma.user.findUnique({
       where: { id: options.actorId },
@@ -5523,6 +5553,9 @@ export class SheetSyncService {
       },
       run.config_id,
     );
+    if (run.flow_type === 'JLPT_LEARNING_LOG' || run.items.some((item) => item.entity_type === 'JlptLearningLog')) {
+      throw new AppError(409, 'Chưa hỗ trợ hoàn tác NKHT an toàn; không có dữ liệu nào được hoàn tác.');
+    }
 
     const wantedIds =
       Array.isArray(options?.itemIds) && options!.itemIds.length > 0
@@ -5775,68 +5808,136 @@ export class SheetSyncService {
     };
   }
 
-  private async syncJlptLearningLog(
-    config: any,
-    options?: { actorId?: number; triggerType?: 'MANUAL' | 'AUTO' }
-  ): Promise<SheetSyncResult> {
+  private assertLegacyTeacherFlow(config: any) {
+    if (config.program_type === 'JLPT' && config.flow_type === 'TEACHER_ATTENDANCE') {
+      throw new AppError(409, 'Điểm danh GV JLPT phải đọc NKHT cá nhân, không suy ra từ lịch lớp. ADMIN cần đổi loại cấu hình sang Nhật ký học tập JLPT và xem trước lại.');
+    }
+  }
+
+  private jlptConfigFingerprint(config: any): string {
+    return this.sha256(Buffer.from(JSON.stringify({ id: config.id, flow: config.flow_type, program: config.program_type,
+      source: config.source_type, url: config.spreadsheet_url, path: config.local_file_path, year: config.sync_year,
+      filters: config.filter_config, student: config.target_student_external_id, class: config.target_class_code,
+      teacher: config.target_teacher_code })));
+  }
+
+  public async validateJlptReviewSource(source: Record<string, unknown>): Promise<void> {
+    const config = await this.findConfigByIdOrCode(String(source.source_config_id));
+    if (config.flow_type !== 'JLPT_LEARNING_LOG' || config.last_status === 'SYNCING'
+      || this.jlptConfigFingerprint(config) !== source.source_config_fingerprint) {
+      throw new AppError(409, 'Cấu hình nguồn đã đổi hoặc đang đồng bộ; xem trước/đồng bộ lại trước khi duyệt.');
+    }
+    const sourceMap = await this.getSourceTypeMap();
+    const { buffer } = await this.loadWorkbookBuffer({ ...config, source_type: this.resolveConfigSourceType(config, sourceMap) });
+    const preview = await new JlptWorkbookService().previewLegacySync(buffer, Number(source.source_sync_year), {
+      months: source.source_months as number[] | undefined, targetClassCode: config.target_class_code,
+      targetExternalId: config.target_student_external_id, targetTeacherCode: config.target_teacher_code,
+    });
+    const current = preview.items.find((item) => item._payload?.field.field === 'teacher_status'
+      && item.sourceContext?.enrollment_class_id === source.enrollment_class_id
+      && item.sourceContext?.class_session_id === source.class_session_id);
+    if (preview.errors.length || !current?._payload?.pending
+      || current.sourceContext?.raw_attendance !== source.raw_attendance
+      || current.sourceContext?.source_note !== source.source_note
+      || current.sourceContext?.date !== source.date || current.sourceContext?.start_time !== source.start_time
+      || current.sourceContext?.session_number !== source.session_number) {
+      throw new AppError(409, 'Ô NKHT hoặc lịch nguồn đã đổi/không còn hợp lệ; đồng bộ lại trước khi duyệt.');
+    }
+  }
+
+  private async commitJlptPreview(config: any, options?: {
+    previewToken?: string; selectedItemKeys?: string[]; actorId?: number; sync_year?: number | null; filter_config?: SyncFilterConfig;
+  }) {
+    const cached = options?.previewToken ? previewCache.get(options.previewToken) : undefined;
+    if (!options?.actorId || !cached?.jlptPreview || cached.configId !== config.id || cached.actorId !== options.actorId
+      || Date.now() - cached.createdAtMs > PREVIEW_CACHE_TTL_MS
+      || cached.configFingerprint !== this.jlptConfigFingerprint(config)
+      || (options?.sync_year != null && options.sync_year !== cached.syncYear)
+      || (options?.filter_config && JSON.stringify(options.filter_config) !== JSON.stringify(cached.filterConfig))) {
+      throw new AppError(409, 'Preview không còn hợp lệ hoặc cấu hình/người thực hiện đã đổi; xem trước lại.');
+    }
+    if (!Array.isArray(options?.selectedItemKeys) || !options.selectedItemKeys.length) throw new AppError(400, 'Chưa chọn mục đồng bộ');
+    const sourceMap = await this.getSourceTypeMap();
+    const { buffer } = await this.loadWorkbookBuffer({ ...config, source_type: this.resolveConfigSourceType(config, sourceMap) });
+    if (this.sha256(buffer) !== cached.fileHash) throw new AppError(409, 'Sheet đã thay đổi; xem trước lại.');
+    const service = new JlptWorkbookService();
+    const fresh = await service.previewLegacySync(buffer, cached.syncYear!, { months: cached.filterConfig.months,
+      targetClassCode: config.target_class_code, targetExternalId: config.target_student_external_id, targetTeacherCode: config.target_teacher_code });
+    if (fresh.fingerprint !== cached.jlptPreview.fingerprint) throw new AppError(409, 'Dữ liệu Web đã thay đổi; xem trước lại.');
+    const result = await this.executeJlptSync({ ...config, filter_config: cached.filterConfig }, fresh, options.selectedItemKeys, options.actorId, 'MANUAL', buffer, cached.syncYear!, cached.configFingerprint);
+    previewCache.delete(cached.previewToken);
+    return { ...result, status: result.failedCount ? 'PARTIAL' : 'SUCCESS', appliedCount: result.updatedCount,
+      skippedCount: Math.max(0, fresh.items.length - result.updatedCount), summary: result };
+  }
+
+  private async executeJlptSync(config: any, preview: Awaited<ReturnType<JlptWorkbookService['previewLegacySync']>>,
+    keys: string[], actorId: number | undefined, triggerType: 'MANUAL' | 'AUTO', buffer: Buffer, year: number, configFingerprint?: string): Promise<SheetSyncResult> {
+    const actor = actorId ? await prisma.user.findUnique({ where: { id: actorId }, select: { id: true, roles: true, active: true } })
+      : await prisma.user.findFirst({ where: { active: true, roles: { array_contains: ['ADMIN'] } }, orderBy: { id: 'asc' }, select: { id: true, roles: true, active: true } });
+    if (!actor?.active || !Array.isArray(actor.roles) || !actor.roles.includes('ADMIN')) throw new AppError(403, 'Cần ADMIN hợp lệ để chạy sync NKHT');
+    const locked = await prisma.googleSheetSyncConfig.updateMany({ where: { id: config.id, OR: [{ last_status: null }, { last_status: { not: 'SYNCING' } }] }, data: { last_status: 'SYNCING', last_error: null } });
+    if (!locked.count) throw new AppError(409, 'Cấu hình đang đồng bộ; không chạy chồng phiên.');
     const startedAt = Date.now();
-    const triggerType = options?.triggerType || 'MANUAL';
-    const actorId = options?.actorId || config.default_cs_id || 1;
-    const syncYear = config.sync_year || new Date().getUTCFullYear();
-    const sourceTypeMap = await this.getSourceTypeMap();
-    const effectiveSourceType = this.resolveConfigSourceType(config, sourceTypeMap);
-    const { buffer } = await this.loadWorkbookBuffer({ ...config, source_type: effectiveSourceType });
-    await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: { last_status: 'SYNCING', last_error: null } });
-    const run = await prisma.googleSheetSyncRun.create({
-      data: {
-        config_id: config.id,
-        config_code: config.code,
-        config_name: config.name,
-        flow_type: 'JLPT_LEARNING_LOG',
-        program_type: 'JLPT',
-        trigger_type: triggerType,
-        status: 'SUCCESS',
-        sync_year: syncYear,
-        triggered_by_id: options?.actorId || null,
-      },
-    });
-    const runItem = await prisma.googleSheetSyncRunItem.create({
-      data: {
-        run_id: run.id,
-        entity_type: 'JlptLearningLog',
-        action: 'UPDATE',
-        status: 'APPLIED',
-        summary_text: 'Đồng bộ tuyệt đối workbook NKHT JLPT',
-      },
-    });
+    let run: { id: number } | undefined;
+    let committed: { updatedFields: number; taskCount: number; unchangedCount: number } | undefined;
     try {
-      const result = await new JlptWorkbookService().syncAbsolute(buffer, syncYear, actorId, runItem.id);
-      const durationMs = Math.max(1, Date.now() - startedAt);
+      run = await prisma.googleSheetSyncRun.create({ data: { config_id: config.id, config_code: config.code,
+        config_name: config.name, flow_type: 'JLPT_LEARNING_LOG', program_type: 'JLPT', trigger_type: triggerType,
+        status: 'SUCCESS', sync_year: year, filter_snapshot: config.filter_config || Prisma.DbNull, triggered_by_id: actor.id } });
+      if (preview.errors.length) throw new AppError(409, preview.errors.join('; '));
+      const applied = keys.length ? await new JlptWorkbookService().applyLegacySync(preview, keys, actor.id, run.id, {
+        source_config_id: config.id, source_config_fingerprint: configFingerprint || this.jlptConfigFingerprint(config),
+        source_sync_year: year, source_months: (config.filter_config as SyncFilterConfig)?.months,
+      })
+        : { updatedFields: 0, taskCount: 0, unchangedCount: preview.unchangedCount };
+      committed = applied;
+      if (!keys.length) {
+        for (const invalid of preview.items.filter((item) => item.action === 'INVALID')) {
+          await prisma.googleSheetSyncRunItem.create({ data: { run_id: run.id, row_number: invalid.rowNumber || 0,
+            external_id: invalid.externalId || '', student_name: invalid.studentName || '', class_code: invalid.classCode || null,
+            entity_type: 'JlptLearningLog', action: 'INVALID', status: 'FAILED', summary_text: invalid.summaryText,
+            error_message: (invalid.errors || []).join('; '), field_diffs: [], after_snapshot: invalid.sourceContext || {} } });
+        }
+      }
       const completedAt = new Date();
-      await prisma.googleSheetSyncRunItem.update({
-        where: { id: runItem.id },
-        data: {
-          summary_text: `Đã cập nhật ${result.updatedFields} trường; tạo ${result.taskCount} mục chờ chuẩn hóa`,
-          field_diffs: [{ field: 'updated_fields', label: 'Số trường cập nhật', before: 0, after: result.updatedFields }] as unknown as Prisma.InputJsonValue,
-          after_snapshot: result as unknown as Prisma.InputJsonValue,
-        },
-      });
-      await prisma.googleSheetSyncRun.update({
-        where: { id: run.id },
-        data: { status: 'SUCCESS', total_rows: result.totalCells, updated_count: result.updatedFields, conflict_count: result.taskCount, duration_ms: durationMs, completed_at: completedAt },
-      });
-      const summary: SheetSyncResult = { runId: run.id, code: config.code, programType: 'JLPT', flowType: 'JLPT_LEARNING_LOG', skipped: false, totalRows: result.totalCells, unchangedRows: 0, createdCount: 0, updatedCount: result.updatedFields, conflictCount: result.taskCount, failedCount: 0, byCvht: {}, syncedAt: completedAt.toISOString(), durationMs, triggerType, mode: 'FULL' };
-      await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: { last_synced_at: completedAt, last_status: 'SUCCESS', last_summary: summary as unknown as Prisma.InputJsonValue, last_error: null, last_file_hash: this.sha256(buffer) } });
-      await prisma.auditLog.create({ data: { user_id: actorId, action: 'JLPT_GOOGLE_SHEET_ABSOLUTE_SYNC', entity_type: 'GoogleSheetSyncRun', entity_id: String(run.id), after_data: summary as unknown as Prisma.InputJsonValue } });
-      return summary;
+      const invalidCount = preview.items.filter((item) => item.action === 'INVALID').length;
+      const outcome = invalidCount ? 'PARTIAL_FAILED' : 'SUCCESS';
+      const result: SheetSyncResult = { runId: run.id, code: config.code, programType: 'JLPT', flowType: 'JLPT_LEARNING_LOG',
+        skipped: false, totalRows: preview.totalCells, unchangedRows: applied.unchangedCount, createdCount: 0,
+        updatedCount: applied.updatedFields, conflictCount: applied.taskCount, failedCount: invalidCount, byCvht: {},
+        syncedAt: completedAt.toISOString(), durationMs: Date.now() - startedAt, triggerType, mode: 'FULL' };
+      await prisma.googleSheetSyncRun.update({ where: { id: run.id }, data: { status: outcome, total_rows: preview.totalCells,
+        failed_count: invalidCount,
+        updated_count: applied.updatedFields, unchanged_count: applied.unchangedCount, conflict_count: applied.taskCount,
+        duration_ms: result.durationMs, completed_at: completedAt } });
+      await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: { last_status: outcome, last_error: invalidCount ? `${invalidCount} mục lỗi đã bị loại khỏi đồng bộ` : null,
+        last_synced_at: completedAt, last_summary: result as unknown as Prisma.InputJsonValue, last_file_hash: this.sha256(buffer) } });
+      return result;
     } catch (error: any) {
-      const completedAt = new Date();
-      const message = error?.message || String(error);
-      await prisma.googleSheetSyncRunItem.update({ where: { id: runItem.id }, data: { status: 'FAILED', error_message: message } });
-      await prisma.googleSheetSyncRun.update({ where: { id: run.id }, data: { status: 'FAILED', failed_count: 1, error_message: message, duration_ms: Math.max(1, Date.now() - startedAt), completed_at: completedAt } });
-      await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: { last_synced_at: completedAt, last_status: 'FAILED', last_error: message, last_file_hash: null } });
+      const status = committed ? 'PARTIAL_FAILED' : 'FAILED';
+      const message = committed
+        ? `Dữ liệu sync đã commit (${committed.updatedFields} trường, ${committed.taskCount} mục chờ duyệt), nhưng lưu tổng kết thất bại. Cần đối soát lịch sử/Web và preview lại; không chạy lại mù quáng. Chi tiết: ${error.message}`
+        : error.message;
+      // Best effort: a reporting outage must not hide the original/committed outcome.
+      if (run) await prisma.googleSheetSyncRun.update({ where: { id: run.id }, data: { status, failed_count: 1,
+        ...(committed ? { updated_count: committed.updatedFields, unchanged_count: committed.unchangedCount, conflict_count: committed.taskCount } : {}),
+        error_message: message, completed_at: new Date() } }).catch((reportError: any) => log.error('Cannot persist JLPT sync failure outcome', { runId: run!.id, error: reportError.message }));
+      await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: { last_status: status, last_error: message } })
+        .catch((reportError: any) => log.error('Cannot persist JLPT sync config failure outcome', { configId: config.id, error: reportError.message }));
+      if (committed) throw new AppError(502, message);
       throw error;
     }
+  }
+
+  private async syncJlptLearningLog(config: any, options?: { actorId?: number; triggerType?: 'MANUAL' | 'AUTO' }): Promise<SheetSyncResult> {
+    if (options?.triggerType !== 'AUTO') throw new AppError(409, 'NKHT thủ công phải đi qua Xem trước rồi Xác nhận.');
+    const sourceMap = await this.getSourceTypeMap();
+    const { buffer } = await this.loadWorkbookBuffer({ ...config, source_type: this.resolveConfigSourceType(config, sourceMap) });
+    const year = config.sync_year;
+    if (!year) throw new AppError(400, 'Cần cấu hình năm lịch NKHT trước khi bật đồng bộ tự động');
+    const preview = await new JlptWorkbookService().previewLegacySync(buffer, year, { months: (config.filter_config as SyncFilterConfig)?.months,
+      targetClassCode: config.target_class_code, targetExternalId: config.target_student_external_id, targetTeacherCode: config.target_teacher_code });
+    return this.executeJlptSync(config, preview, preview.items.filter((item) => item.action !== 'INVALID').map((item) => item.itemKey), options.actorId, 'AUTO', buffer, year);
   }
 
   /**

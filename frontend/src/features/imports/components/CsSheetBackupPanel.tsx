@@ -19,6 +19,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { SheetBackupAdminConfigCard } from '../../../pages/admin/components/SheetBackupAdminConfigCard';
 import { BackupConfigModal } from './BackupConfigModal';
+import { JlptBackupPreviewModal } from './JlptBackupPreviewModal';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -80,6 +81,7 @@ const FLOW_TABS: Array<{
 
 function classifyBackupFlow(programType?: string): Exclude<BackupFlowGroup, 'ALL'> {
   const pt = String(programType || '').toUpperCase();
+  if (pt === 'TEACHER_JLPT') return 'TEACHER';
   if (pt.startsWith('ADMIN_')) return 'ADMIN';
   if (pt.startsWith('REPORT_')) return 'REPORT';
   if (pt === 'TEACHER' || pt.startsWith('GV:')) return 'TEACHER';
@@ -546,7 +548,9 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
     }
   };
 
+  const [jlptPreviewConfig, setJlptPreviewConfig] = useState<CsSheetBackupConfigItem | null>(null);
   const handleRunOne = async (cfg: CsSheetBackupConfigItem) => {
+    if (cfg.program_type === 'TEACHER_JLPT') { setJlptPreviewConfig(cfg); return; }
     try {
       setRunningId(String(cfg.id));
       const summary = await importsApi.runSheetBackup(cfg.id, {
@@ -570,6 +574,10 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
       setRunningId('ALL');
       if (selectedIds.size > 0) {
         const targets = configs.filter((c) => selectedIds.has(c.id));
+        if (targets.some(c => c.program_type === 'TEACHER_JLPT')) {
+          toast.warning('NKHT cần xem trước từng workbook; dùng nút chạy tại dòng cấu hình.');
+          return;
+        }
         for (const t of targets) {
           await importsApi.runSheetBackup(t.id, { year: t.backup_year ?? null });
         }
@@ -1424,6 +1432,11 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
               </div>
             )}
 
+            {selectedHistoryItem.programType === 'TEACHER_JLPT' && <section className="space-y-2 text-sm text-text-secondary" aria-label="Vùng backup NKHT thực tế">
+              <p>{selectedHistoryItem.pending_count ?? 0} mục chờ duyệt tại thời điểm backup; không xuất đề xuất A/C.</p>
+              {selectedHistoryItem.warnings?.map((warning, i) => <p key={i}>{warning}</p>)}
+              <details><summary>Vùng đã ghi ({selectedHistoryItem.ranges?.length ?? 0} ô)</summary><pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all">{selectedHistoryItem.ranges?.join('\n') || 'Không có ô thay đổi'}</pre></details>
+            </section>}
             {/* Bảng thống kê từng Sheet trong Workbook */}
             <div className="border border-border rounded-xl overflow-x-auto">
               <table data-table="native" className="w-full text-left border-collapse text-xs">
@@ -1512,6 +1525,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
         )}
       </Modal>
 
+      {jlptPreviewConfig && <JlptBackupPreviewModal config={jlptPreviewConfig} onClose={() => setJlptPreviewConfig(null)} onDone={() => { toast.success('Đã backup NKHT đúng vùng đã xem trước.'); void loadConfigs(); }} />}
       {/* MODAL 3: DÁN HÀNG LOẠT LINK */}
       <Modal
         isOpen={bulkOpen}

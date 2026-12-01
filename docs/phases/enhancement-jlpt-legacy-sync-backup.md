@@ -1,0 +1,128 @@
+# JLPT legacy sync và Backup — 2026-11-30
+
+## Quyết định đã duyệt
+
+- Chỉ đồng bộ dữ liệu cũ, không sửa nghiệp vụ nghỉ/học bù hoặc lịch Web.
+- Ghép mã lớp + số sau L trong lịch năm với vị trí cột NKHT (KT cũng chiếm một vị trí); lấy ngày/giờ từ lịch nguồn và kiểm tra ca đã có.
+- Không ghép chỉ bằng ordinal Web, không tự đổi năm, tạo ca hoặc đánh lại số buổi.
+- Thủ công có preview/duyệt. Tự động ưu tiên Sheet. Ô trống xóa trường tương ứng chỉ khi nguồn/học viên/ca đã xác định hợp lệ; thiếu sheet/block không phải lệnh xóa.
+- O/0.5X → 1; X không ghi chú → C; X có ghi chú tự do (kể cả có phép) vào tab Chờ duyệt trong Lịch sử. Người duyệt A/C theo quyền hiện có; marker backup giữ cơ chế roundtrip.
+- Backup vào file đích mới cùng mẫu GV, ban đầu chưa có dữ liệu. Không ghi ngược file nguồn cũ. Các lần sau cập nhật file đích đã cấu hình.
+
+## Phase 1 — parser/resolver thuần đọc
+
+- Sửa Info alias Họ tên học viên, hỗ trợ rich-text/cached formula; từ chối tên+lớp có nhiều mã HV thay vì lấy mã cuối.
+- Nhận diện NKHT N2–N5 chính xác. Sheet kết hợp N3&N4 NC có dữ liệu được báo chưa hỗ trợ, không tự coi là N3.
+- Chặn lỗi Excel/công thức thiếu cache để không xóa trắng nhầm khi sync tuyệt đối.
+- Thêm parser lịch năm và resolver riêng, nhận danh sách ca đã lọc scope từ caller; không truy vấn/ghi DB.
+- Trả provenance NKHT/lịch, MATCHED/ERROR/SKIP_EMPTY_UNSCHEDULED; không suy ra có mặt cho học viên từ lịch lớp.
+- Phân biệt hai ca cùng ngày theo giờ; duplicate/mismatch báo lỗi. A/C/D/E cấp lớp được giữ riêng, không tăng số thứ tự NKHT.
+- Workbook tham chiếu được đọc trực tiếp trong test; không ghi file. Ca Web trong test là dữ liệu giả lập, không phải audit DB thật.
+
+### Checkpoint Phase 1 (lịch sử)
+
+- Parser/resolver chỉ đọc đã hoàn tất ở checkpoint trước, 41/41 tests trong 4 suite đạt.
+- Tại checkpoint đó chưa nối resolver vào dispatcher. Phase 2 bên dưới đã thay đổi trạng thái này.
+
+## Phase 2 — Đồng bộ và hàng chờ (checkpoint code, chưa nghiệm thu dữ liệu thật)
+
+### Đã triển khai
+
+- Dispatcher `JLPT_LEARNING_LOG` dùng resolver lịch năm: đúng lớp, học viên, ordinal, ngày và giờ ca đã có; không tạo ca hay sửa template GLOBAL.
+- Preview per-field có trước/sau, xóa trắng, không đổi, lỗi và provenance. Commit chỉ dùng key đã chọn; rỗng/key lạ bị từ chối.
+- Token preview gắn actor, TTL, config, hash nguồn và snapshot Web; target được kiểm tra lại trong transaction Serializable.
+- AUTO dùng cùng engine, chỉ ADMIN hợp lệ; khóa cấu hình chống hai phiên sync cùng lúc.
+- `X` có note giữ teacher_status, tạo/reuse task chuẩn hóa. ADMIN/MANAGE duyệt A/C hoặc từ chối có lý do trong tab Chờ duyệt của chi tiết Lịch sử, theo scope hiện có.
+- Review token chống quyết định trên task đã đổi. Task mới lưu snapshot cấu hình; duyệt A/C đọc lại nguồn để chặn đổi ô/lịch hoặc thiếu block. Kiểm tra lại học viên/ca/status/note trong transaction.
+- Lịch sử per-field có audit, conversion, tọa độ nguồn và quyết định thực. SKIPPED không còn hiển thị Đã áp dụng. Task giống nguồn đã duyệt không tự mở lại nếu kết quả còn khớp.
+- Chặn cấu hình `TEACHER_ATTENDANCE + JLPT` suy ra chuyên cần cá nhân từ lịch lớp. ADMIN phải chọn chuyển sang NKHT rõ ràng trong cấu hình; không tự sửa DB.
+- Bỏ preview/run ID/thành công giả và local rollback giả khi API lỗi. NKHT rollback bị khóa ở UI và API; actor/scope được kiểm tra trước khi trả hạn chế.
+- Google Sheets API dự phòng đọc toàn bộ tab khi không có danh sách ưu tiên; lỗi mạng nguồn NKHT không fallback sang file local cũ.
+- Upload/import NKHT độc lập vẫn blank-as-keep; Kaiwa/CS không đổi nghiệp vụ.
+
+### Giới hạn và sai lệch cần review
+
+- User đã xác nhận giữ đúng plan đồng bộ phần hợp lệ: lỗi lớp/học viên/buổi/giá trị cell loại mục liên quan; đích trùng loại tất cả bản trùng, không last-wins. Lỗi parser cấu trúc/định danh chưa định vị an toàn vẫn chặn toàn nguồn. Lỗi cell không trở thành null write. Lịch sử ghi INVALID/FAILED, run PARTIAL_FAILED và failedCount.
+- Task pending reuse hiện gắn sang run item mới nhất. Lịch sử trước vẫn còn snapshot/audit nhưng tab Chờ duyệt của lần cũ có thể không còn liên kết task; cần test/cải thiện trước nghiệm thu audit đầy đủ.
+- I/O nguồn được kiểm tra trước transaction, không thể khóa Google Sheet chống người khác sửa ngay sau đó. Snapshot Web/task được kiểm tra trong transaction. Task cũ thiếu snapshot nguồn không được bảo đảm remote freshness như task mới.
+- Lỗi post-commit/lỗi cập nhật summary có thể dẫn đến run FAILED dù transaction dữ liệu đã commit. Cần test failure injection và cơ chế báo partial outcome trước production.
+- Lỗi tải/parse nguồn AUTO xảy ra trước tạo run chưa bảo đảm có run history. Config edit/sync race ngoài kiểm tra trạng thái hiện tại còn cần integration test.
+- Tổng dòng/bộ đếm hiện có pha trộn số ca và số trường; conflict_count là số pending tại thời điểm chạy, không phải số pending hiện thời sau duyệt.
+- Chưa có test HTTP + DB thật cho preview→commit→review; test mới là service/dispatcher với Prisma/nguồn giả lập. Chưa thử roundtrip Backup.
+
+### Validation
+
+- Backend: build đạt; 69/69 tests trong 6 suites đạt sau partial-sync, gồm real parser → service với DB giả lập. Đây không phải HTTP/DB integration thật.
+- Lượt backend cuối sau bổ sung lịch sử AUTO: build và 12/12 dispatcher tests đạt, exit 0. Jest cảnh báo async operation chưa đóng ngay sau test; chưa chạy detectOpenHandles để xác định nguyên nhân, cần xử lý trong bước hardening.
+- Frontend: build/TypeScript đạt và 67/67 regression tests đạt khi chạy lại tuần tự. Lượt song song trước đó gặp process out-of-memory; không đổi dependency/config để che lỗi. Cảnh báo bundle >500 kB vẫn còn.
+- Lint bị chặn bởi môi trường có sẵn: backend thiếu executable eslint; frontend thiếu ESLint config. Không cài thêm dependency.
+- OpenAPI YAML parse/local-ref được đối chiếu baseline; có 5 unresolved refs tồn tại từ trước, không tuyên bố full OpenAPI validation PASS.
+- Browser mở được dev server nhưng dừng ở đăng nhập; công cụ không mock auth/API được. Chưa kiểm tra màn NKHT hay nghiệm thu desktop/tablet/mobile/loading/empty/error. Không dùng tài khoản thật và không thao tác ghi.
+- Không migration, không ghi DB/Google Sheet thật, không gửi tin nhắn hoặc chạy sync thật; không sửa schema.
+
+## Các phase còn lại
+
+3. Backup adapter đúng mẫu GV vào file đích mới; mapping/marker và nhiều ca/ngày không mất dữ liệu; không ghi ngoài vùng cấu hình.
+4. HTTP/DB integration, failure injection, roundtrip và UI QA trên dữ liệu thử/bản sao trước khi duyệt chạy dữ liệu thật.
+
+Mốc Phase 2 đã dừng review ở thời điểm ghi nhận; phần tiếp dưới đây cập nhật triển khai Phase 3 theo yêu cầu mới.
+
+## Phase 3 — Backup NKHT teacher-template (implementation checkpoint)
+
+### Đã triển khai
+
+- Mode riêng `TEACHER_JLPT`: link workbook đích mới, năm cụ thể, class_ids và vùng A1 có giới hạn. Không tự tạo/copy file Drive, thêm tab/metadata, mở rộng grid hoặc thay nguồn sync.
+- Adapter Info/lịch năm/NKHT đúng layout mẫu GV; giữ formula/merge/Setting và ô ngoài quyền ghi. Nhiều ca/ngày dùng khóa lớp + ngày + giờ, không gom mất buổi. Xuất teacher_status/note và bốn tiêu chí; false/0 khác null; sáu trạng thái giữ qua O/X + marker.
+- Preview thực tế before/after + token theo actor, hết hạn 10 phút. Commit đọc lại snapshot Web và toàn bộ ô/formula target; thay đổi thì 409. RAW batch duy nhất, tối đa 10000 ô thay đổi, không diễn giải note thành formula.
+- AUTO chỉ sau duyệt vùng, kiểm tra lại người duyệt active/role/scope/config; chỉnh tay vùng đích thì yêu cầu preview lại. Run-all không vượt qua preview thủ công.
+- ADMIN/MANAGE/CS theo owner/team và enrollment owned/viewer, không chỉ class scope. TEACHER-only không được preview/run/download NKHT. TRANSFERRED chỉ xuất ca có Attendance chưa xóa.
+- Chặn spreadsheet ID trùng mọi nguồn sync, bỏ qua gid, và chặn workbook đang được cấu hình backup khác sử dụng. Advisory lock theo đích + row lock config/layout giữ đến DB commit; snapshot RepeatableRead.
+- Lưu mapping theo cấu hình trong hệ thống, không thêm sheet. Audit/history có vùng thực tế, pending_count và warnings. File local cố định sau write Google; download kiểm tra scope/config/membership và checksum đã commit, không auto-run.
+- UI chọn mode, khai báo lớp/vùng, preview/duyệt AUTO, lỗi/rỗng; bỏ đường chạy batch bypass. Config TEACHER/GV legacy có JLPT bị chặn với hướng dẫn chuyển rõ ràng, không tự đổi cấu hình.
+
+### Giới hạn nghiệm thu / Phase 4 bắt buộc
+
+- Chưa chạy DB/Google thật, migration, sync thật hoặc nhắn tin. Khóa MySQL và transaction với Google chỉ được test giả lập; cần kiểm thử cạnh tranh/failure injection trên môi trường cô lập.
+- Google write, file local và DB không thể distributed-atomic. Sau timeout/lỗi hậu Google cần đối soát read-only/preview mới, không retry mù. Checksum ngăn tải file không khớp DB nhưng không rollback Google.
+- Advisory lock chỉ bao writer NKHT. Row lock chặn cùng config/layout đến commit; config khác vừa tạo/chuyển target, nguồn sync vừa đổi và editor bên ngoài vẫn có race. Không tuyên bố chống mọi external edit.
+- Workbook phải là mẫu sạch toàn bộ dữ liệu nghiệp vụ, kể cả tab NC/QC/Info ngoài vùng. Guard nhận diện dữ liệu Info/NKHT hỗ trợ không phải chứng minh toàn workbook đã được ẩn danh. Local snapshot giữ các tab/ô ngoài vùng; operator phải chuẩn bị và kiểm tra template sạch trước khi dùng.
+- Nếu enrollment membership/scope thay đổi, dùng target sạch mới; không tự chuyển roster. Phân công giáo viên hiển thị từ quan hệ hiện tại, chưa chứng minh phân công lịch sử theo thời điểm.
+- Mapping per-class KT/ID đã lưu nhưng luồng reimport chưa dùng mapping để tự khôi phục mọi nhãn riêng. Parser roundtrip đã test trạng thái/note/criteria/date/time trên projection layout thật; **chưa nghiệm thu end-to-end cùng hệ thống hoặc full-workbook preservation**. Không tự áp ID từ file.
+- pending_count hiện đếm task PENDING gắn enrollment trong scope; task mismatch header không gắn enrollment không nằm trong số này.
+- Preview token process-local: restart cần preview lại; nhiều instance cần sticky routing. Toàn bộ cảnh báo Phase 2 phía trên vẫn còn hiệu lực.
+- Browser QA modal thực dùng API giả lập cô lập: preview/pending/commit lỗi/empty/error đã kiểm tra, không phải full panel/auth acceptance. Viewport thực 1283/754/501px; chưa xác minh đúng 390px hay toàn app desktop/tablet/mobile.
+
+Dừng tại checkpoint triển khai Phase 3 để review. Phase 4 là integration DB/Google-copy, race/failure injection, full roundtrip và UI acceptance; chưa được coi production-ready.
+
+### Phase 3 validation evidence — 2026-11-30
+
+- Backend build PASS; 106/106 tests / 11 suites PASS (backup adapter/service/repository/HTTP, schedule/parser/workbook/service, legacy sync/dispatcher, RBAC/entitlement). HTTP test uses real Express routes/controllers/role middleware but mocked authentication/services; no actual MySQL/Google acceptance.
+- After local-path symlink safeguard: backend build + 23/23 service/dispatcher tests PASS with --detectOpenHandles. Diagnostic run exited 0 with no listed handle; aggregate run still emitted async-open warning, so its root cause is not claimed fixed.
+- Frontend regression: 70/70 PASS; final TypeScript/Vite production build PASS (2715 modules), existing >500kB chunk warning remains. Lint blocked by existing environment: backend executable missing, frontend ESLint configuration missing; no dependency/config silently added.
+- OpenAPI YAML parse PASS; unresolved local refs remain the same 5 baseline refs, no new unresolved refs. This is not complete OpenAPI validation.
+- git diff --check PASS (CRLF conversion warnings only at checkpoint). No production/live mutation was used for testing.
+
+### Phase 4 implemented scope / policy clarification
+
+- All manual workbook uploads retain blank-as-keep, including recognized local backups. Null remains null on an empty destination; importing a backup does not erase a newer populated Web value using a blank cell. Legacy absolute-sync semantics are unchanged.
+- Only the latest committed binary checksum retained by the config selects trusted mapping. A fresh Google export, edited workbook or replaced/older binary is not a trusted restore. No metadata tabs, workbook-provided IDs or filename-based trust are added.
+- Ordinary import confirm now includes session date/start/end/type/title in its stale snapshot. Trusted TRANSFERRED rows skip only completely empty sessions without historical attendance; populated ineligible sessions remain blocked.
+- Legacy sync tracks successful apply separately from summary/config persistence. Later reporting failures return 502 and best-effort PARTIAL_FAILED with committed counts and a reconcile/new-preview warning; even a second audit/config outage does not mask that warning.
+- Backup UI displays canonical backend messages, clears the old preview on commit failure and requires another preview. The isolated browser harness verified the warning text and preview removal; it did not execute real HTTP mutations.
+
+### Phase 4 remaining acceptance gates
+
+- Actual isolated MySQL transaction/advisory-lock races and Google-copy integration still require explicit approval/configuration. Mock concurrency tests are not evidence for real multi-process locking.
+- Exact 390px/full authenticated panel acceptance remains open: browser requested 390px but clamped to 501px. Simplified browser DOM/tools did not expose exact overflow/disabled/alert measurements or reliable network listing.
+- Full reference-workbook roundtrip preservation, historical teacher reconstruction, pending class-only header-task count and old run-to-pending-task linkage remain unverified/unfixed. Compact real-Excel tests preserve formula/Setting/unowned cells but do not certify all reference-workbook features.
+- Google write/local file/DB commit remain non-atomic; an external edit can race the final remote read/write. Tokens remain process-local; no durable multi-instance token store was added.
+
+### Phase 4 final validation evidence — 2026-12-01
+
+- Backend typecheck and TypeScript build PASS. Corrected regression command (backend cwd): `node node_modules/jest/bin/jest.js --runInBand --no-coverage --runTestsByPath <11 jlpt*.test.ts paths> src/modules/imports/__tests__/sheet-backup-entitlement.test.ts` — **147/147 tests, 12/12 suites PASS, exit 0**. The preceding invocation used a nonexistent `workbook-entitlement.test.ts`; it is superseded by this corrected run, not treated as a passing gate.
+- Jest still emitted the asynchronous-open warning; no fix is claimed. The two reporting-outage console errors are deliberate failure-injection evidence. ExcelJS/parser/HTTP coverage uses mocked DB/auth/network, not actual MySQL/Google acceptance.
+- Frontend Node regressions **71/71 PASS**. Sequential retry of `npm run build` **PASS, exit 0**: TypeScript + Vite 5.4.21, 2715 modules; existing >500 kB chunk warning remains. The earlier interrupted build without diagnostics is superseded by this completed run; its cause is not inferred.
+- Lint remains BLOCKED by the existing environment: backend `eslint` executable missing; frontend ESLint 8.57.1 cannot find a configuration file. No dependency/config was added to bypass these blockers.
+- OpenAPI YAML parse PASS; local-reference comparison with HEAD shows the same five baseline unresolved schemas (CareGroupLinkRequest, CareGroupReport, CareGroupRules, OmnichannelGroup, OmnichannelGroupAccount), no new unresolved references. This is not comprehensive OpenAPI validation.
+- `git diff --check` PASS for the tracked diff (line-ending conversion warnings only); this command does not certify untracked files.
+- Code checkpoint ready for review; operational acceptance remains IN_PROGRESS under the gates above. No schema/migration, live DB/Google writes or messages were executed. No new business decision or live-write authorization is implied; stop here for user review.

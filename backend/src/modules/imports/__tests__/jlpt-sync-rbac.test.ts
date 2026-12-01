@@ -1,4 +1,4 @@
-﻿jest.mock('../imports.service', () => ({ ImportsService: jest.fn() }));
+jest.mock('../imports.service', () => ({ ImportsService: jest.fn() }));
 jest.mock('../sheet-backup.service', () => ({ SheetBackupService: jest.fn() }));
 jest.mock('../jlpt-workbook.service', () => ({ JlptWorkbookService: jest.fn() }));
 
@@ -83,7 +83,7 @@ describe('JLPT learning-log sync controller RBAC', () => {
       next,
     );
 
-    expect(service.previewConfig).toHaveBeenCalledWith('NKHT', expect.any(Object));
+    expect(service.previewConfig).toHaveBeenCalledWith('NKHT', expect.objectContaining({ actorId: 1 }));
     expect(res.status).toHaveBeenCalledWith(200);
     expect(next).not.toHaveBeenCalled();
   });

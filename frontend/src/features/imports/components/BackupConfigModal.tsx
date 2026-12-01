@@ -59,6 +59,13 @@ const PROGRAM_TYPE_OPTIONS: Array<{
     defaultFinalSheet: 'Điểm danh chốt',
   },
   {
+    value: 'TEACHER_JLPT',
+    label: 'Giáo viên JLPT — NKHT (mẫu gốc, preview vùng ghi)',
+    flowLabel: '3. Điểm danh GV',
+    defaultProfileSheet: '', defaultProfileHeader: 2,
+    defaultAttSheet: '2026 スケジュール', defaultFinalSheet: '',
+  },
+  {
     value: 'TEACHER',
     label: 'Sổ Điểm danh Giáo viên (2026 スケジュール)',
     flowLabel: '3. Điểm danh GV',
@@ -338,6 +345,9 @@ export const BackupConfigModal: React.FC<BackupConfigModalProps> = ({
   const previewRelativePath = `backups/${subfolder}/${sanitizedBaseName}.xlsx`;
 
   const handleSubmit = async () => {
+    if (programType === 'TEACHER_JLPT' && (!targetUrl.trim() || !backupYear)) {
+      toast.error('NKHT cần link workbook đích mới và năm backup cụ thể.'); return;
+    }
     const payload: UpdateCsSheetBackupConfigDTO = {
       name: name.trim() || undefined,
       target_spreadsheet_url: targetUrl.trim() || null,
@@ -391,7 +401,7 @@ export const BackupConfigModal: React.FC<BackupConfigModalProps> = ({
   };
 
   const isTeacher =
-    programType === 'TEACHER' || programType.startsWith('GV:');
+    programType === 'TEACHER' || programType === 'TEACHER_JLPT' || programType.startsWith('GV:');
   const isSpecialSingleOrDual =
     programType === 'ADMIN_RECONCILIATION' ||
     programType === 'REPORT_KAIWA' ||
@@ -431,6 +441,7 @@ export const BackupConfigModal: React.FC<BackupConfigModalProps> = ({
       }
     >
       <div className="data-form space-y-5">
+        {programType === 'TEACHER_JLPT' && <p role="note" className="text-sm text-text-secondary">NKHT JLPT dùng file Google Sheet đích mới có cùng mẫu giáo viên và vùng dữ liệu trống. Sau khi lưu, bấm chạy tại dòng cấu hình để chọn lớp, khai báo vùng A1 và xem trước. Không ghi file nguồn; không dùng mapping CS/final, tên tab/header, thư mục/tên file tùy chỉnh, snapshot ngày hay che SĐT/email bên dưới. File tải về cố định: backups/giao_vien/jlpt_template_&lt;ID cấu hình&gt;.xlsx sau khi ghi Google thành công. AUTO chỉ hoạt động sau khi duyệt vùng trong preview.</p>}
         {/* 1. Loại nguồn & Tên sổ */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-surface-subtle border border-border/80">
           <div>
@@ -465,7 +476,7 @@ export const BackupConfigModal: React.FC<BackupConfigModalProps> = ({
 
           {!isEditing &&
             canManage &&
-            (programType === 'KAIWA' || programType === 'JLPT') &&
+            (programType === 'KAIWA' || programType === 'JLPT' || programType === 'TEACHER_JLPT') &&
             csUsers.length > 0 && (
               <div className="sm:col-span-2">
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-text-muted mb-1">

@@ -6,6 +6,12 @@
 - Dependencies: Phase 4 và Phase 5 đã hoàn thành; Q-016 RESOLVED
 - Open questions: Không còn câu hỏi nghiệp vụ chặn rollout; browser QA đang bị chặn kỹ thuật.
 
+## Added during implementation — đổi nhãn điểm kiểm tra (2026-11-30)
+
+- Đổi nhãn cột `Số câu đúng` thành `Điểm kiểm tra` trong component điểm danh dùng chung, bao gồm nhãn trợ năng. Giữ field và validation hiện tại; không đổi API/schema hoặc dữ liệu.
+- 62/62 frontend regression tests và production build (gồm TypeScript) đạt; bundle vẫn cảnh báo >500 kB. Lint bị chặn vì thiếu ESLint config sẵn có.
+- Browser chuyển về trang đăng nhập; chưa nghiệm thu trực tiếp tiêu đề và desktop/tablet/mobile, không thay đổi dữ liệu để kiểm tra.
+
 ## Added during implementation — nhật ký là cột điểm danh (2026-11-24)
 
 - User yêu cầu bỏ form riêng: bốn tiêu chí hiện nằm trong bảng nhập điểm danh ở cả Theo học viên/Theo lớp học, học viên lớp nhóm có ô riêng.

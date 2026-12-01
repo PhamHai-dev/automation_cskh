@@ -1,5 +1,36 @@
 # Project Status
 
+## JLPT legacy sync/backup — Phase 4 hardening checkpoint, 2026-12-01
+
+- Reimport nhận đúng binary backup local đã commit bằng checksum và kiểm tra mapping hiện tại; giữ KT riêng/nhiều ca trong ngày, không sửa metadata/GLOBAL. Mọi upload thủ công vẫn blank-as-keep.
+- Token import gắn actor/dùng một lần; Serializable confirm chặn stale Web/mapping/ngày giờ ca trước ghi. Backup phân biệt Google chưa ghi/không xác định/đã xác nhận; sync giữ số lượng đã commit nếu lưu tổng kết lỗi.
+- UI hiển thị đúng cảnh báo backend và bắt preview lại sau lỗi commit. Backend 147/147 tests trong 12 suites đạt (exit 0), vẫn có cảnh báo Jest về tác vụ bất đồng bộ chưa đóng; không tuyên bố đã khắc phục. Frontend 71/71 tests đạt; build TypeScript/Vite cuối PASS (2715 modules), còn cảnh báo chunk >500 kB. Backend typecheck/build PASS. Lint bị chặn bởi tool/config hiện hữu.
+- Browser harness cô lập kiểm tra cảnh báo/empty/error ở desktop/tablet/<640; viewport bị clamp 501px nên chưa nghiệm thu 390px/full panel/auth. Xem [phase checkpoint](phases/enhancement-jlpt-legacy-sync-backup.md).
+- Chưa production acceptance: cần MySQL/Google-copy được duyệt, full workbook fidelity, lịch sử phân công/pending linkage. Không schema/migration/ghi DB hoặc Google thật, không gửi tin nhắn. Dừng review sau quality gates.
+
+## JLPT legacy sync/backup — Phase 3 implementation checkpoint, 2026-11-30
+
+- Đã có mode TEACHER_JLPT: adapter đúng mẫu GV, target riêng không trùng nguồn sync, preview before/after, token commit, duyệt vùng AUTO, snapshot/khóa đích và audit vùng thực tế.
+- Chỉ xuất teacher side + bốn tiêu chí theo enrollment scope ADMIN/MANAGE/CS; sáu trạng thái/false/0/null, nhiều ca/ngày. Không thêm metadata tab hoặc sửa formula/Setting; download kiểm tra scope/config và checksum.
+- UI/API đã nối; backend 106/106 tests trong 11 suites, frontend 70/70 tests đạt; HTTP route/controller dùng auth/service giả lập. Kết quả validation cuối và giới hạn tại [phase checkpoint](phases/enhancement-jlpt-legacy-sync-backup.md).
+- Chưa nghiệm thu end-to-end MySQL/Google-copy, nhãn KT riêng qua reimport, phân công lịch sử và full responsive 390px. Phase 3 là checkpoint code, không phải production acceptance; Phase 4 chưa bắt đầu.
+- Không schema/migration/ghi DB hoặc Google thật, không gửi tin nhắn. Dừng để review trước phase tiếp theo.
+
+## JLPT legacy sync/backup — Phase 2 checkpoint, 2026-11-30
+
+- Resolver lịch năm đã nối vào preview/commit/AUTO NKHT; commit theo field được chọn, kiểm tra actor/token/config/nguồn/Web, transaction và audit.
+- Chi tiết Lịch sử có tab Chờ duyệt cho X có note, quyết định A/C theo scope, review token và đọc lại nguồn cho task mới. Bỏ thành công giả, khóa rollback NKHT, chặn parser lịch GV JLPT cũ.
+- Backend build và 69/69 tests trong 6 suites đạt; frontend build/TypeScript và 67/67 tests đạt sau chạy lại tuần tự (lượt song song trước gặp thiếu bộ nhớ). Chưa có HTTP/DB integration thật hoặc nghiệm thu UI NKHT do dừng ở đăng nhập.
+- User đã chốt và đã code partial-sync: lỗi mapping/giá trị cục bộ bị loại, phần hợp lệ vẫn được chọn commit, lỗi cấu trúc/định danh không an toàn vẫn chặn nguồn. Audit task reuse, failure sau commit và config race còn cần harden trước production.
+- Không schema/migration/ghi DB hoặc Google Sheet thật. Backup Phase 3 chưa bắt đầu.
+- Chi tiết: [phase legacy sync/backup](phases/enhancement-jlpt-legacy-sync-backup.md). Dừng checkpoint để review trước phase tiếp theo.
+
+## Đổi tên cột điểm kiểm tra — 2026-11-30
+
+- Đổi nhãn `Số câu đúng` thành `Điểm kiểm tra` trong các bảng nhập điểm danh dùng chung (bao gồm không gian giáo viên); nhãn trợ năng dùng cùng tên mới.
+- Giữ nguyên field dữ liệu, quy tắc nhập, quyền và autosave; không đổi API/schema, không migration.
+- Bổ sung regression test nhãn cột; kết quả kiểm tra được ghi trong CHANGELOG.
+
 ## Sửa tương thích frontend sau merge — 2026-11-25
 
 - Giữ bộ lọc learning/toolbar và menu cột absolute của local; bổ sung `embedded`/`showHeader` cho nơi dùng từ remote, bỏ phần fixed positioning ghép dở không được sử dụng.

@@ -42,6 +42,11 @@ test('both quick attendance views render inline columns, not a standalone modal'
   assert.equal((page.match(/<JlptLearningColumns/g) || []).length, 2);
   assert.doesNotMatch(page, /JlptLearningGrid|open-jlpt-learning-|setJlptLearningClass/);
 });
+test('attendance test score column uses the requested label without changing its data field', () => {
+  const source = read('components/JlptLearningColumns.tsx');
+  assert.match(source, /field: 'test_correct_answers', label: 'Điểm kiểm tra', hint: 'Bài kiểm tra'/);
+  assert.doesNotMatch(source, /Số câu đúng/);
+});
 test('inline controls deduplicate session reads and never create attendance/session records', () => {
   const source = read('components/JlptLearningColumns.tsx');
   assert.match(source, /entries\.has\(key\) && !retry/);

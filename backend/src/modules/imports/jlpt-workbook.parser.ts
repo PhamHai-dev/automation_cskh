@@ -18,6 +18,7 @@ export interface ParsedJlptStudentBlock {
   studentName: string;
   values: Array<{
     session: ParsedJlptSessionColumn;
+    validationErrors?: string[];
     rawAttendance: string | null;
     teacherStatus: AttendanceStatus | null;
     attendancePopulated: boolean;
@@ -67,9 +68,25 @@ export function identityKey(classCode: string, studentName: string): string {
   return `${normalizeJlptText(classCode)}::${normalizeJlptText(studentName)}`;
 }
 
+export function jlptCellValue(value: unknown): unknown {
+  if (value && typeof value === 'object') {
+    if ('formula' in value || 'sharedFormula' in value) {
+      const result = (value as { result?: unknown }).result;
+      return result === undefined || result === null ? '#UNCACHED_FORMULA!' : jlptCellValue(result);
+    }
+    if ('richText' in value) {
+      return (value as { richText: Array<{ text: string }> }).richText.map((part) => part.text).join('');
+    }
+    if ('error' in value) return (value as { error: string }).error;
+    if ('text' in value) return (value as { text: string }).text;
+  }
+  return value;
+}
+
 export function valueToText(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  const text = String(value).trim();
+  const scalar = jlptCellValue(value);
+  if (scalar === null || scalar === undefined) return null;
+  const text = String(scalar).trim();
   return text === '' ? null : text;
 }
 
@@ -105,7 +122,7 @@ function parseRating(value: unknown): JlptRating | null {
 }
 
 function parseHomework(value: unknown): boolean | null {
-  const text = normalizeJlptText(value);
+  const text = normalizeJlptText(valueToText(value));
   if (!text) return null;
   if (['co', 'yes', 'true', '1', 'dat', 'hoan thanh'].includes(text)) return true;
   if (['khong', 'no', 'false', '0', 'chua', 'khong hoan thanh'].includes(text)) return false;
@@ -120,7 +137,7 @@ function parseScore(value: unknown): number | null {
 }
 
 function criterionOf(value: unknown): keyof typeof CRITERIA | null {
-  const normalized = normalizeJlptText(value);
+  const normalized = normalizeJlptText(valueToText(value));
   for (const [key, aliases] of Object.entries(CRITERIA)) {
     if ((aliases as readonly string[]).includes(normalized)) return key as keyof typeof CRITERIA;
   }
@@ -149,16 +166,17 @@ function findRowsByCriterion(sheet: ExcelJS.Worksheet, startRow: number): Map<ke
   return result.size === 6 ? result : null;
 }
 
-function parseInfoExternalIds(workbook: ExcelJS.Workbook): Map<string, string> {
+function parseInfoExternalIds(workbook: ExcelJS.Workbook, errors: string[]): Map<string, string> {
   const result = new Map<string, string>();
+  const ambiguousKeys = new Set<string>();
   const sheet = workbook.worksheets.find((item) => normalizeJlptText(item.name) === 'info');
   if (!sheet) return result;
   for (let row = 1; row <= Math.min(sheet.rowCount, 200); row += 1) {
     const headers: Record<string, number> = {};
     for (let column = 1; column <= Math.min(sheet.columnCount, 100); column += 1) {
-      const text = normalizeJlptText(sheet.getCell(row, column).value);
+      const text = normalizeJlptText(valueToText(sheet.getCell(row, column).value));
       if (text.includes('ma hoc vien') || text === 'ma hv') headers.student = column;
-      if (text.includes('ho va ten') || text === 'ho ten') headers.name = column;
+      if (text.includes('ho va ten') || /^ho ten(?:\s|$)/.test(text)) headers.name = column;
       if (text.includes('ma lop')) headers.class = column;
     }
     if (!headers.student || !headers.name || !headers.class) continue;
@@ -166,7 +184,17 @@ function parseInfoExternalIds(workbook: ExcelJS.Workbook): Map<string, string> {
       const externalId = valueToText(sheet.getCell(dataRow, headers.student).value);
       const name = valueToText(sheet.getCell(dataRow, headers.name).value);
       const classCode = valueToText(sheet.getCell(dataRow, headers.class).value);
-      if (externalId && name && classCode) result.set(identityKey(classCode, name), externalId);
+      if (externalId && name && classCode) {
+        const key = identityKey(classCode, name);
+        if (ambiguousKeys.has(key)) continue;
+        if (result.has(key) && result.get(key) !== externalId) {
+          errors.push(`Info dòng ${dataRow}: tên học viên trong lớp có nhiều mã học viên (${classCode}/${name}).`);
+          result.delete(key);
+          ambiguousKeys.add(key);
+        } else {
+          result.set(key, externalId);
+        }
+      }
     }
     break;
   }
@@ -181,8 +209,23 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
   const errors: string[] = [];
 
   for (const sheet of workbook.worksheets) {
-    const levelMatch = normalizeJlptText(sheet.name).match(/^nkht\s+(n[2-5])/i);
-    if (!levelMatch) continue;
+    const sheetName = normalizeJlptText(sheet.name);
+    const levelMatch = sheetName.match(/^nkht\s+(n[2-5])$/i);
+    if (!levelMatch) {
+      if (/^nkht(?:\s|$)/.test(sheetName)) {
+        let populated = false;
+        for (let row = 2; row <= sheet.rowCount; row += 1) {
+          if (criterionOf(sheet.getCell(row, 5).value) === 'attendance'
+            && (valueToText(sheet.getCell(row, 3).value) || valueToText(sheet.getCell(row, 4).value))) {
+            populated = true;
+            break;
+          }
+        }
+        const message = `${sheet.name}: sheet NKHT chưa được hỗ trợ; không tự gộp vào N2–N5.`;
+        (populated ? errors : warnings).push(message);
+      }
+      continue;
+    }
     const level = levelMatch[1].toUpperCase() as ParsedJlptStudentBlock['level'];
     const sessions: ParsedJlptSessionColumn[] = [];
     for (let column = 6; column <= sheet.columnCount; column += 1) {
@@ -212,6 +255,13 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
       }
       const noteRow = criteriaRows.get('note')!;
       const values = sessions.map((session) => {
+        const errorStart = errors.length;
+        for (const criterionRow of criteriaRows.values()) {
+          const raw = valueToText(sheet.getCell(criterionRow, session.column).value);
+          if (raw?.startsWith('#')) {
+            errors.push(`${sheet.name} dòng ${criterionRow}, ${session.sourceHeader}: ô nguồn lỗi Excel hoặc thiếu kết quả công thức (${raw}).`);
+          }
+        }
         const attendance = parseAttendanceValue(
           sheet.getCell(criteriaRows.get('attendance')!, session.column).value,
           sheet.getCell(noteRow, session.column).value,
@@ -241,6 +291,7 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
         }
         return {
           session,
+          validationErrors: errors.slice(errorStart),
           rawAttendance: attendance.raw,
           teacherStatus: attendance.status,
           attendancePopulated: attendance.populated,
@@ -263,7 +314,8 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
   }
 
   if (blocks.length === 0) errors.push('Workbook không có dữ liệu học viên trong các sheet NKHT N2–N5.');
-  return { blocks, warnings, errors, externalIds: parseInfoExternalIds(workbook) };
+  const externalIds = parseInfoExternalIds(workbook, errors);
+  return { blocks, warnings, errors, externalIds };
 }
 
 export function exportAttendanceValue(status: AttendanceStatus | null | undefined): 'O' | 'X' | null {

@@ -5,6 +5,7 @@ import { SheetBackupService } from './sheet-backup.service';
 import { ImportType } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
 import { JlptWorkbookService } from './jlpt-workbook.service';
+import { JlptBackupService } from './jlpt-backup.service';
 
 export class ImportsController {
   private service: ImportsService;
@@ -366,6 +367,7 @@ export class ImportsController {
       const data = await this.sheetSyncService.previewConfig(code, {
         sync_year: req.body?.sync_year !== undefined ? (req.body.sync_year ? Number(req.body.sync_year) : null) : undefined,
         filter_config: req.body?.filter_config,
+        actorId: (req as any).user?.id,
         limit: req.body?.limit ? Number(req.body.limit) : undefined,
       });
       res.status(200).json({ data, meta: null });
@@ -538,10 +540,8 @@ export class ImportsController {
   createSheetBackupConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const user = (req as any).user;
-      const actor = {
-        id: user?.id || 1,
-        roles: (user?.roles as string[]) || ['ADMIN'],
-      };
+      if (!user?.id || !Array.isArray(user.roles)) throw new AppError(401, 'Cần đăng nhập.');
+      const actor = { id: user.id, roles: user.roles as string[] };
       const data = await this.sheetBackupService.createConfig(req.body || {}, actor);
       res.status(201).json({ data, meta: null });
     } catch (err) {
@@ -582,6 +582,32 @@ export class ImportsController {
     }
   };
 
+  previewJlptBackup = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) throw new AppError(400, 'id không hợp lệ');
+      const data = await new JlptBackupService().preview(id, (req as any).user);
+      res.json({ data, meta: null });
+    } catch (error) { next(error); }
+  };
+
+  getJlptBackupLayout = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) throw new AppError(400, 'id không hợp lệ');
+      res.json({ data: await new JlptBackupService().getLayout(id, (req as any).user), meta: null });
+    } catch (error) { next(error); }
+  };
+
+  saveJlptBackupLayout = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isSafeInteger(id) || id < 1) throw new AppError(400, 'id không hợp lệ');
+      if (Object.keys(req.body || {}).some(k => !['class_ids', 'owned_ranges'].includes(k))) throw new AppError(400, 'Thuộc tính layout không hợp lệ');
+      res.json({ data: await new JlptBackupService().saveLayout(id, req.body, (req as any).user), meta: null });
+    } catch (error) { next(error); }
+  };
+
   runSheetBackupForConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -594,6 +620,8 @@ export class ImportsController {
 
       const data = await this.sheetBackupService.runBackupForConfig(id, {
         forceFullRewrite: Boolean(req.body?.forceFullRewrite),
+        preview_token: typeof req.body?.preview_token === 'string' ? req.body.preview_token : undefined,
+        approve_auto_ranges: req.body?.approve_auto_ranges === true,
         year,
         actorId: user?.id,
         actorRoles: roles,
@@ -816,7 +844,7 @@ export class ImportsController {
 
   rejectJlptNormalizationTask = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const data = await this.jlptWorkbookService.rejectTask(Number(req.params.taskId), String(req.body?.reason || ''), req.user!);
+      const data = await this.jlptWorkbookService.rejectTask(Number(req.params.taskId), String(req.body?.reason || ''), req.user!, req.body?.review_token);
       res.status(200).json({ data, meta: null });
     } catch (error) { next(error); }
   };

@@ -13,6 +13,77 @@ security:
   - bearerAuth: []
 
 paths:
+  /api/v1/imports/sheet-backup/configs/{id}/jlpt-preview:
+    post:
+      tags: [Imports]
+      summary: Preview teacher JLPT backup into an existing separate template workbook
+      description: ADMIN/MANAGE/CS only, enrollment-scoped. Requires program_type TEACHER_JLPT and approved owned_ranges. Read-only; no Drive file/tab creation. Returns actor-bound expiring preview_token, actual cell ranges, pending count and limitations. Same spreadsheet ID as any sync source is forbidden.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'data: preview_token, expires_at, ranges, changed_cells, pending_count, warnings, config_id' }
+        '400': { description: Invalid template, year, layout or owned ranges }
+        '401': { description: Authentication required }
+        '403': { description: Role or enrollment scope denied }
+        '409': { description: Source equals target or workbook is locked }
+  /api/v1/imports/sheet-backup/configs/{id}/run:
+    post:
+      tags: [Imports]
+      summary: Run a configured backup; TEACHER_JLPT requires an actor-bound preview
+      description: Legacy modes retain their existing role checks. TEACHER_JLPT allows ADMIN/MANAGE/CS only, checks enrollment scope, current config/Web/target, destination advisory lock and approved owned ranges. No automatic tab creation or formula writes. Google and DB/file writes are not distributed-atomic; failures record Google outcome and stage. An attempted/confirmed write may remain applied; reconcile and re-preview before retry.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                preview_token: { type: string, description: Required for manual TEACHER_JLPT; actor-bound, one-use, ten-minute expiry }
+                approve_auto_ranges: { type: boolean, default: false }
+                year: { type: integer, description: Legacy modes only; NKHT uses configured backup_year }
+                forceFullRewrite: { type: boolean, description: Legacy modes only; NKHT always writes approved cell deltas }
+      responses:
+        '200': { description: Backup summary with ranges, pending_count, warnings and localFilePath for NKHT }
+        '400': { description: Invalid config or template }
+        '401': { description: Authentication required }
+        '403': { description: Role or data scope denied }
+        '409': { description: Missing/stale preview, changed target/config/Web or destination locked }
+        '502': { description: Google read/write failed; reconcile destination before retry }
+  /api/v1/imports/sheet-backup/configs/{id}/jlpt-layout:
+    get:
+      tags: [Imports]
+      summary: Read public JLPT backup layout (no internal mapping or approval details)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: 'data: class_ids and owned_ranges or null if not configured' }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN/MANAGE/CS and config scope required }
+        '404': { description: Config not found }
+    put:
+      tags: [Imports]
+      summary: Configure explicit owned ranges and selected JLPT classes for teacher backup
+      description: ADMIN/MANAGE/CS only with enrollment scope; TEACHER alone denied. Does not enable AUTO approval. Changes invalidate prior preview and AUTO approval. No arbitrary metadata tab is created.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [class_ids, owned_ranges]
+              properties:
+                class_ids: { type: array, minItems: 1, uniqueItems: true, items: { type: integer, minimum: 1 } }
+                owned_ranges: { type: array, minItems: 1, items: { type: string }, description: "Bounded A1 ranges including quoted sheet names; only Info, selected-year calendar and NKHT N2-N5 data cells. Formula/merged cells are not writable." }
+      responses:
+        '200': { description: Saved layout; previous approval invalidated }
+        '400': { description: Invalid layout }
+        '401': { description: Authentication required }
+        '403': { description: Role or data scope denied }
+        '404': { description: Config not found }
   /api/v1/line/accounts/{id}/status:
     get:
       tags: [LINE]
@@ -933,6 +1004,50 @@ paths:
       responses:
         '200':
           description: Excel file
+
+  /api/v1/imports/sheet-sync/configs/{code}/preview:
+    post:
+      summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
+      tags: [Imports]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sync_year: { type: integer, minimum: 2020, maximum: 2100 }
+                filter_config: { type: object, additionalProperties: true }
+                limit: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Preview token and common sync items; NKHT items include sourceContext with sheet/row/column, session_number, date/start_time, raw_attendance, source_note and conversion. INVALID items use sourceContext.blocking true for unsafe global errors or false for excluded scoped targets. No database writes.
+        '400': { description: Invalid source or filters }
+        '403': { description: Role or scope denied }
+  /api/v1/imports/sheet-sync/configs/{code}/commit:
+    post:
+      summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
+      tags: [Imports]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [previewToken, selectedItemKeys]
+              properties:
+                previewToken: { type: string, minLength: 1 }
+                selectedItemKeys: { type: array, minItems: 1, uniqueItems: true, items: { type: string } }
+                sync_year: { type: integer, minimum: 2020, maximum: 2100 }
+                filter_config: { type: object, additionalProperties: true }
+      responses:
+        '200': { description: Actual runId and applied/skipped/failed counts; NKHT scoped invalid targets are excluded and audited as FAILED with PARTIAL commit status }
+        '400': { description: Invalid selection }
+        '403': { description: ADMIN required for NKHT }
+        '409': { description: Expired or mismatched actor/config/source/target snapshot; preview again }
 
   /api/v1/imports/sheet-sync/history:
     get:
@@ -2030,6 +2145,7 @@ paths:
   /api/v1/imports/jlpt/preview:
     post:
       summary: Preview a JLPT NKHT workbook without writing data (ADMIN only)
+      description: Exact committed local backup SHA-256 may select system-side mapping, revalidated against current config, identity and calendar. Workbook IDs alone are never trusted. All workbook uploads, including trusted artifacts, retain blank-as-keep (no destructive null restore).
       tags: [Imports, JLPT]
       requestBody:
         required: true
@@ -2049,6 +2165,7 @@ paths:
   /api/v1/imports/jlpt/confirm:
     post:
       summary: Re-preview and commit a resolved JLPT NKHT workbook (ADMIN only)
+      description: Actor-bound one-use token. Rebuild target and trusted mapping snapshot inside Serializable transaction; changed data requires a fresh preview. No metadata or GLOBAL rewrite.
       tags: [Imports, JLPT]
       requestBody:
         required: true
@@ -2113,7 +2230,7 @@ paths:
         '400': { description: Resolution does not match issue type }
         '403': { description: ADMIN or MANAGE in scope required }
         '404': { description: Task not found in scope }
-        '409': { description: Task is not pending or target session changed }
+        '409': { description: Task is not pending or task snapshot/source/config/target changed; reload and sync again }
 
   /api/v1/imports/jlpt/normalization-tasks/{taskId}/reject:
     post:
@@ -2128,7 +2245,9 @@ paths:
             schema:
               type: object
               required: [reason]
-              properties: { reason: { type: string, minLength: 1, maxLength: 1000 } }
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 1000 }
+                review_token: { type: string, description: Required for legacy sync task snapshot }
       responses:
         '200': { description: Rejected task }
         '403': { description: ADMIN or MANAGE in scope required }
@@ -2650,12 +2769,14 @@ components:
         resolved_by_id: { type: [integer, 'null'] }
         resolved_at: { type: [string, 'null'], format: date-time }
         created_at: { type: string, format: date-time }
+        review_token: { type: string, description: Snapshot token returned by task listing; required for legacy sync approval/rejection }
         updated_at: { type: string, format: date-time }
 
     JlptNormalizationResolutionInput:
       type: object
       additionalProperties: false
       properties:
+        review_token: { type: string, description: Must match current task snapshot for legacy sync tasks }
         resolution_status: { type: string, enum: [ABSENT_APPROVED_A, ABSENT_UNAPPROVED_C] }
         session_type: { $ref: '#/components/schemas/ClassSessionType' }
         session_title: { type: [string, 'null'], maxLength: 120 }

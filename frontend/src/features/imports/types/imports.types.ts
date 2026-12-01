@@ -259,6 +259,9 @@ export interface SyncPreviewRowItem {
   fieldDiffs: SyncFieldDiffItem[];
   warnings: string[];
   errors: string[];
+  defaultSelected?: boolean;
+  summaryText?: string;
+  sourceContext?: Record<string, unknown>;
 }
 
 export interface SyncPreviewResponse {
@@ -421,6 +424,9 @@ export interface CreateCsSheetBackupConfigDTO extends UpdateCsSheetBackupConfigD
 }
 
 export interface BackupHistoryItem {
+  ranges?: string[];
+  pending_count?: number;
+  warnings?: string[];
   id: number;
   configId: number;
   configName?: string;
@@ -520,6 +526,7 @@ export interface SyncHistoryResponse {
 }
 
 export type SyncHistoryChangeStatus =
+  | 'SKIPPED'
   | 'APPLIED'
   | 'ROLLED_BACK'
   | 'CONFLICT_MODIFIED'
@@ -537,6 +544,7 @@ export interface SyncHistoryChangeLogItem {
   status: SyncHistoryChangeStatus;
   fieldDiffs: SyncFieldDiffItem[];
   currentWebValueSummary?: string | null;
+  summaryText?: string | null;
   conflictReason?: string | null;
   rolledBackAt?: string | null;
 }
@@ -551,6 +559,7 @@ export interface JlptNormalizationTaskItem {
   class_session_id?: number | null;
   source_note?: string | null;
   raw_payload: Record<string, unknown>;
+  review_token?: string;
   proposed_metadata?: Record<string, unknown> | null;
   created_at: string;
 }
@@ -602,4 +611,14 @@ export interface SyncRollbackResponse {
   skippedConflictCount: number;
   conflicts?: SyncRollbackConflictItem[];
   message?: string;
+}
+
+export interface JlptBackupPreview {
+  config_id: number;
+  preview_token: string;
+  expires_at: string;
+  changed_cells: number;
+  pending_count: number;
+  warnings: string[];
+  ranges: Array<{ range: string; before: string | number | boolean; after: string | number | boolean }>;
 }

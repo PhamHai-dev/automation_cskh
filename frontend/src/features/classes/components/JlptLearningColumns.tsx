@@ -11,7 +11,7 @@ export const JLPT_LEARNING_FIELDS: { field: JlptLearningRecordField; label: stri
   { field: 'preparation_rating', label: 'Chuẩn bị bài', hint: 'A / B / C' },
   { field: 'attitude_rating', label: 'Thái độ học tập', hint: 'A / B / C' },
   { field: 'homework_completed', label: 'Bài tập về nhà', hint: 'Có / Không' },
-  { field: 'test_correct_answers', label: 'Số câu đúng', hint: 'Bài kiểm tra' },
+  { field: 'test_correct_answers', label: 'Điểm kiểm tra', hint: 'Bài kiểm tra' },
 ];
 
 type Entry = { status: 'loading' | 'ready' | 'error'; rows: JlptLearningRecordRow[] };

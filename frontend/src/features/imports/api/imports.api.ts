@@ -264,22 +264,32 @@ export const importsApi = {
   },
 
   getJlptNormalizationTasks: async (runId: number | string) => {
-    const res = await apiClient.get('/imports/jlpt/normalization-tasks', {
-      params: { run_id: runId, status: 'PENDING', pageSize: 100 },
-    });
-    return res.data?.data || res.data;
+    const items: import('../types/imports.types').JlptNormalizationTaskItem[] = [];
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const res = await apiClient.get('/imports/jlpt/normalization-tasks', {
+        params: { run_id: runId, status: 'PENDING', pageSize: 100, page },
+      });
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data?.items)) throw new Error('Phản hồi hàng chờ không hợp lệ');
+      items.push(...data.items);
+      totalPages = data.totalPages || 1;
+      page += 1;
+    } while (page <= totalPages);
+    return { items };
   },
 
   resolveJlptNormalizationTask: async (
     taskId: number,
-    payload: { resolution_status?: 'ABSENT_APPROVED_A' | 'ABSENT_UNAPPROVED_C'; session_type?: 'LESSON' | 'TEST'; session_title?: string | null; note?: string | null }
+    payload: { review_token?: string; resolution_status?: 'ABSENT_APPROVED_A' | 'ABSENT_UNAPPROVED_C'; session_type?: 'LESSON' | 'TEST'; session_title?: string | null; note?: string | null }
   ) => {
     const res = await apiClient.post(`/imports/jlpt/normalization-tasks/${taskId}/resolve`, payload);
     return res.data?.data || res.data;
   },
 
-  rejectJlptNormalizationTask: async (taskId: number, reason: string) => {
-    const res = await apiClient.post(`/imports/jlpt/normalization-tasks/${taskId}/reject`, { reason });
+  rejectJlptNormalizationTask: async (taskId: number, reason: string, review_token?: string) => {
+    const res = await apiClient.post(`/imports/jlpt/normalization-tasks/${taskId}/reject`, { reason, review_token });
     return res.data?.data || res.data;
   },
 
@@ -386,9 +396,21 @@ export const importsApi = {
     return res.data?.data || res.data;
   },
 
+  getJlptBackupLayout: async (configId: number): Promise<{ class_ids: number[]; owned_ranges: string[] } | null> => {
+    const res = await apiClient.get(`/imports/sheet-backup/configs/${configId}/jlpt-layout`);
+    return res.data.data;
+  },
+  saveJlptBackupLayout: async (configId: number, layout: { class_ids: number[]; owned_ranges: string[] }) => {
+    const res = await apiClient.put(`/imports/sheet-backup/configs/${configId}/jlpt-layout`, layout);
+    return res.data.data;
+  },
+  previewJlptBackup: async (configId: number): Promise<import('../types/imports.types').JlptBackupPreview> => {
+    const res = await apiClient.post(`/imports/sheet-backup/configs/${configId}/jlpt-preview`);
+    return res.data.data;
+  },
   runSheetBackup: async (
     configId: number,
-    options?: { forceFullRewrite?: boolean; year?: number | null }
+    options?: { forceFullRewrite?: boolean; year?: number | null; preview_token?: string; approve_auto_ranges?: boolean }
   ): Promise<CsSheetBackupSummary> => {
     const res = await apiClient.post(`/imports/sheet-backup/configs/${configId}/run`, options || {});
     return res.data?.data || res.data;

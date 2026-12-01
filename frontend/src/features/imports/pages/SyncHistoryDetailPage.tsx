@@ -1,16 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/ui/Modal';
+import { Textarea } from '../../../components/ui/Textarea';
 import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../contexts/AuthContext';
 import { importsApi } from '../api/imports.api';
 import {
   JlptNormalizationTaskItem,
   SyncFlowType,
-  SyncHistoryChangeLogItem,
   SyncHistoryDetailResponse,
   SyncRollbackConflictItem,
 } from '../types/imports.types';
@@ -68,7 +68,8 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
 const formatDiffVal = (val: unknown): string => {
   if (val === null || val === undefined || val === '') return '(Trống)';
   if (typeof val === 'object') return JSON.stringify(val);
-  return String(val);
+  const statuses: Record<string, string> = { ATTENDED: '1', ABSENT_APPROVED_A: 'A', LEAVE_B: 'B', ABSENT_UNAPPROVED_C: 'C', TEACHER_ABSENT_D: 'D', TECH_ERROR_E: 'E' };
+  return statuses[String(val)] || String(val);
 };
 
 const formatDateTime = (iso?: string | null): string => {
@@ -83,148 +84,15 @@ const formatDateTime = (iso?: string | null): string => {
   return `${day}/${month}/${year} ${hours}:${mins}`;
 };
 
-const buildFallbackHistoryDetail = (
-  runId: number | string,
-  codeHint?: string | null
-): SyncHistoryDetailResponse => {
-  const code = codeHint || 'JLPT';
-  const flowType: SyncFlowType = code.includes('CSKH')
-    ? 'CSKH_ATTENDANCE'
-    : code.includes('TEACHER')
-    ? 'TEACHER_ATTENDANCE'
-    : code.includes('REPORT')
-    ? 'STUDY_REPORT'
-    : 'STUDENT_MASTER';
-  const programType = code.toUpperCase().includes('KAIWA') ? 'KAIWA' : 'JLPT';
-
-  const items: SyncHistoryChangeLogItem[] = [
-    {
-      id: 101,
-      rowNumber: 12,
-      externalId: '427901798',
-      fullName: 'Đỗ Phú Sĩ',
-      classCode: 'BS8_3002',
-      packageCode: programType === 'JLPT' ? 'N3_INHOUSE' : 'SKAI231030VN',
-      entityType:
-        flowType === 'STUDY_REPORT'
-          ? 'STUDY_REPORT'
-          : flowType === 'STUDENT_MASTER'
-          ? 'STUDENT'
-          : 'ATTENDANCE',
-      action: 'CREATE',
-      status: 'APPLIED',
-      fieldDiffs: [
-        {
-          field: 'full_name',
-          fieldLabel: 'Họ tên học viên',
-          before: null,
-          after: 'Đỗ Phú Sĩ',
-        },
-        {
-          field: 'status',
-          fieldLabel: 'Trạng thái học',
-          before: null,
-          after: 'Đang học (Lớp BS8_3002)',
-        },
-      ],
-    },
-    {
-      id: 102,
-      rowNumber: 25,
-      externalId: '420274574',
-      fullName: 'Đặng Văn Thạch',
-      classCode: 'N3_2601',
-      packageCode: 'N3_CAMKET',
-      entityType:
-        flowType === 'STUDY_REPORT'
-          ? 'STUDY_REPORT'
-          : flowType === 'STUDENT_MASTER'
-          ? 'STUDENT'
-          : 'ATTENDANCE',
-      action: 'UPDATE',
-      status: 'APPLIED',
-      fieldDiffs: [
-        {
-          field: 'remaining_sessions',
-          fieldLabel: 'Số buổi còn lại',
-          before: 18,
-          after: 16,
-        },
-        {
-          field: 'status',
-          fieldLabel: 'Trạng thái học',
-          before: 'Chờ lớp',
-          after: 'Đang học',
-        },
-      ],
-    },
-    {
-      id: 103,
-      rowNumber: 48,
-      externalId: '429900112',
-      fullName: 'Nguyễn Thị Minh Anh',
-      classCode: 'N2_2604',
-      entityType: 'STUDENT',
-      action: 'UPDATE',
-      status: 'CONFLICT_MODIFIED',
-      fieldDiffs: [
-        {
-          field: 'status',
-          fieldLabel: 'Trạng thái học',
-          before: 'Chờ lớp',
-          after: 'Bảo lưu',
-        },
-      ],
-      currentWebValueSummary:
-        'Bản ghi trên Web đã được sửa tay sau khi đồng bộ (Hiện tại: Đang học)',
-      conflictReason:
-        'Dữ liệu trên Web đã bị chỉnh sửa thủ công sau thời điểm phiên đồng bộ này chạy.',
-    },
-  ];
-
-  return {
-    run: {
-      id: Number(runId) || 1,
-      code,
-      name:
-        flowType === 'STUDENT_MASTER'
-          ? `File nguồn tổng ${programType}`
-          : flowType === 'CSKH_ATTENDANCE'
-          ? `Điểm danh CVHT ${programType}`
-          : flowType === 'TEACHER_ATTENDANCE'
-          ? `Điểm danh Giáo viên ${programType}`
-          : `Báo cáo học tập ${programType}`,
-      flowType,
-      programType,
-      triggerType: 'MANUAL',
-      mode: 'DELTA',
-      status: 'SUCCESS',
-      durationSec: 5,
-      createdAt: new Date().toISOString(),
-      actorName: 'Quản trị viên',
-      error: null,
-    },
-    summary: {
-      totalRowsScanned: 52,
-      createdCount: 1,
-      updatedCount: 2,
-      failedOrSkippedCount: 0,
-      rolledBackCount: 0,
-      remainingAppliedCount: 3,
-    },
-    items,
-  };
-};
-
 export const SyncHistoryDetailPage: React.FC = () => {
   const { runId = '1' } = useParams<{ runId: string }>();
-  const [searchParams] = useSearchParams();
+
   const navigate = useNavigate();
   const toast = useToast();
   const { user } = useAuth();
   const canManageNormalization = Boolean(user?.roles.some((role) => role === 'ADMIN' || role === 'MANAGE'));
 
-  const codeHint = searchParams.get('code');
+  const [error, setError] = useState<string | null>(null);
 
   const [detail, setDetail] = useState<SyncHistoryDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -239,6 +107,8 @@ export const SyncHistoryDetailPage: React.FC = () => {
   const [normalizationTasks, setNormalizationTasks] = useState<JlptNormalizationTaskItem[]>([]);
   const [normalizationTab, setNormalizationTab] = useState<'CHANGES' | 'NORMALIZATION'>('CHANGES');
   const [normalizingTaskId, setNormalizingTaskId] = useState<number | null>(null);
+  const [rejectingTask, setRejectingTask] = useState<JlptNormalizationTaskItem | null>(null);
+  const [rejectionReason, setRejectionReason] = useState('');
 
   const toggleExpandRow = (rowId: number) => {
     setExpandedRowIds((prev) => {
@@ -265,33 +135,25 @@ export const SyncHistoryDetailPage: React.FC = () => {
   const fetchDetail = useCallback(async () => {
     try {
       setLoading(true);
-      try {
-        const [res, queue] = await Promise.all([
-          importsApi.getSheetSyncHistoryDetail(runId),
-          canManageNormalization
-            ? importsApi.getJlptNormalizationTasks(runId).catch(() => ({ items: [] }))
-            : Promise.resolve({ items: [] }),
-        ]);
-        if (res && res.run && Array.isArray(res.items)) {
-          setDetail(res);
-          setNormalizationTasks(Array.isArray(queue?.items) ? queue.items : []);
-          return;
-        }
-      } catch {
-        // Fallback if backend detail endpoint not yet mounted
-      }
-      setDetail(buildFallbackHistoryDetail(runId, codeHint));
-      setNormalizationTasks([]);
+      setError(null);
+      const res = await importsApi.getSheetSyncHistoryDetail(runId);
+      if (!res?.run || !Array.isArray(res.items)) throw new Error('Phản hồi lịch sử không hợp lệ');
+      setDetail(res);
+      const queue = canManageNormalization && res.run.flowType === 'JLPT_LEARNING_LOG'
+        ? await importsApi.getJlptNormalizationTasks(runId) : { items: [] };
+      setNormalizationTasks(queue.items);
+    } catch (err: any) {
+      setError(err.response?.data?.error?.message || err.message || 'Không tải được lịch sử đồng bộ');
     } finally {
       setLoading(false);
     }
-  }, [runId, codeHint, canManageNormalization]);
+  }, [runId, canManageNormalization]);
 
   const resolveNormalization = async (task: JlptNormalizationTaskItem, resolution: 'ABSENT_APPROVED_A' | 'ABSENT_UNAPPROVED_C') => {
     try {
       setNormalizingTaskId(task.id);
-      await importsApi.resolveJlptNormalizationTask(task.id, { resolution_status: resolution, note: task.source_note || null });
-      setNormalizationTasks((current) => current.filter((item) => item.id !== task.id));
+      await importsApi.resolveJlptNormalizationTask(task.id, { review_token: task.review_token, resolution_status: resolution, note: task.source_note || null });
+      await fetchDetail();
       toast.success('Đã chuẩn hóa trạng thái và chuyển qua đối soát điểm danh');
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'Không thể chuẩn hóa mục này');
@@ -303,8 +165,11 @@ export const SyncHistoryDetailPage: React.FC = () => {
   const rejectNormalization = async (task: JlptNormalizationTaskItem) => {
     try {
       setNormalizingTaskId(task.id);
-      await importsApi.rejectJlptNormalizationTask(task.id, 'Từ chối từ chi tiết lịch sử đồng bộ');
-      setNormalizationTasks((current) => current.filter((item) => item.id !== task.id));
+      if (!rejectionReason.trim()) return;
+      await importsApi.rejectJlptNormalizationTask(task.id, rejectionReason.trim(), task.review_token);
+      setRejectingTask(null);
+      setRejectionReason('');
+      await fetchDetail();
       toast.success('Đã từ chối mục chờ chuẩn hóa');
     } catch (error: any) {
       toast.error(error?.response?.data?.message || 'Không thể từ chối mục này');
@@ -347,9 +212,9 @@ export const SyncHistoryDetailPage: React.FC = () => {
   }, [detail, activeFilter, searchQuery]);
 
   const rollbackableIds = useMemo(() => {
-    if (!detail) return [];
+    if (!detail || detail.run.flowType === 'JLPT_LEARNING_LOG') return [];
     return detail.items
-      .filter((i) => i.status !== 'ROLLED_BACK' && i.status !== 'FAILED')
+      .filter((i) => i.status === 'APPLIED' || i.status === 'CONFLICT_MODIFIED')
       .map((i) => i.id);
   }, [detail]);
 
@@ -363,53 +228,6 @@ export const SyncHistoryDetailPage: React.FC = () => {
       }
       return next;
     });
-  };
-
-  const applyLocalRollbackState = (
-    targetIds: number[],
-    skipConflicts: boolean
-  ) => {
-    setDetail((prev) => {
-      if (!prev) return prev;
-      let newlyRolledBack = 0;
-      const updatedItems = prev.items.map((item) => {
-        if (!targetIds.includes(item.id) || item.status === 'ROLLED_BACK') {
-          return item;
-        }
-        if (skipConflicts && item.status === 'CONFLICT_MODIFIED') {
-          return item;
-        }
-        newlyRolledBack += 1;
-        return {
-          ...item,
-          status: 'ROLLED_BACK' as const,
-          rolledBackAt: new Date().toISOString(),
-        };
-      });
-
-      const totalRolledBack = updatedItems.filter(
-        (i) => i.status === 'ROLLED_BACK'
-      ).length;
-      const remainingApplied = updatedItems.filter(
-        (i) => i.status === 'APPLIED' || i.status === 'CONFLICT_MODIFIED'
-      ).length;
-
-      return {
-        ...prev,
-        run: {
-          ...prev.run,
-          status:
-            remainingApplied === 0 ? 'ROLLED_BACK' : prev.run.status,
-        },
-        summary: {
-          ...prev.summary,
-          rolledBackCount: totalRolledBack,
-          remainingAppliedCount: remainingApplied,
-        },
-        items: updatedItems,
-      };
-    });
-    setSelectedChangeIds(new Set());
   };
 
   const executeRollback = async (
@@ -428,78 +246,25 @@ export const SyncHistoryDetailPage: React.FC = () => {
 
     try {
       setRollingBack(true);
-      try {
-        const res = await importsApi.rollbackSheetSyncHistory(runId, {
-          ...payload,
-          forceOverwriteConflicts,
-        });
-
-        if (
-          res?.conflictDetected &&
-          forceOverwriteConflicts === undefined &&
-          res.conflicts &&
-          res.conflicts.length > 0
-        ) {
-          setConflictList(res.conflicts);
-          setPendingRollbackPayload(payload);
-          setConflictModalOpen(true);
-          return;
-        }
-
-        applyLocalRollbackState(targetIds, forceOverwriteConflicts === false);
-        toast.success(
-          res?.message ||
-            `Đã hoàn tác thành công ${
-              res?.rolledBackCount ?? targetIds.length
-            } mục thay đổi!`
-        );
-        setConflictModalOpen(false);
+      const res = await importsApi.rollbackSheetSyncHistory(runId, { ...payload, forceOverwriteConflicts });
+      if (res?.conflictDetected && forceOverwriteConflicts === undefined && res.conflicts?.length) {
+        setConflictList(res.conflicts);
+        setPendingRollbackPayload(payload);
+        setConflictModalOpen(true);
         return;
-      } catch {
-        // Check local conflict detection if backend endpoint not yet mounted
-        const localConflicts = detail.items.filter(
-          (i) =>
-            targetIds.includes(i.id) && i.status === 'CONFLICT_MODIFIED'
-        );
-
-        if (
-          localConflicts.length > 0 &&
-          forceOverwriteConflicts === undefined
-        ) {
-          setConflictList(
-            localConflicts.map((c) => ({
-              changeId: c.id,
-              rowNumber: c.rowNumber,
-              externalId: c.externalId,
-              fullName: c.fullName,
-              fieldLabel: c.fieldDiffs[0]?.fieldLabel || 'Dữ liệu học viên',
-              beforeSyncValue: c.fieldDiffs[0]?.before ?? '(Trống)',
-              syncedValue: c.fieldDiffs[0]?.after ?? '-',
-              currentWebValue:
-                c.currentWebValueSummary || 'Đã sửa tay trên Web',
-              conflictMessage:
-                c.conflictReason ||
-                'Bản ghi này đã bị người dùng sửa tay trên Web sau thời điểm đồng bộ.',
-            }))
-          );
-          setPendingRollbackPayload(payload);
-          setConflictModalOpen(true);
-          return;
-        }
-
-        applyLocalRollbackState(targetIds, forceOverwriteConflicts === false);
-        toast.success(
-          forceOverwriteConflicts === false
-            ? 'Đã hủy thay đổi các dòng an toàn và giữ nguyên dữ liệu sửa tay trên Web!'
-            : `Đã khôi phục thành công ${targetIds.length} mục về trạng thái trước đồng bộ!`
-        );
-        setConflictModalOpen(false);
       }
+      toast.success(res.message || `Đã hoàn tác ${res.rolledBackCount} mục`);
+      setConflictModalOpen(false);
+      setSelectedChangeIds(new Set());
+      await fetchDetail();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error?.message || err.message || 'Không thể hoàn tác');
     } finally {
       setRollingBack(false);
     }
   };
 
+  if (error) return <PageContainer><div role="alert" className="bg-surface rounded-xl border border-border p-6 space-y-4"><h1 className="text-xl font-bold">Không tải được lịch sử</h1><p>{error}</p><Button id="sync-history-retry" onClick={fetchDetail}>Thử lại</Button></div></PageContainer>;
   if (loading || !detail) {
     return (
       <PageContainer>
@@ -688,7 +453,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
               onClick={() => setNormalizationTab('NORMALIZATION')}
               className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${normalizationTab === 'NORMALIZATION' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:bg-amber-50'}`}
             >
-              Chờ chuẩn hóa ({normalizationTasks.length})
+              Chờ duyệt ({normalizationTasks.length})
             </button>
           )}
         </div>
@@ -711,12 +476,15 @@ export const SyncHistoryDetailPage: React.FC = () => {
                 {normalizationTasks.map((task) => (
                   <article key={task.id} className="grid gap-4 px-5 py-4 md:grid-cols-[1fr_auto] md:items-center">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2"><Badge variant="warning">{task.issue_type === 'AMBIGUOUS_ABSENCE' ? 'X cần phân loại' : 'Header lệch'}</Badge><span className="text-xs font-bold text-slate-800">Task #{task.id} · Buổi {task.class_session_id || '-'}</span></div>
+                      <div className="flex flex-wrap items-center gap-2"><Badge variant="warning">{task.issue_type === 'AMBIGUOUS_ABSENCE' ? 'X + ghi chú → Chờ duyệt' : 'Header lệch'}</Badge><span className="text-xs font-bold text-text-primary">{String(task.raw_payload.student_name || `Task #${task.id}`)} · {String(task.raw_payload.class_code || '')}</span></div>
+                      <p className="mt-2 text-xs text-text-secondary">Buổi {String(task.raw_payload.session_number || '-')} · {String(task.raw_payload.date || '-')} · {String(task.raw_payload.start_time || '')}–{String(task.raw_payload.end_time || '')}</p>
+                      <p className="text-xs text-text-muted">{String(task.raw_payload.sourceSheet || task.raw_payload.sheet || '')} · dòng {String(task.raw_payload.sourceRow || task.raw_payload.row || '-')} · {String(task.raw_payload.schedule_address || '')}</p>
+                      <p className="text-xs text-text-secondary">Web hiện tại khi đồng bộ: {formatDiffVal(task.raw_payload.expected_teacher_status)}. Chưa thay trạng thái khi chưa duyệt.</p>
                       <p className="mt-2 text-sm text-slate-700">{task.source_note || 'Không có ghi chú nguồn'}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {task.issue_type === 'AMBIGUOUS_ABSENCE' && <><Button id={`normalization-approved-${task.id}`} size="sm" variant="secondary" isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_APPROVED_A')}>Nghỉ phép</Button><Button id={`normalization-unapproved-${task.id}`} size="sm" variant="primary" isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_UNAPPROVED_C')}>Nghỉ không phép</Button></>}
-                      <Button id={`normalization-reject-${task.id}`} size="sm" variant="ghost" isLoading={normalizingTaskId === task.id} onClick={() => rejectNormalization(task)}>Từ chối</Button>
+                      {task.issue_type === 'AMBIGUOUS_ABSENCE' && <><Button id={`normalization-approved-${task.id}`} size="sm" variant="secondary" disabled={normalizingTaskId !== null} isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_APPROVED_A')}>Nghỉ phép</Button><Button id={`normalization-unapproved-${task.id}`} size="sm" variant="primary" disabled={normalizingTaskId !== null} isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_UNAPPROVED_C')}>Nghỉ không phép</Button></>}
+                      <Button id={`normalization-reject-${task.id}`} size="sm" variant="ghost" disabled={normalizingTaskId !== null} isLoading={normalizingTaskId === task.id} onClick={() => { setRejectingTask(task); setRejectionReason(''); }}>Từ chối</Button>
                     </div>
                   </article>
                 ))}
@@ -849,7 +617,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
                         <td data-align="center" data-wrap="nowrap" className="py-3.5 pl-4 pr-2 align-top">
                           <input
                             type="checkbox"
-                            disabled={isRolledBack || item.status === 'FAILED'}
+                            disabled={!rollbackableIds.includes(item.id)}
                             checked={isChecked}
                             onChange={() => toggleSelectChange(item.id)}
                             className="rounded border-border-strong text-blue-600 focus:ring-blue-500 disabled:opacity-40 cursor-pointer mt-0.5"
@@ -882,6 +650,9 @@ export const SyncHistoryDetailPage: React.FC = () => {
                             <Badge variant="info" size="sm">
                               Cập nhật
                             </Badge>
+
+                          ) : item.action === 'ERROR' ? (
+                            <Badge variant="danger" size="sm">Lỗi</Badge>
                           ) : (
                             <Badge variant="warning" size="sm">
                               Xung đột
@@ -933,6 +704,9 @@ export const SyncHistoryDetailPage: React.FC = () => {
                             </button>
                           )}
 
+                          {item.summaryText && (
+                            <p className="text-xs text-text-secondary">{item.summaryText}</p>
+                          )}
                           {item.conflictReason && (
                             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
                               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
@@ -956,18 +730,22 @@ export const SyncHistoryDetailPage: React.FC = () => {
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Lỗi</span>
                             </span>
-                          ) : (
+                          ) : item.status === 'SKIPPED' ? (
+                            <Badge variant="neutral" size="sm">Không áp dụng</Badge>
+                          ) : item.status === 'APPLIED' ? (
                             <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Đã áp dụng</span>
                             </span>
+                          ) : (
+                            <Badge variant="neutral" size="sm">{item.status}</Badge>
                           )}
                         </td>
                         <td data-align="center" data-wrap="nowrap" className="py-3.5 pl-3 pr-4 align-top text-right">
-                          {!isRolledBack && item.status !== 'FAILED' ? (
+                          {rollbackableIds.includes(item.id) ? (
                             <button
                               type="button"
-                              disabled={rollingBack}
+                              disabled={rollingBack || run.flowType === 'JLPT_LEARNING_LOG'}
                               onClick={() =>
                                 executeRollback({ changeIds: [item.id] })
                               }
@@ -978,7 +756,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
                             </button>
                           ) : (
                             <span className="text-[11px] text-text-muted italic">
-                              Đã hoàn tác
+                              {isRolledBack ? 'Đã hoàn tác' : run.flowType === 'JLPT_LEARNING_LOG' ? 'NKHT chưa hỗ trợ hoàn tác' : 'Không có thay đổi để hoàn tác'}
                             </span>
                           )}
                         </td>
@@ -992,6 +770,9 @@ export const SyncHistoryDetailPage: React.FC = () => {
         </div>}
       </div>
 
+      <Modal isOpen={Boolean(rejectingTask)} onClose={() => setRejectingTask(null)} title="Từ chối mục chờ duyệt" footer={<Button id="normalization-reject-confirm" variant="danger" disabled={!rejectionReason.trim()} isLoading={normalizingTaskId !== null} onClick={() => rejectingTask && rejectNormalization(rejectingTask)}>Xác nhận từ chối</Button>}>
+        <Textarea id="normalization-rejection-reason" label="Lý do từ chối" required value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} />
+      </Modal>
       {/* 4. Modal Cảnh Báo Xung Đột Khi Hủy Thay Đổi */}
       <Modal
         isOpen={conflictModalOpen}

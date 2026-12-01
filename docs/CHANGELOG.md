@@ -1,5 +1,45 @@
 # Project Changelog
 
+## 2026-12-01 — JLPT legacy sync/backup, Phase 4 hardening
+
+- Thêm trusted local-artifact reimport bằng checksum, kiểm tra lại config/Info/lịch/ca/KT riêng; không tin ID trong workbook hoặc tên file. Upload giữ blank-as-keep, không destructive null restore.
+- Import actor-bound one-use token, Serializable revalidation; phát hiện thay đổi ngày/giờ/type/title ngay cả khi field preview không đổi. Thêm roundtrip thật qua ExcelJS/parser/service và HTTP multipart với DB/auth giả lập.
+- Backup audit phân biệt Google UNKNOWN/CONFIRMED và giai đoạn local/DB lỗi; UI không che cảnh báo partial bằng lỗi chung. Sync báo PARTIAL_FAILED và giữ committed counts khi tổng kết/config thất bại.
+- Backend typecheck/build PASS; 147/147 tests trong 12 suites PASS (exit 0). Frontend 71/71 tests và build TypeScript/Vite PASS (2715 modules). Còn cảnh báo Jest async-open và Vite chunk >500 kB; lint bị chặn bởi backend thiếu executable/frontend thiếu config, không tự thêm dependency. OpenAPI YAML parse PASS, không thêm unresolved local refs so với HEAD; chi tiết tại phase checkpoint.
+- Browser QA chỉ harness cô lập; viewport nhỏ nhất 501px, chưa 390px/full auth acceptance. Không chạy DB/Google thật, migration hoặc nhắn tin; chưa production-ready.
+
+## 2026-11-30 — JLPT legacy sync/backup, Phase 3 implementation checkpoint
+
+- Thêm mode TEACHER_JLPT, adapter Info/lịch năm/NKHT theo mẫu GV; giữ nhiều ca/ngày, teacher side, bốn tiêu chí và sáu trạng thái marker; không sửa nguồn sync/metadata tab/formula.
+- API/UI cấu hình class_ids/vùng A1, preview before/after/token, commit RAW, duyệt AUTO; kiểm tra source/target/scope, enrollment membership, destination advisory lock + config/layout row locks và file checksum khi download.
+- Backend build + 106/106 tests trong 11 suites đạt; gồm HTTP route/controller với auth/service giả lập, không phải integration DB/Google thật. Jest vẫn cảnh báo async handle ở lượt tổng; diagnostic được ghi tại phase checkpoint.
+- Frontend build/TypeScript và 70/70 tests đạt; Vite vẫn cảnh báo chunk >500kB. OpenAPI YAML parse đạt, không phát sinh unresolved refs mới so với 5 refs baseline. Lint vẫn bị chặn: backend thiếu eslint executable; frontend thiếu ESLint config.
+- Browser kiểm tra modal với API giả lập cô lập; chưa full panel/auth/390px acceptance. Mapping KT riêng chưa nối full reimport, phân công lịch sử và Google/file/DB partial failure còn là Phase 4 gates; chưa production-ready.
+- Không migration/schema/live writes/messages. Chi tiết validation cuối và giới hạn: [phase checkpoint](phases/enhancement-jlpt-legacy-sync-backup.md).
+
+## 2026-11-30 — JLPT legacy sync/backup, Phase 2 checkpoint
+
+- Nối resolver lịch năm vào NKHT preview/commit/AUTO; selected-field, blank-as-clear có mapping hợp lệ, snapshot actor/config/source/target và transaction/audit.
+- Hàng Chờ duyệt ADMIN/MANAGE có provenance, review token, quyết định A/C/từ chối thật; task mới đọc lại nguồn trước duyệt. Chặn inference từ lịch GV JLPT cũ và yêu cầu ADMIN chuyển cấu hình rõ ràng.
+- Bỏ dữ liệu/thành công giả khi API lỗi; SKIPPED không hiển thị đã áp dụng; rollback NKHT bị chặn cả UI/API. Google Sheets API fallback đọc đủ tab; NKHT không fallback local khi nguồn mạng lỗi.
+- Frontend build/TypeScript và 67/67 tests đạt sau retry tuần tự; lượt song song trước gặp thiếu bộ nhớ. Backend build và 69/69 tests trong 6 suites đạt. OpenAPI parse/local-ref không thêm lỗi so với baseline (5 refs có sẵn chưa giải quyết).
+- Lint vẫn bị chặn bởi thiếu tool/config hiện hữu. Browser chỉ xác minh login gate, chưa nghiệm thu NKHT/responsive. Không chạy DB/Google Sheet thật, migration hoặc nhắn tin.
+- User chốt giữ đúng plan partial-sync: loại mục lỗi cục bộ và mọi đích trùng, ghi INVALID/FAILED/failedCount/PARTIAL_FAILED; mục hợp lệ vẫn commit. Lỗi cấu trúc/định danh chưa định vị an toàn chặn nguồn. Task-run linkage và failure sau commit còn cần harden/test integration trước production. Backup chưa triển khai. Xem [checkpoint](phases/enhancement-jlpt-legacy-sync-backup.md).
+
+## 2026-11-30 — JLPT legacy sync/backup, Phase 1
+
+- Thêm parser lịch năm/resolver chỉ đọc: ghép số L với ordinal NKHT, đối chiếu ca Web theo lớp/ngày/giờ, không tạo ca hoặc suy ra học viên có mặt từ lịch lớp.
+- Sửa Info alias thực tế; xử lý rich-text/cached formula; chặn mã học viên mơ hồ, lỗi Excel/cache thiếu và sheet NC bị nhận nhầm N3.
+- 41/41 tests trong 4 suite đạt, có workbook tham chiếu đọc thật. Typecheck/build đạt; lint không chạy được vì không tìm thấy executable eslint.
+- Chưa nối resolver mới vào sync service/dispatcher, chưa đổi API/schema/UI hoặc chạy dữ liệu thật. Các thay đổi khác sẵn có trong working tree được giữ nguyên.
+- Ghi quyết định X có note vào Chờ duyệt và Backup ra file đích mới cùng mẫu; triển khai UI/commit/backup ở các phase tiếp theo.
+
+## 2026-11-30 — Đổi tên cột Điểm kiểm tra
+
+- Đổi `Số câu đúng` thành `Điểm kiểm tra` ở tiêu đề và nhãn trợ năng của các bảng điểm danh inline dùng chung, bao gồm trang giáo viên; giữ nguyên field, cách nhập, autosave và dữ liệu.
+- 62/62 frontend regression tests và production build/TypeScript đạt. Lint bị chặn do thiếu ESLint config hiện hữu; build còn cảnh báo bundle >500 kB.
+- Không đổi backend/API/schema, không migration. Kiểm tra browser/responsive chưa được nghiệm thu.
+
 ## 2026-11-25 — Sửa tương thích frontend sau merge ưu tiên local
 
 - Giữ FilterBar learning/toolbar local, hỗ trợ thêm `embedded` và `showHeader` cho Inbox/chiến dịch; thêm 2 regression tests bảo vệ các tùy chọn này.

@@ -34,6 +34,8 @@ import { resolveActivityDateRange, vietnamDateKey } from '../activity-logs/activ
 import { AppError } from '../../middlewares/error.middleware';
 import { isConsumedAttendance } from '../enrollments/enrollment-entitlement';
 import { ImportsService } from './imports.service';
+import { JlptBackupService } from './jlpt-backup.service';
+import { jlptBackupCsScope } from './jlpt-backup.repository';
 import { SheetSyncService, ServiceAccountInfo } from './sheet-sync.service';
 import {
   AttendanceMonthBlock,
@@ -288,6 +290,9 @@ export interface ProgramBackupSummary {
 }
 
 export interface BackupHistoryItem {
+  ranges?: string[];
+  pending_count?: number;
+  warnings?: string[];
   id: number;
   configId: number;
   configName: string;
@@ -1181,7 +1186,10 @@ export class SheetBackupService {
     const teachersList: Array<{ id: number; code: string; name: string; email: string | null; user_id: number | null }> =
       Array.isArray(allTeachers) ? allTeachers : [];
 
+    const nkhtAllowedCsIds = rawConfigsAll.some(c => c.program_type === 'TEACHER_JLPT') && actor.roles.some(r => ['ADMIN', 'MANAGE', 'CS'].includes(r))
+      ? await jlptBackupCsScope(actor as any) : [];
     const rawConfigs = rawConfigsAll.filter((c) => {
+      if (c.program_type === 'TEACHER_JLPT' && nkhtAllowedCsIds !== null && !nkhtAllowedCsIds.includes(c.cs_user_id)) return false;
       if (isAdminOrManage) return true;
       const isT = isTeacherProgramType(c.program_type);
       const isSys = isAdminProgramType(c.program_type) || isReportProgramType(c.program_type);
@@ -1390,6 +1398,10 @@ export class SheetBackupService {
       throw new AppError(404, `Không tìm thấy cấu hình sao lưu điểm danh (ID=${id})`);
     }
     this.assertConfigScope(existing, opts?.actorId, opts?.actorRoles);
+    if (existing.program_type === 'TEACHER_JLPT') {
+      const allowed = await jlptBackupCsScope({ id: opts?.actorId, roles: opts?.actorRoles || [] } as any);
+      if (allowed !== null && !allowed.includes(existing.cs_user_id)) throw new AppError(403, 'Cấu hình ngoài phạm vi nhóm CS.');
+    }
 
     const data: Prisma.ProgramSheetBackupConfigUpdateInput = {};
     const profilePatch: { profile_sheet_name?: string; profile_header_row?: number; profile_enabled?: boolean } = {};
@@ -1536,6 +1548,10 @@ export class SheetBackupService {
     const isAdminOrManage = actor.roles.includes('ADMIN') || actor.roles.includes('MANAGE');
     const ownerUserId = isAdminOrManage && dto.cs_user_id ? Number(dto.cs_user_id) : actor.id;
     let rawProgramType = normalizeProgramType(dto.program_type || 'KAIWA');
+    if (rawProgramType === 'TEACHER_JLPT') {
+      const allowed = await jlptBackupCsScope(actor as any);
+      if (allowed !== null && !allowed.includes(ownerUserId)) throw new AppError(403, 'Chủ cấu hình ngoài phạm vi nhóm CS.');
+    }
 
     // Nếu đã tồn tại cặp (cs_user_id, program_type), tự động cập nhật config đó hoặc thêm hậu tố nếu là custom
     const existingSame = await prisma.programSheetBackupConfig.findFirst({
@@ -1949,6 +1965,10 @@ export class SheetBackupService {
     actorId?: number,
     actorRoles?: string[]
   ): void {
+    if (normalizeProgramType(config.program_type) === 'TEACHER_JLPT' &&
+      (!actorId || !actorRoles?.some(r => ['ADMIN', 'MANAGE', 'CS'].includes(r)))) {
+      throw new AppError(403, 'Backup NKHT không cấp quyền export cho TEACHER.');
+    }
     if (actorId === undefined && (!actorRoles || actorRoles.length === 0)) return;
     const isAdminOrManage =
       Array.isArray(actorRoles) && (actorRoles.includes('ADMIN') || actorRoles.includes('MANAGE'));
@@ -2547,11 +2567,20 @@ export class SheetBackupService {
       actorRoles?: string[];
       batchId?: string;
       triggerType?: 'MANUAL' | 'AUTO';
+      preview_token?: string;
+      approve_auto_ranges?: boolean;
     } = {}
   ): Promise<ProgramBackupSummary> {
     const startMs = Date.now();
     await this.ensureConfigs();
     const config = await this.loadConfigOrThrow(configId);
+    if (normalizeProgramType(config.program_type) === 'TEACHER_JLPT') {
+      const actor = opts.actorId ? { id: opts.actorId, roles: opts.actorRoles || [], email: '' } as any : undefined;
+      return await new JlptBackupService(this.sheetSyncService).run(configId, actor, {
+        preview_token: opts.preview_token, approve_auto_ranges: opts.approve_auto_ranges,
+        triggerType: opts.triggerType || (opts.actorId ? 'MANUAL' : 'AUTO'),
+      }) as ProgramBackupSummary;
+    }
     this.assertConfigScope(config, opts.actorId, opts.actorRoles);
 
     const rawProgramType = normalizeProgramType(config.program_type);
@@ -2605,6 +2634,9 @@ export class SheetBackupService {
       let totalStudents = 0;
 
       if (isTeacher) {
+        if (teacherRecord && await prisma.class.count({ where: { program_type: 'JLPT', class_teachers: { some: { teacher_id: teacherRecord.id } } } })) {
+          throw new AppError(409, 'Giáo viên có lớp JLPT: tạo cấu hình TEACHER_JLPT/NKHT và xem trước vùng ghi; không dùng exporter lịch theo ngày cũ.');
+        }
         // --- CHẾ ĐỘ TEACHER: 1 sheet `2026 スケジュール` ---
         const teacherSheetName = config.sheet_name || '2026 スケジュール';
         const teacherHeaderRow = config.header_row || 2;
@@ -3092,6 +3124,9 @@ export class SheetBackupService {
     await this.ensureConfigs();
     const config = await this.loadConfigOrThrow(configId);
     this.assertConfigScope(config, opts.actorId, opts.actorRoles);
+    if (normalizeProgramType(config.program_type) === 'TEACHER_JLPT') {
+      return new JlptBackupService(this.sheetSyncService).download(configId, { id: opts.actorId, roles: opts.actorRoles || [], email: '' } as any);
+    }
 
     const rawProgramType = normalizeProgramType(config.program_type);
     const absPath = this.resolveLocalBackupPath(
@@ -3290,6 +3325,7 @@ export class SheetBackupService {
         backedUpAt,
         createdAt: backedUpAt,
         error: after.error ? String(after.error) : null,
+        ...(programType === 'TEACHER_JLPT' ? { ranges: Array.isArray(after.ranges) ? after.ranges : [], pending_count: Number(after.pending_count || 0), warnings: Array.isArray(after.warnings) ? after.warnings : [] } : {}),
         profile: after.profile || null,
         attendance: after.attendance || null,
         finalAttendance: after.finalAttendance || null,

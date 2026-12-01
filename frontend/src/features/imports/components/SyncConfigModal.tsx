@@ -285,11 +285,12 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     }
   };
 
-  const isSystemMaster =
+  const isLegacyJlptTeacher = editingConfig?.flow_type === 'TEACHER_ATTENDANCE' && editingConfig?.program_type === 'JLPT';
+  const isSystemMaster = !isLegacyJlptTeacher && (
     editingConfig?.is_system_default ||
     editingConfig?.code === 'JLPT' ||
     editingConfig?.code === 'KAIWA' ||
-    editingConfig?.code === 'KAIWA_CARE';
+    editingConfig?.code === 'KAIWA_CARE');
 
   const urlValid =
     sourceType !== 'GOOGLE_SHEET' || isValidGoogleSheetUrl(spreadsheetUrl);
@@ -298,6 +299,14 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     : FLOW_OPTIONS.filter((option) => option.value !== 'JLPT_LEARNING_LOG');
 
   const handleSubmit = async () => {
+    if (flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT') {
+      toast.error('Với GV JLPT, chọn Nhật ký học tập JLPT để đọc NKHT cá nhân và lịch năm.');
+      return;
+    }
+    if (flowType === 'JLPT_LEARNING_LOG' && programType !== 'JLPT') {
+      toast.error('NKHT chỉ áp dụng cho JLPT');
+      return;
+    }
     if (flowType === 'JLPT_LEARNING_LOG' && !isAdmin) {
       toast.error('Chỉ ADMIN được cấu hình Nhật ký học tập JLPT');
       return;
@@ -319,7 +328,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     }
 
     if (
-      (flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE') &&
+      (flowType === 'CSKH_ATTENDANCE' || (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')) &&
       !syncYear
     ) {
       toast.error('Vui lòng chọn Năm cần đồng bộ cho luồng Điểm danh');
@@ -332,11 +341,11 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       filterConfig.enrollmentStatuses = enrollmentStatuses;
     } else if (
       flowType === 'CSKH_ATTENDANCE' ||
-      flowType === 'TEACHER_ATTENDANCE'
+      (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
     ) {
       filterConfig.months = selectedMonths.length > 0 ? selectedMonths : ALL_MONTHS;
       filterConfig.enrollmentStatuses = enrollmentStatuses;
-      if (flowType === 'TEACHER_ATTENDANCE' && targetTeacherCode.trim()) {
+      if ((flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') && targetTeacherCode.trim()) {
         filterConfig.teacherCodes = [targetTeacherCode.trim().toUpperCase()];
       }
     } else if (flowType === 'STUDY_REPORT') {
@@ -354,7 +363,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
             targetClassCode.trim() ||
             'Mới'
           }`
-        : flowType === 'TEACHER_ATTENDANCE'
+        : (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
         ? `Điểm danh GV ${programType} - ${targetTeacherCode.trim() || 'Mới'}`
         : flowType === 'CSKH_ATTENDANCE'
         ? `Điểm danh CVHT ${programType} (${syncYear})`
@@ -376,7 +385,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           : null,
       header_row: headerRow || 2,
       sync_year:
-        flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE'
+        flowType === 'CSKH_ATTENDANCE' || (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
           ? syncYear
           : null,
       filter_config: filterConfig,
@@ -389,7 +398,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       target_class_code:
         flowType === 'STUDY_REPORT' ? targetClassCode.trim() || null : null,
       target_teacher_code:
-        flowType === 'TEACHER_ATTENDANCE'
+        (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
           ? targetTeacherCode.trim().toUpperCase() || null
           : null,
       sync_interval_minutes: syncIntervalMinutes || 30,
@@ -488,6 +497,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       }
     >
       <div className="data-form space-y-5">
+        {flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT' && <div role="alert" className="rounded-xl border border-border bg-surface-subtle p-4 text-sm text-text-secondary">Cấu hình lịch GV JLPT cũ không được dùng để suy ra điểm danh cá nhân. ADMIN hãy chọn loại “Nhật ký học tập JLPT”, kiểm tra năm/tháng và lưu; sau đó xem trước để đối chiếu NKHT với lịch năm.</div>}
         {/* 1. Chọn Loại luồng & Chương trình */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
@@ -556,7 +566,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
             placeholder={
               flowType === 'STUDY_REPORT'
                 ? 'VD: Báo cáo học tập Kaiwa - Đỗ Phú Sĩ (427901798)'
-                : flowType === 'TEACHER_ATTENDANCE'
+                : (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
                 ? 'VD: Lịch dạy & Điểm danh GV505 - JLPT'
                 : 'Nhập tên gợi nhớ cho nguồn đồng bộ...'
             }
@@ -962,7 +972,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
           {/* LUỒNG 2 & 3: CSKH_ATTENDANCE hoặc TEACHER_ATTENDANCE */}
           {(flowType === 'CSKH_ATTENDANCE' ||
-            flowType === 'TEACHER_ATTENDANCE') && (
+            (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')) && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
@@ -982,7 +992,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   </select>
                 </div>
 
-                {flowType === 'TEACHER_ATTENDANCE' && (
+                {(flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') && (
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-text-secondary mb-1">
                       Mã giáo viên phụ trách (VD: GV505)

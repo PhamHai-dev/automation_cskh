@@ -24,11 +24,14 @@ import {
   parseJlptWorkbook,
   ParsedJlptStudentBlock,
 } from './jlpt-workbook.parser';
+import { parseJlptSchedule, resolveJlptSessionMappings, JlptSessionMapping } from './jlpt-schedule.parser';
+import { findTrustedJlptBackup } from './jlpt-backup-identity';
 
 export type JlptConflictAction = 'OVERWRITE' | 'KEEP_DATABASE';
 export type JlptAbsenceResolution = 'ABSENT_APPROVED_A' | 'ABSENT_UNAPPROVED_C';
 type LearningField = 'preparation_rating' | 'attitude_rating' | 'homework_completed' | 'test_correct_answers';
 type SourceField = LearningField | 'teacher_status' | 'teacher_note';
+interface SourceFieldValue { field: SourceField; before: unknown; after: unknown; populated: boolean; }
 
 export interface JlptImportPreviewItem {
   item_id: string;
@@ -78,9 +81,11 @@ interface ResolvedCell {
   externalId: string | null;
   sessionId: number;
   sessionNumber: number;
+  sessionIdentity: { classId: number; date: string; startTime: string | null; endTime: string | null; type: string; title: string | null };
   currentAttendance: any | null;
   currentLearningRecord: any | null;
   value: ParsedJlptStudentBlock['values'][number];
+  mapping?: JlptSessionMapping;
 }
 
 interface CachedPreview {
@@ -93,12 +98,16 @@ interface CachedPreview {
   issues: JlptImportIssue[];
   cells: ResolvedCell[];
   errors: string[];
+  /** Legacy sync only: unsafe source structure/value errors block the workbook; unmapped cells are omitted. */
+  blockingErrors?: string[];
   warnings: string[];
+  actorId?: number;
+  trustedBackupFingerprint?: string;
 }
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const previewCache = new Map<string, CachedPreview>();
-const jsonValue = (value: unknown): Prisma.InputJsonValue => value as unknown as Prisma.InputJsonValue;
+const jsonValue = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const sameValue = (left: unknown, right: unknown) => (left ?? null) === (right ?? null);
 
 export class JlptWorkbookService {
@@ -117,7 +126,8 @@ export class JlptWorkbookService {
     if (!Number.isInteger(targetYear) || targetYear < 2020 || targetYear > 2100) {
       throw new AppError(400, 'target_year không hợp lệ');
     }
-    const preview = await this.buildPreview(buffer, targetYear);
+    const preview = await prisma.$transaction(tx => this.buildPreview(buffer, targetYear, false, tx), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    preview.actorId = actor.id;
     previewCache.set(preview.token, preview);
     this.cleanupCache();
     return this.presentPreview(preview);
@@ -135,7 +145,7 @@ export class JlptWorkbookService {
     this.assertAdmin(actor);
     const cached = previewCache.get(previewToken);
     const hash = crypto.createHash('sha256').update(buffer).digest('hex');
-    if (!cached || cached.hash !== hash || cached.targetYear !== targetYear || Date.now() - cached.createdAt > CACHE_TTL_MS) {
+    if (!cached || cached.actorId !== actor.id || cached.hash !== hash || cached.targetYear !== targetYear || Date.now() - cached.createdAt > CACHE_TTL_MS) {
       throw new AppError(409, 'Preview đã hết hạn hoặc workbook/target_year đã thay đổi; vui lòng preview lại');
     }
     if (cached.errors.length > 0) throw new AppError(409, 'Không thể confirm khi preview còn lỗi');
@@ -147,7 +157,15 @@ export class JlptWorkbookService {
       throw new AppError(409, 'Phải xử lý toàn bộ conflict, X có ghi chú và header lệch trước khi confirm');
     }
 
+    if (Object.values(conflictActions).some(value => !['OVERWRITE', 'KEEP_DATABASE'].includes(value))
+      || Object.keys(conflictActions).some(key => !cached.conflicts.some(item => item.conflict_id === key))
+      || Object.values(normalizationResolutions).some(value => !['ABSENT_APPROVED_A', 'ABSENT_UNAPPROVED_C'].includes(value))
+      || Object.keys(normalizationResolutions).some(key => !ambiguousIssues.some(item => item.issue_id === key))) throw new AppError(400, 'Quyết định preview không hợp lệ.');
+    // Consume synchronously before the first await: concurrent confirms cannot reuse this capability.
+    previewCache.delete(previewToken);
     const transactionResult = await prisma.$transaction(async (tx) => {
+      const fresh = await this.buildPreview(buffer, targetYear, false, tx);
+      if (this.previewSnapshot(fresh) !== this.previewSnapshot(cached)) throw new AppError(409, 'Web hoặc mapping backup đã đổi; vui lòng preview lại.');
       const importBatch = await tx.importBatch.create({
         data: {
           uploaded_by_id: actor.id,
@@ -198,14 +216,26 @@ export class JlptWorkbookService {
         batch: { ...importBatch, status: 'COMPLETED', updated_fields: updatedFields, unchanged_fields: unchangedFields },
         downstream: [...downstream.values()],
       };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 });
     previewCache.delete(previewToken);
     await this.runPostCommit(transactionResult.downstream);
     return transactionResult.batch;
   }
 
-  private async buildPreview(buffer: Buffer, targetYear: number): Promise<CachedPreview> {
+  private previewSnapshot(preview: CachedPreview) {
+    return crypto.createHash('sha256').update(JSON.stringify({ items: preview.items, conflicts: preview.conflicts,
+      issues: preview.issues, errors: preview.errors, trusted: preview.trustedBackupFingerprint,
+      cells: preview.cells.map(cell => ({ classId: cell.classId, ec: cell.enrollmentClassId, external: cell.externalId,
+        session: cell.sessionId, number: cell.sessionNumber, identity: cell.sessionIdentity, mapping: cell.mapping,
+        attendance: cell.currentAttendance, learning: cell.currentLearningRecord })) })).digest('hex');
+  }
+
+  private async buildPreview(buffer: Buffer, targetYear: number, legacySync = false, db: Prisma.TransactionClient = prisma): Promise<CachedPreview> {
     const parsed = await parseJlptWorkbook(buffer);
+    const trusted = !legacySync ? await findTrustedJlptBackup(buffer, targetYear, db) : null;
+    const workbook = new ExcelJS.Workbook();
+    if (legacySync || trusted) await workbook.xlsx.load(buffer as any);
+    const schedule = legacySync || trusted ? parseJlptSchedule(workbook, targetYear) : null;
     const items: JlptImportPreviewItem[] = [];
     const conflicts: JlptImportConflict[] = [];
     const issues: JlptImportIssue[] = [];
@@ -213,11 +243,12 @@ export class JlptWorkbookService {
     const errors = [...parsed.errors];
     const warnings = [...parsed.warnings];
     const classCodes = [...new Set(parsed.blocks.map((item) => item.classCode.trim()))];
-    const classes = await prisma.class.findMany({
+    const classes = await db.class.findMany({
       where: { OR: [{ class_code: { in: classCodes } }, { class_name: { in: classCodes } }] },
       include: {
         class_sessions: { orderBy: { session_number: 'asc' } },
         enrollment_classes: {
+          where: { enrollment: { student: { deleted_at: null } } },
           include: {
             enrollment: { include: { student: true } },
             attendance: true,
@@ -237,12 +268,17 @@ export class JlptWorkbookService {
       }
       const cls = matches[0];
       if (cls.program_type !== ProgramType.JLPT) {
-        errors.push(`Lớp ${block.classCode} chưa được phân loại JLPT.`);
+        const error = `Lớp ${block.classCode} chưa được phân loại JLPT.`;
+        errors.push(error);
+        items.push({ item_id: `program:${block.sheetName}:${block.rowNumber}`, sheet_name: block.sheetName, row_number: block.rowNumber,
+          class_code: block.classCode, student_name: block.studentName, action: 'ERROR', error });
         continue;
       }
-      const enrollments = cls.enrollment_classes.filter((ec) => normalizeJlptText(ec.enrollment.student.full_name) === normalizeJlptText(block.studentName));
       const infoExternalId = parsed.externalIds.get(identityKey(block.classCode, block.studentName));
-      const uniqueByExternalId = infoExternalId ? enrollments.filter((ec) => ec.enrollment.student.external_id === infoExternalId) : enrollments;
+      const uniqueByExternalId = cls.enrollment_classes.filter((ec) => infoExternalId
+        ? ec.enrollment.student.external_id === infoExternalId
+        : normalizeJlptText(ec.enrollment.student.full_name) === normalizeJlptText(block.studentName));
+      if (!infoExternalId) warnings.push(`${block.classCode}/${block.studentName}: thiếu mã HV từ Info, chỉ ghép tên duy nhất trong lớp.`);
       if (uniqueByExternalId.length !== 1) {
         const error = uniqueByExternalId.length ? 'Tên học viên không duy nhất' : 'Không tìm thấy học viên trong lớp';
         errors.push(`${block.sheetName} dòng ${block.rowNumber}: ${error} (${block.studentName}).`);
@@ -253,20 +289,76 @@ export class JlptWorkbookService {
       const sessions = new Map(cls.class_sessions.map((item) => [item.session_number, item]));
       const attendance = new Map(ec.attendance.map((item) => [item.class_session_id, item]));
       const records = new Map(ec.jlpt_learning_records.map((item) => [item.class_session_id, item]));
+      const mappings = schedule ? resolveJlptSessionMappings([block], schedule, cls.class_sessions.map((session) => ({
+        id: session.id, classCode: block.classCode, sessionNumber: session.session_number,
+        date: session.session_date.toISOString().slice(0, 10), startTime: session.start_time || '',
+      }))) : [];
       for (const value of block.values) {
-        const session = sessions.get(value.session.sessionNumber);
+        if (legacySync && value.validationErrors?.length) {
+          items.push({ item_id: `value:${block.sheetName}:${block.rowNumber}:${value.session.column}`, sheet_name: block.sheetName,
+            row_number: block.rowNumber, class_code: block.classCode, student_name: block.studentName,
+            session_number: value.session.sessionNumber, action: 'ERROR', error: value.validationErrors.join('; ') });
+          continue;
+        }
+        const mapping = mappings.find((item) => item.sourceColumn === value.session.column);
+        if (mapping?.action === 'SKIP_EMPTY_UNSCHEDULED') continue;
+        if (mapping?.action === 'ERROR') {
+          errors.push(`${block.classCode}/${block.studentName}/${value.session.sourceHeader}: ${mapping.reason}`);
+          items.push({ item_id: `mapping:${cls.id}:${ec.id}:${value.session.column}`, sheet_name: block.sheetName,
+            row_number: block.rowNumber, class_code: block.classCode, student_name: block.studentName,
+            session_number: value.session.sessionNumber, action: 'ERROR', error: mapping.reason });
+          continue;
+        }
+        const session = mapping ? cls.class_sessions.find((item) => item.id === mapping.classSessionId)
+          : sessions.get(value.session.sessionNumber);
+        if (trusted && ec.status === 'TRANSFERRED' && session
+          && !ec.attendance.some(item => item.class_session_id === session.id && !item.deleted_at)
+          && !value.attendancePopulated && !value.notePopulated && !value.preparationPopulated
+          && !value.attitudePopulated && !value.homeworkPopulated && !value.testPopulated) continue;
+        if ((ec.status !== 'ACTIVE' && !(ec.status === 'TRANSFERRED' && session
+          && ec.attendance.some((item) => item.class_session_id === session.id && !item.deleted_at)))) {
+          const error = `${block.classCode}/${block.studentName}: xếp lớp không hợp lệ cho buổi ${value.session.sessionNumber}.`;
+          errors.push(error);
+          items.push({ item_id: `eligibility:${cls.id}:${ec.id}:${value.session.column}`, sheet_name: block.sheetName,
+            row_number: block.rowNumber, class_code: block.classCode, student_name: block.studentName,
+            session_number: value.session.sessionNumber, action: 'ERROR', error });
+          continue;
+        }
         if (!session || session.session_date.getUTCFullYear() !== targetYear) {
           const error = !session ? 'Thiếu ClassSession; import không tự tạo buổi' : `ClassSession không thuộc năm ${targetYear}`;
           errors.push(`${block.classCode}/${block.studentName}/buổi ${value.session.sessionNumber}: ${error}.`);
           items.push({ item_id: `session:${cls.id}:${ec.id}:${value.session.sessionNumber}`, sheet_name: block.sheetName, row_number: block.rowNumber, class_id: cls.id, class_code: block.classCode, enrollment_class_id: ec.id, student_name: block.studentName, session_number: value.session.sessionNumber, action: 'ERROR', error });
           continue;
         }
-        const expectedType = value.session.proposedType;
-        const expectedTitle = value.session.proposedTitle;
-        if (session.session_type !== expectedType || (expectedType === 'TEST' && (session.session_title || null) !== expectedTitle)) {
+        let expectedType = value.session.proposedType;
+        let expectedTitle = value.session.proposedTitle;
+        if (trusted) {
+          const identities = trusted.mapping.filter(m => m.enrollment_class_id === ec.id && m.class_id === cls.id
+            && m.external_id === infoExternalId && m.sheet === block.sheetName && m.row === block.rowNumber);
+          const sessions = trusted.mapping.filter(m => m.class_id === cls.id && m.class_session_id === session.id && m.session_number === session.session_number);
+          const saved = sessions[0];
+          const valid = trusted.classIds.includes(cls.id) && identities.length === 1 && sessions.length === 1 && saved
+            && normalizeJlptText(saved.class_code) === normalizeJlptText(block.classCode)
+            && saved.source_header === value.session.sourceHeader && saved.date === mapping?.schedule?.date
+            && saved.start_time === mapping?.schedule?.startTime && (saved.end_time ?? null) === (mapping?.schedule?.endTime ?? null)
+            && (session.end_time ?? null) === (saved.end_time ?? null)
+            && saved.schedule_address === `${mapping?.schedule?.sheetName}!${mapping?.schedule?.address}`
+            && saved.session_type === session.session_type && (saved.session_title ?? null) === (session.session_title ?? null);
+          if (!valid) {
+            const error = `Backup mapping không còn khớp học viên/lịch/metadata: ${block.classCode}/${session.session_number}.`;
+            errors.push(error); items.push({ item_id: `backup:${cls.id}:${ec.id}:${session.id}`, sheet_name: block.sheetName,
+              row_number: block.rowNumber, class_code: block.classCode, student_name: block.studentName, action: 'ERROR', error });
+            continue;
+          }
+          expectedType = saved.session_type; expectedTitle = saved.session_title ?? null;
+        }
+        if (!legacySync && (session.session_type !== expectedType || (expectedType === 'TEST' && (session.session_title || null) !== expectedTitle))) {
           issues.push({ issue_id: `header:${cls.id}:${session.id}`, issue_type: 'SESSION_HEADER_MISMATCH', class_id: cls.id, class_session_id: session.id, class_code: block.classCode, student_name: block.studentName, session_number: session.session_number, source_header: value.session.sourceHeader, proposed_metadata: { session_type: expectedType, session_title: expectedTitle }, blocking: true });
         }
-        const cell: ResolvedCell = { block, classId: cls.id, enrollmentClassId: ec.id, externalId: ec.enrollment.student.external_id, sessionId: session.id, sessionNumber: session.session_number, currentAttendance: attendance.get(session.id) || null, currentLearningRecord: records.get(session.id) || null, value };
+        const cell: ResolvedCell = { block, classId: cls.id, enrollmentClassId: ec.id, externalId: ec.enrollment.student.external_id, sessionId: session.id, sessionNumber: session.session_number,
+          sessionIdentity: { classId: cls.id, date: session.session_date.toISOString(), startTime: session.start_time,
+            endTime: session.end_time, type: session.session_type, title: session.session_title },
+          currentAttendance: attendance.get(session.id) || null, currentLearningRecord: records.get(session.id) || null, value, mapping };
         cells.push(cell);
         if (value.ambiguousAbsence) issues.push({ issue_id: `absence:${cls.id}:${ec.id}:${session.id}`, issue_type: 'AMBIGUOUS_ABSENCE', class_id: cls.id, enrollment_class_id: ec.id, class_session_id: session.id, class_code: block.classCode, student_name: block.studentName, session_number: session.session_number, source_note: value.sourceNote, blocking: true });
         for (const field of this.sourceFields(cell, 'MANUAL')) {
@@ -279,7 +371,10 @@ export class JlptWorkbookService {
       }
     }
     const dedupedIssues = [...new Map(issues.map((item) => [item.issue_id, item])).values()];
-    return { token: crypto.randomBytes(18).toString('hex'), hash: crypto.createHash('sha256').update(buffer).digest('hex'), createdAt: Date.now(), targetYear, items, conflicts, issues: dedupedIssues, cells, errors, warnings };
+    return { token: crypto.randomBytes(18).toString('hex'), hash: crypto.createHash('sha256').update(buffer).digest('hex'), createdAt: Date.now(), targetYear, items, conflicts, issues: dedupedIssues, cells, errors,
+      ...(trusted ? { trustedBackupFingerprint: trusted.fingerprint } : {}),
+      ...(legacySync ? { blockingErrors: parsed.errors.filter((error) => !parsed.blocks.some((block) =>
+        block.values.some((value) => value.validationErrors?.includes(error)))) } : {}), warnings };
   }
 
   private presentPreview(preview: CachedPreview) {
@@ -293,6 +388,174 @@ export class JlptWorkbookService {
       warnings: preview.warnings,
       can_confirm: preview.errors.length === 0 && preview.conflicts.length === 0 && preview.issues.length === 0,
     };
+  }
+
+  async previewLegacySync(buffer: Buffer, year: number, filter: { months?: number[]; targetClassCode?: string | null; targetExternalId?: string | null; targetTeacherCode?: string | null } = {}) {
+    if (filter.months && (!Array.isArray(filter.months) || filter.months.some((month) => !Number.isInteger(month) || month < 1 || month > 12))) {
+      throw new AppError(400, 'Tháng đồng bộ không hợp lệ');
+    }
+    if (!Number.isInteger(year) || year < 2020 || year > 2100) throw new AppError(400, 'Năm đồng bộ không hợp lệ');
+    const preview = await this.buildPreview(buffer, year, true);
+    const blockingErrors = [...(preview.blockingErrors ?? preview.errors)];
+    const labels: Record<SourceField, string> = { teacher_status: 'Điểm danh GV', teacher_note: 'Ghi chú GV', preparation_rating: 'Chuẩn bị', attitude_rating: 'Thái độ', homework_completed: 'BTVN', test_correct_answers: 'Điểm kiểm tra' };
+    const statusLabel = (status: unknown) => ({ ATTENDED: '1', ABSENT_APPROVED_A: 'A', LEAVE_B: 'B', ABSENT_UNAPPROVED_C: 'C', TEACHER_ABSENT_D: 'D', TECH_ERROR_E: 'E' }[String(status)] || '(Trống)');
+    const items: any[] = [];
+    let filteredOutCount = 0;
+    for (const cell of preview.cells) {
+      if ((filter.targetClassCode && normalizeJlptText(filter.targetClassCode) !== normalizeJlptText(cell.block.classCode))
+        || (filter.targetExternalId && filter.targetExternalId !== cell.externalId)
+        || (filter.targetTeacherCode && normalizeJlptText(filter.targetTeacherCode) !== normalizeJlptText(cell.block.teacherCode))
+        || (filter.months?.length && !filter.months.includes(Number(cell.mapping?.schedule?.date.slice(5, 7))))) {
+        filteredOutCount += 1;
+        continue;
+      }
+      const sourceContext = {
+        sheet: cell.block.sheetName, row: cell.block.rowNumber, column: cell.value.session.column,
+        class_code: cell.block.classCode, student_name: cell.block.studentName, external_id: cell.externalId,
+        session_number: cell.sessionNumber, source_header: cell.value.session.sourceHeader, class_id: cell.classId,
+        enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId,
+        date: cell.mapping?.schedule?.date, start_time: cell.mapping?.schedule?.startTime, end_time: cell.mapping?.schedule?.endTime,
+        schedule_address: cell.mapping?.schedule?.address, raw_attendance: cell.value.rawAttendance,
+        source_note: cell.value.sourceNote,
+        conversion: cell.value.ambiguousAbsence ? 'X + ghi chú → Chờ duyệt'
+          : `${cell.value.rawAttendance || '(Trống)'} → ${statusLabel(cell.value.teacherStatus)}`,
+      };
+      for (const field of this.sourceFields(cell, 'ABSOLUTE_SYNC')) {
+        const pending = field.field === 'teacher_status' && cell.value.ambiguousAbsence;
+        const unchanged = !pending && sameValue(field.before, field.after);
+        const action = pending ? 'CONFLICT' : unchanged ? 'UNCHANGED' : field.before == null ? 'CREATE' : 'UPDATE';
+        items.push({ itemKey: `${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}:${field.field}`,
+          rowNumber: cell.block.rowNumber, externalId: cell.externalId || '', studentName: cell.block.studentName,
+          classCode: cell.block.classCode, programType: 'JLPT', entityType: 'JlptLearningLog', action,
+          defaultSelected: !unchanged, sourceContext,
+          summaryText: `${cell.block.classCode} · ${cell.mapping?.schedule?.date} ${cell.mapping?.schedule?.startTime} · ${labels[field.field]}${field.field === 'teacher_status' ? ` · ${sourceContext.conversion}` : ''}`,
+          fieldDiffs: [{ field: field.field, label: labels[field.field], before: field.before, after: pending ? 'Chờ duyệt' : field.after }],
+          warnings: pending ? ['Chưa thay trạng thái Web; cần ADMIN/MANAGE duyệt A/C.'] : [], errors: [],
+          _payload: { cell, field, pending },
+        });
+      }
+    }
+    // Unsafe parser/identity errors cannot become null writes. Mapping errors omit only their targets.
+    for (const [index, error] of blockingErrors.entries()) items.push({ itemKey: `error:global:${index}`, rowNumber: 0,
+      externalId: '', studentName: '', classCode: null, programType: 'JLPT', entityType: 'JlptLearningLog', action: 'INVALID',
+      defaultSelected: false, sourceContext: { blocking: true }, summaryText: error, fieldDiffs: [], warnings: [], errors: [error] });
+    for (const error of (preview.items || []).filter((item) => item.action === 'ERROR')) {
+      items.push({ itemKey: `error:${error.item_id}`, rowNumber: error.row_number, externalId: error.external_id || '',
+        studentName: error.student_name, classCode: error.class_code, programType: 'JLPT', entityType: 'JlptLearningLog',
+        action: 'INVALID', defaultSelected: false, sourceContext: { sheet: error.sheet_name, row: error.row_number,
+          session_number: error.session_number, blocking: false }, summaryText: error.error, fieldDiffs: [], warnings: [], errors: [error.error] });
+    }
+    const keyCounts = new Map<string, number>();
+    for (const item of items.filter((item) => item.action !== 'INVALID')) keyCounts.set(item.itemKey, (keyCounts.get(item.itemKey) || 0) + 1);
+    for (const item of items) {
+      if ((keyCounts.get(item.itemKey) || 0) > 1) {
+        const error = 'Nhiều ô nguồn cùng trỏ tới một học viên/buổi/trường; loại toàn bộ đích trùng.';
+        item.itemKey = `error:duplicate:${items.indexOf(item)}`;
+        item.action = 'INVALID'; item.defaultSelected = false; item.errors = [error]; item.summaryText = error;
+        item.sourceContext = { ...item.sourceContext, blocking: false }; delete item._payload;
+      }
+    }
+    const fingerprint = crypto.createHash('sha256').update(JSON.stringify(items)).digest('hex');
+    return { items, fingerprint, warnings: preview.warnings, errors: blockingErrors, mappingErrors: preview.errors, filteredOutCount,
+      totalCells: preview.cells.length, unchangedCount: items.filter((item) => item.action === 'UNCHANGED').length };
+  }
+
+  async applyLegacySync(preview: Awaited<ReturnType<JlptWorkbookService['previewLegacySync']>>, selectedKeys: string[], actorId: number, runId: number,
+    sourceSnapshot?: { source_config_id: number; source_config_fingerprint: string; source_sync_year: number; source_months?: number[] }) {
+    if (preview.errors.length) throw new AppError(409, 'Nguồn NKHT còn lỗi; sửa nguồn rồi xem trước lại.');
+    const selected = new Set(selectedKeys);
+    const validKeys = new Set(preview.items.filter((item) => item.action !== 'INVALID').map((item) => item.itemKey));
+    if (!selected.size || selectedKeys.some((key) => !validKeys.has(key))) throw new AppError(400, 'Danh sách chọn rỗng hoặc không hợp lệ');
+    const result = await prisma.$transaction(async (tx) => {
+      let updatedFields = 0;
+      let taskCount = 0;
+      let unchangedCount = 0;
+      const downstream = new Map<number, AttendancePostCommitInput>();
+      const validatedTargets = new Set<string>();
+      for (const invalid of preview.items.filter((item) => item.action === 'INVALID')) {
+        await tx.googleSheetSyncRunItem.create({ data: { run_id: runId, row_number: invalid.rowNumber || 0,
+          external_id: invalid.externalId || '', student_name: invalid.studentName || '', class_code: invalid.classCode || null,
+          entity_type: 'JlptLearningLog', action: 'INVALID', status: 'FAILED', summary_text: invalid.summaryText,
+          error_message: invalid.errors.join('; '), field_diffs: jsonValue([]), after_snapshot: jsonValue(invalid.sourceContext || {}) } });
+      }
+      for (const item of preview.items) {
+        const payload = item._payload as { cell: ResolvedCell; field: SourceFieldValue; pending: boolean } | undefined;
+        if (!payload) continue;
+        const { cell, field, pending } = payload;
+        const chosen = selected.has(item.itemKey);
+        // Check the selected field inside the write transaction, not only at preview time.
+        if (chosen) {
+          const targetKey = `${cell.enrollmentClassId}:${cell.sessionId}`;
+          if (!validatedTargets.has(targetKey)) {
+            const enrollmentClass = await tx.enrollmentClass.findUnique({ where: { id: cell.enrollmentClassId }, include: { enrollment: { include: { student: true } } } });
+            const session = await tx.classSession.findUnique({ where: { id: cell.sessionId } });
+            const existingAttendance = await tx.attendance.findUnique({ where: { enrollment_class_id_class_session_id: { enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId } } });
+            if (!enrollmentClass || enrollmentClass.class_id !== cell.classId || enrollmentClass.enrollment.student.deleted_at
+              || enrollmentClass.enrollment.student.external_id !== cell.externalId
+              || (enrollmentClass.status !== 'ACTIVE' && !(enrollmentClass.status === 'TRANSFERRED' && existingAttendance && !existingAttendance.deleted_at))
+              || !session || session.class_id !== cell.classId || session.session_number !== cell.sessionNumber
+              || session.session_date.toISOString().slice(0, 10) !== cell.mapping?.schedule?.date
+              || session.start_time !== cell.mapping?.schedule?.startTime) {
+              throw new AppError(409, 'Học viên hoặc lịch buổi đã đổi; vui lòng xem trước lại.');
+            }
+            validatedTargets.add(targetKey);
+          }
+          const current = field.field.startsWith('teacher_')
+            ? await tx.attendance.findUnique({ where: { enrollment_class_id_class_session_id: { enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId } } })
+            : await tx.jlptLearningRecord.findUnique({ where: { enrollment_class_id_class_session_id: { enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId } } });
+          if (!sameValue((current as any)?.[field.field], field.before)) throw new AppError(409, 'Dữ liệu Web đã thay đổi; vui lòng xem trước lại.');
+        }
+        const sourceFingerprint = crypto.createHash('sha256').update(JSON.stringify({ raw: cell.value.rawAttendance, note: cell.value.sourceNote,
+          classId: cell.classId, enrollmentClassId: cell.enrollmentClassId, sessionId: cell.sessionId })).digest('hex');
+        let alreadyReviewed = false;
+        if (chosen && pending) {
+          const reviewed = await tx.jlptNormalizationTask.findFirst({ where: { class_id: cell.classId,
+            enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId, issue_type: 'AMBIGUOUS_ABSENCE',
+            status: { in: ['RESOLVED', 'REJECTED'] } }, orderBy: { id: 'desc' } });
+          const raw = reviewed?.raw_payload as any;
+          const resolution = reviewed?.resolution as any;
+          alreadyReviewed = raw?.source_fingerprint === sourceFingerprint
+            && (reviewed?.status === 'REJECTED' || sameValue(resolution?.resolution_status, field.before));
+        }
+        const status = !chosen || pending || item.action === 'UNCHANGED' ? 'SKIPPED' : 'APPLIED';
+        const history = await tx.googleSheetSyncRunItem.create({ data: {
+          run_id: runId, row_number: item.rowNumber, external_id: item.externalId, student_name: item.studentName,
+          class_code: item.classCode, entity_type: 'JlptLearningLog', entity_id: `${cell.enrollmentClassId}:${cell.sessionId}`,
+          action: item.action === 'UNCHANGED' ? 'UPDATE' : item.action, status,
+          summary_text: `${item.summaryText}${!chosen ? ' · Không chọn' : alreadyReviewed ? ' · Đã duyệt nguồn này' : ''}`,
+          field_diffs: jsonValue(item.fieldDiffs), before_snapshot: jsonValue({ field: field.field, value: field.before }),
+          after_snapshot: jsonValue({ ...item.sourceContext, field: field.field, value: chosen && !pending ? field.after : field.before }),
+          warnings: jsonValue(item.warnings),
+        } });
+        if (!chosen) continue;
+        if (pending) {
+          if (!alreadyReviewed) {
+            await this.upsertPendingTask(tx, { issueType: 'AMBIGUOUS_ABSENCE', syncRunItemId: history.id,
+              classId: cell.classId, enrollmentClassId: cell.enrollmentClassId, classSessionId: cell.sessionId,
+              rawPayload: { ...item.sourceContext, ...sourceSnapshot, source_fingerprint: sourceFingerprint, expected_teacher_status: field.before,
+                expected_teacher_note: selected.has(`${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}:teacher_note`) ? cell.value.sourceNote : cell.currentAttendance?.teacher_note ?? null },
+              sourceNote: cell.value.sourceNote });
+            taskCount += 1;
+          }
+          continue;
+        }
+        if (field.field === 'teacher_status') {
+          const obsolete = await tx.jlptNormalizationTask.findUnique({ where: { pending_key: `GOOGLE_SHEET_SYNC:AMBIGUOUS_ABSENCE:${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}` } });
+          if (obsolete) {
+            await tx.jlptNormalizationTask.update({ where: { id: obsolete.id }, data: { status: 'REJECTED', pending_key: null,
+              resolution: jsonValue({ reason: 'Nguồn mới đã thay thế X có ghi chú', superseded: true }), resolved_by_id: actorId, resolved_at: new Date() } });
+            await this.audit(tx, actorId, 'JLPT_NORMALIZATION_SUPERSEDED', 'JlptNormalizationTask', String(obsolete.id), obsolete, null);
+          }
+        }
+        if (sameValue(field.before, field.after)) { unchangedCount += 1; continue; }
+        const postCommit = await this.applyField(tx, cell, field.field, field.after, actorId, 'JLPT_GOOGLE_SHEET_SYNC');
+        if (postCommit) this.collectPostCommit(downstream, postCommit);
+        updatedFields += 1;
+      }
+      return { updatedFields, taskCount, unchangedCount, downstream: [...downstream.values()] };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 });
+    await this.runPostCommit(result.downstream);
+    return { updatedFields: result.updatedFields, taskCount: result.taskCount, unchangedCount: result.unchangedCount };
   }
 
   private sourceFields(cell: ResolvedCell, mode: 'MANUAL' | 'ABSOLUTE_SYNC', resolvedStatus?: JlptAbsenceResolution) {
@@ -457,22 +720,49 @@ export class JlptWorkbookService {
       prisma.jlptNormalizationTask.findMany({ where, orderBy: { created_at: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.jlptNormalizationTask.count({ where }),
     ]);
-    return { items, page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
+    return { items: items.map((task) => ({ ...task, review_token: this.reviewToken(task) })), page, pageSize, total, totalPages: Math.ceil(total / pageSize) };
   }
 
-  async resolveTask(taskId: number, input: { resolution_status?: JlptAbsenceResolution; session_type?: 'LESSON' | 'TEST'; session_title?: string | null; note?: string | null }, actor: AuthUser) {
+  async resolveTask(taskId: number, input: { review_token?: string; resolution_status?: JlptAbsenceResolution; session_type?: 'LESSON' | 'TEST'; session_title?: string | null; note?: string | null }, actor: AuthUser) {
     await this.assertTaskScope(taskId, actor);
     if (input.resolution_status && !['ABSENT_APPROVED_A', 'ABSENT_UNAPPROVED_C'].includes(input.resolution_status)) {
       throw new AppError(400, 'Trạng thái nghỉ không hợp lệ');
+    }
+    // Network/file I/O stays outside the write transaction. Recheck the task token inside it.
+    const reviewTask = await prisma.jlptNormalizationTask.findUnique({ where: { id: taskId } });
+    if (!reviewTask) throw new AppError(404, 'Không tìm thấy hàng chờ chuẩn hóa');
+    this.assertReviewToken(reviewTask, input.review_token);
+    if ((reviewTask.raw_payload as any)?.source_config_id) {
+      const { SheetSyncService } = await import('./sheet-sync.service');
+      await new SheetSyncService().validateJlptReviewSource(reviewTask.raw_payload as Record<string, unknown>);
     }
     const transactionResult = await prisma.$transaction(async (tx) => {
       const task = await tx.jlptNormalizationTask.findUnique({ where: { id: taskId } });
       if (!task) throw new AppError(404, 'Không tìm thấy hàng chờ chuẩn hóa');
       if (task.status !== 'PENDING') throw new AppError(409, 'Hàng chờ không còn ở trạng thái PENDING');
+      this.assertReviewToken(task, input.review_token);
       const downstream = new Map<number, AttendancePostCommitInput>();
       if (task.issue_type === 'AMBIGUOUS_ABSENCE') {
         if (!input.resolution_status || !task.enrollment_class_id || !task.class_session_id) throw new AppError(400, 'Cần chọn trạng thái nghỉ hợp lệ');
         const attendance = await tx.attendance.findUnique({ where: { enrollment_class_id_class_session_id: { enrollment_class_id: task.enrollment_class_id, class_session_id: task.class_session_id } } });
+        const provenance = task.raw_payload as Record<string, unknown> | null;
+        if (provenance?.source_fingerprint) {
+          const ec = await tx.enrollmentClass.findUnique({ where: { id: task.enrollment_class_id }, include: { enrollment: { include: { student: true } } } });
+          const session = await tx.classSession.findUnique({ where: { id: task.class_session_id } });
+          if (!ec || ec.class_id !== task.class_id || ec.enrollment.student.deleted_at
+            || ec.enrollment.student.external_id !== provenance.external_id
+            || (ec.status !== 'ACTIVE' && !(ec.status === 'TRANSFERRED' && attendance && !attendance.deleted_at))
+            || !session || session.class_id !== task.class_id || session.session_number !== provenance.session_number
+            || session.session_date.toISOString().slice(0, 10) !== provenance.date || session.start_time !== provenance.start_time) {
+            throw new AppError(409, 'Học viên/lịch buổi đã đổi sau khi tạo Chờ duyệt; đồng bộ lại trước khi duyệt.');
+          }
+        }
+        if (provenance && Object.prototype.hasOwnProperty.call(provenance, 'expected_teacher_status')
+          && !sameValue(attendance?.teacher_status, provenance.expected_teacher_status)) {
+          throw new AppError(409, 'Trạng thái Web đã đổi sau khi tạo Chờ duyệt; đồng bộ/kiểm tra lại trước khi duyệt.');
+        }
+        if (provenance && Object.prototype.hasOwnProperty.call(provenance, 'expected_teacher_note')
+          && !sameValue(attendance?.teacher_note, provenance.expected_teacher_note)) throw new AppError(409, 'Ghi chú Web đã đổi; kiểm tra lại trước khi duyệt.');
         const cell = { enrollmentClassId: task.enrollment_class_id, sessionId: task.class_session_id, currentAttendance: attendance } as ResolvedCell;
         const statusPostCommit = await this.applyField(tx, cell, 'teacher_status', input.resolution_status, actor.id, 'JLPT_NORMALIZATION_RESOLVED');
         if (statusPostCommit) this.collectPostCommit(downstream, statusPostCommit);
@@ -495,24 +785,38 @@ export class JlptWorkbookService {
         await this.audit(tx, actor.id, 'JLPT_SESSION_HEADER_NORMALIZED', 'ClassSession', String(before.id), before, after);
       }
       const updated = await tx.jlptNormalizationTask.update({ where: { id: taskId }, data: { status: 'RESOLVED', pending_key: null, resolution: jsonValue(input), resolved_by_id: actor.id, resolved_at: new Date() } });
+      if (task.issue_type === 'AMBIGUOUS_ABSENCE' && task.sync_run_item_id) {
+        await tx.googleSheetSyncRunItem.update({ where: { id: task.sync_run_item_id }, data: {
+          status: 'APPLIED', summary_text: `X + ghi chú → Chờ duyệt → ${input.resolution_status === 'ABSENT_APPROVED_A' ? 'A' : 'C'} · Duyệt bởi #${actor.id}`,
+          field_diffs: jsonValue([{ field: 'teacher_status', label: 'Điểm danh GV', before: (task.raw_payload as any)?.expected_teacher_status ?? null, after: input.resolution_status }]),
+          after_snapshot: jsonValue({ ...(task.raw_payload as object || {}), resolved_status: input.resolution_status, resolved_by: actor.id, resolved_at: new Date().toISOString() }),
+        } });
+      }
       await this.audit(tx, actor.id, 'JLPT_NORMALIZATION_TASK_RESOLVED', 'JlptNormalizationTask', String(taskId), task, updated);
       return { updated, downstream: [...downstream.values()] };
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     await this.runPostCommit(transactionResult.downstream);
     return transactionResult.updated;
   }
 
-  async rejectTask(taskId: number, reason: string, actor: AuthUser) {
+  async rejectTask(taskId: number, reason: string, actor: AuthUser, reviewToken?: string) {
     await this.assertTaskScope(taskId, actor);
     if (!reason.trim()) throw new AppError(400, 'Lý do từ chối là bắt buộc');
     return prisma.$transaction(async (tx) => {
       const task = await tx.jlptNormalizationTask.findUnique({ where: { id: taskId } });
       if (!task) throw new AppError(404, 'Không tìm thấy hàng chờ chuẩn hóa');
       if (task.status !== 'PENDING') throw new AppError(409, 'Hàng chờ không còn ở trạng thái PENDING');
+      this.assertReviewToken(task, reviewToken);
       const updated = await tx.jlptNormalizationTask.update({ where: { id: taskId }, data: { status: 'REJECTED', pending_key: null, resolution: jsonValue({ reason: reason.trim() }), resolved_by_id: actor.id, resolved_at: new Date() } });
+      if (task.sync_run_item_id && (task.raw_payload as any)?.source_fingerprint) {
+        await tx.googleSheetSyncRunItem.update({ where: { id: task.sync_run_item_id }, data: {
+          summary_text: `X + ghi chú → Từ chối bởi #${actor.id}: ${reason.trim()}`,
+          after_snapshot: jsonValue({ ...(task.raw_payload as object), rejected_by: actor.id, rejection_reason: reason.trim() }),
+        } });
+      }
       await this.audit(tx, actor.id, 'JLPT_NORMALIZATION_TASK_REJECTED', 'JlptNormalizationTask', String(taskId), task, updated);
       return updated;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async syncAbsolute(buffer: Buffer, targetYear: number, actorId: number, syncRunItemId?: number) {
@@ -636,6 +940,16 @@ export class JlptWorkbookService {
     if (actor.roles.includes('ADMIN')) return;
     const accessible = await getAccessibleClassIds(actor);
     if (task.class_id === null || accessible === null || !accessible.includes(task.class_id)) throw new AppError(403, 'Hàng chờ nằm ngoài phạm vi quản lý');
+  }
+
+  private reviewToken(task: any): string {
+    return crypto.createHash('sha256').update(JSON.stringify({ id: task.id, status: task.status, raw: task.raw_payload, note: task.source_note, updated: task.updated_at })).digest('hex');
+  }
+
+  private assertReviewToken(task: any, token?: string) {
+    if ((task.raw_payload as any)?.source_fingerprint && token !== this.reviewToken(task)) {
+      throw new AppError(409, 'Mục chờ duyệt đã thay đổi; tải lại lịch sử trước khi quyết định.');
+    }
   }
 
   private conflictId(cell: ResolvedCell, field: SourceField) { return `conflict:${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}:${field}`; }

@@ -214,6 +214,8 @@ Quyết định tracking: Q-013 & Quyết định 32 (RESOLVED).
 
 Quyết định tracking: Q-016 (RESOLVED, 2026-11-23).
 
+Bổ sung đã duyệt 2026-11-30 cho **trang Đồng bộ dữ liệu cũ**: lịch năm cung cấp số L/ngày/giờ để ghép vị trí NKHT vào ca Web đã có; không tự tạo/đổi lịch. Thủ công preview/duyệt, tự động ưu tiên Sheet, ô trống xóa giá trị trong phạm vi nguồn hợp lệ. X có ghi chú tự do vào tab Chờ duyệt, chỉ ghi A/C sau duyệt. Backup vào file đích mới cùng mẫu, không ghi nguồn cũ. Không áp semantics ô trống này sang upload/import độc lập. Xem [phase legacy sync/backup](../phases/enhancement-jlpt-legacy-sync-backup.md) để phân biệt phần đã triển khai và phần còn lại.
+
 ### 20.1. Dữ liệu và hiển thị
 
 - Không tạo hệ thống điểm danh thứ hai. Chuyên cần dùng `Attendance.teacher_status`; ghi chú dùng `Attendance.teacher_note`.
@@ -282,3 +284,9 @@ Theo yêu cầu mới nhất, ô chưa điểm danh mặc định hiển thị `
 
 - Khi chưa điểm danh: chỉ hiển thị `-`.
 - Khi đã chọn trạng thái: hiển thị trạng thái đã chọn và thêm một `+` ngay bên cạnh để mở dropdown thêm ca tiếp theo.
+
+## JLPT legacy partial-sync — chốt 2026-11-30
+
+- Luồng Đồng bộ cho phép áp các mục hợp lệ đã chọn khi còn lỗi mapping/giá trị nguồn cục bộ; phần lỗi bị loại khỏi tập ghi và ghi lịch sử, không xóa Web do lỗi parse.
+- Trùng đích phải loại toàn bộ các mục trùng, không lấy bản cuối. Lỗi cấu trúc/định danh chưa định vị an toàn vẫn chặn phạm vi liên quan/toàn nguồn.
+- X có note vẫn phải Chờ duyệt; lỗi cục bộ không mở quyền hoặc bỏ snapshot check. Upload NKHT độc lập không thay đổi.

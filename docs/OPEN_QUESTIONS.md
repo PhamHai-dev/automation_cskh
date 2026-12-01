@@ -56,6 +56,21 @@ AI không được tự quyết các mục `WAITING_USER` nếu quyết định 
 - Level dùng để chọn sheet export. Chỉ tự đề xuất N2–N5 khi class code và mọi course code ACTIVE đều chứa đúng một level và cùng kết quả; Combo, thiếu hoặc xung đột chuyển ADMIN xử lý.
 - Script chỉ tạo báo cáo dry-run và `proposedLevel`; không ghi DB. ADMIN phải duyệt báo cáo trước bất kỳ backfill nào.
 
+## JLPT legacy sync/backup — RESOLVED (2026-11-30)
+
+- Số sau L trong lịch năm là thứ tự buổi NKHT; ca lấy ngày/giờ nguồn, không tự sửa lịch Web.
+- Thủ công preview/duyệt, tự động ưu tiên Sheet; ô trống xóa trường trong phạm vi đã match hợp lệ.
+- Mọi X có ghi chú tự do vào tab Chờ duyệt trong Lịch sử, không tự áp A/C. Giữ quyền ADMIN/MANAGE hiện có.
+- Backup vào file đích mới cùng mẫu GV, ban đầu chưa có dữ liệu; không ghi ngược nguồn cũ. Cần link đích trước khi thử ghi thật, không phải blocker viết code.
+- Chi tiết và checkpoint: [phase legacy sync/backup](phases/enhancement-jlpt-legacy-sync-backup.md).
+
+## JLPT legacy — phạm vi chặn khi lỗi mapping (2026-11-30)
+
+- Trạng thái: `RESOLVED` tại checkpoint Phase 2, user xác nhận 2026-11-30.
+- Giữ đúng plan: hoàn thiện phân loại lỗi và cho đồng bộ các mục hợp lệ đã chọn; không chặn toàn workbook chỉ vì một lỗi mapping cục bộ.
+- Lỗi lớp/học viên/buổi hoặc giá trị tại cell loại khỏi tập ghi; đích trùng loại toàn bộ các bản trùng. Lỗi cấu trúc/định danh chưa xác định an toàn vẫn chặn phạm vi liên quan (toàn workbook khi không định vị được).
+- Lịch sử phải ghi lỗi bị loại và trạng thái partial; không coi lỗi là ô trống cần xóa. Upload độc lập giữ cơ chế cũ. Chi tiết tại [phase](phases/enhancement-jlpt-legacy-sync-backup.md).
+
 ## Cách đóng câu hỏi
 
 ### Q-016 — Trùng nhóm chăm sóc JLPT
@@ -72,3 +87,18 @@ Khi người dùng xác nhận:
 ## Attendance dropdown — RESOLVED (2026-11-25)
 
 User xác nhận: bấm + chỉ mở dropdown rồi chọn trạng thái; gỡ ca chỉ theo học viên/phía đang thao tác, giữ phía khác và học viên khác. Phản hồi tiếp theo đổi nhãn Xóa thành `-`, thu gọn, thêm màu và bỏ icon. Không có câu hỏi chờ xác nhận cho UI này.
+
+## JLPT Backup Phase 3 — operational acceptance pending (2026-11-30)
+
+Không có thay đổi nghiệp vụ được tự duyệt ở checkpoint này. Các giới hạn triển khai cần user review trước vận hành:
+- Roster/scope khác lần backup trước hiện yêu cầu workbook sạch mới; chưa có luồng migrate scope tự động.
+- Mapping ID/KT riêng lưu trong hệ thống nhưng chưa nối end-to-end reimport; chưa đạt nghiệm thu roundtrip đầy đủ.
+- Template phải sạch toàn bộ tab (kể cả NC/QC/ô ngoài vùng giữ lại); chưa có chứng nhận tự động toàn workbook sạch.
+- Chỉ triển khai theo code checkpoint; không cho phép chạy Google/DB thật từ yêu cầu viết code này. Xem phase legacy sync/backup để biết race/failure/QA còn lại.
+
+## JLPT Backup Phase 4 — acceptance clarification (2026-12-01)
+
+- Same-system reimport now consumes verified system mapping only for the exact latest committed local binary (SHA-256), with current config/identity/calendar/session revalidation. The historical Phase 3 mapping limitation above is narrowed, not a claim that arbitrary Google downloads restore custom KT identities.
+- Upload remains blank-as-keep, including trusted artifacts. Destructive null restoration is not authorized or implemented.
+- Real MySQL/Google-copy integration, full workbook fidelity and exact 390px/full authenticated UI acceptance remain pending. Partial-write errors require reconciliation before any approved live retry.
+- Old pending-task/run linkage remains a separate known limitation. No new live-write permission follows from this code checkpoint.

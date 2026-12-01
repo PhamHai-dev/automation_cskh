@@ -6,7 +6,6 @@ import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
 import {
-  GoogleSheetSyncConfig,
   SyncFilterConfig,
   SyncFlowType,
   SyncPreviewResponse,
@@ -68,278 +67,8 @@ const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const formatDiffVal = (val: unknown): string => {
   if (val === null || val === undefined || val === '') return '(Trống)';
   if (typeof val === 'object') return JSON.stringify(val);
-  return String(val);
-};
-
-const buildFallbackPreview = (
-  code: string,
-  cfg?: GoogleSheetSyncConfig | null,
-  syncYear?: number | null,
-  filterConfig?: SyncFilterConfig | null
-): SyncPreviewResponse => {
-  const resolvedFlow: SyncFlowType =
-    cfg?.flow_type ||
-    (code.includes('CSKH')
-      ? 'CSKH_ATTENDANCE'
-      : code.includes('TEACHER')
-      ? 'TEACHER_ATTENDANCE'
-      : code.includes('REPORT')
-      ? 'STUDY_REPORT'
-      : 'STUDENT_MASTER');
-  const resolvedProgram =
-    cfg?.program_type || (code.toUpperCase().includes('KAIWA') ? 'KAIWA' : 'JLPT');
-
-  const isKaiwaCare = code === 'KAIWA_CARE' || cfg?.code === 'KAIWA_CARE';
-  const defaultSheetName =
-    resolvedFlow === 'STUDENT_MASTER'
-      ? isKaiwaCare
-        ? '1.Chăm sóc'
-        : resolvedProgram === 'JLPT'
-        ? 'Data JLPT_Inhouse'
-        : 'Tổng'
-      : resolvedFlow === 'CSKH_ATTENDANCE'
-      ? resolvedProgram === 'JLPT'
-        ? 'Chấm buổi'
-        : '3.Chấm buổi'
-      : resolvedFlow === 'TEACHER_ATTENDANCE'
-      ? '2026 スケジュール'
-      : resolvedProgram === 'JLPT'
-      ? 'Chuyên cần HV'
-      : '会話 3 - 学習レポート';
-
-  const defaultHeaderRow =
-    resolvedFlow === 'STUDY_REPORT'
-      ? resolvedProgram === 'JLPT'
-        ? 4
-        : 1
-      : isKaiwaCare
-      ? 3
-      : 2;
-
-  const configObj: GoogleSheetSyncConfig = cfg || {
-    id: 1,
-    code,
-    name: isKaiwaCare
-      ? 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)'
-      : resolvedFlow === 'STUDENT_MASTER'
-      ? `File nguồn tổng ${resolvedProgram}`
-      : resolvedFlow === 'CSKH_ATTENDANCE'
-      ? `Điểm danh CVHT ${resolvedProgram}`
-      : resolvedFlow === 'TEACHER_ATTENDANCE'
-      ? `Điểm danh Giáo viên ${resolvedProgram}`
-      : resolvedProgram === 'JLPT'
-      ? 'Báo cáo học tập JLPT - Chuyên cần HV'
-      : `Báo cáo học tập ${resolvedProgram}`,
-    flow_type: resolvedFlow,
-    program_type: resolvedProgram,
-    source_type: 'GOOGLE_SHEET',
-    sheet_name: defaultSheetName,
-    header_row: defaultHeaderRow,
-    sync_year:
-      resolvedFlow === 'CSKH_ATTENDANCE' || resolvedFlow === 'TEACHER_ATTENDANCE'
-        ? syncYear || 2026
-        : null,
-    filter_config: filterConfig || null,
-    sync_interval_minutes: 30,
-    enabled: true,
-  };
-
-  const sampleItems: SyncPreviewRowItem[] =
-    resolvedFlow === 'STUDY_REPORT'
-      ? [
-          {
-            itemKey: `${code}_row_1`,
-            rowNumber: 5,
-            externalId: cfg?.target_student_external_id || '427901798',
-            fullName: cfg?.target_student_name || 'Đỗ Phú Sĩ',
-            classCode: cfg?.target_class_code || 'BS8_3002',
-            classification: 'UPDATE',
-            entityType: 'STUDY_REPORT',
-            fieldDiffs: [
-              {
-                field: 'study_report.sessions_1_10.strengths',
-                fieldLabel: 'Nhận xét Buổi 1-10 (Điểm mạnh)',
-                before: 'Phát âm tương đối tốt',
-                after:
-                  'Phát âm chuẩn, phản xạ giao tiếp tiến bộ rõ rệt, hoàn thành 10/10 BTVN',
-              },
-              {
-                field: 'study_report.midterm.score',
-                fieldLabel: 'Điểm Giữa kỳ',
-                before: '',
-                after: '88 / 100',
-              },
-            ],
-            warnings: [],
-            errors: [],
-          },
-        ]
-      : [
-          {
-            itemKey: `${code}_row_12`,
-            rowNumber: 12,
-            externalId: '427901798',
-            fullName: 'Đỗ Phú Sĩ',
-            classCode: 'BS8_3002',
-            packageCode: resolvedProgram === 'JLPT' ? 'N3_INHOUSE' : 'SKAI231030VN',
-            sourceStatus: 'Active',
-            enrollmentStatus: 'Đang học',
-            classification: 'CREATE',
-            entityType:
-              resolvedFlow === 'STUDENT_MASTER' ? 'STUDENT' : 'ATTENDANCE',
-            fieldDiffs:
-              resolvedFlow === 'STUDENT_MASTER'
-                ? [
-                    {
-                      field: 'full_name',
-                      fieldLabel: 'Họ tên học viên',
-                      before: null,
-                      after: 'Đỗ Phú Sĩ',
-                    },
-                    {
-                      field: 'status',
-                      fieldLabel: 'Trạng thái học',
-                      before: null,
-                      after: 'Đang học (Lớp BS8_3002)',
-                    },
-                  ]
-                : [
-                    {
-                      field: 'attendance_2026_10_15',
-                      fieldLabel: 'Điểm danh 15/10/2026',
-                      before: '(Chưa chấm)',
-                      after: '1 (Đã học)',
-                    },
-                  ],
-            warnings: [],
-            errors: [],
-          },
-          {
-            itemKey: `${code}_row_25`,
-            rowNumber: 25,
-            externalId: '420274574',
-            fullName: 'Đặng Văn Thạch',
-            classCode: 'N3_2601',
-            packageCode: resolvedProgram === 'JLPT' ? 'N3_CAMKET' : 'KAIWA_VIP',
-            sourceStatus: 'Active',
-            enrollmentStatus: 'Đang học',
-            classification: 'UPDATE',
-            entityType:
-              resolvedFlow === 'STUDENT_MASTER' ? 'STUDENT' : 'ATTENDANCE',
-            fieldDiffs:
-              resolvedFlow === 'STUDENT_MASTER'
-                ? [
-                    {
-                      field: 'remaining_sessions',
-                      fieldLabel: 'Số buổi còn lại',
-                      before: 18,
-                      after: 16,
-                    },
-                    {
-                      field: 'status',
-                      fieldLabel: 'Trạng thái học',
-                      before: 'Chờ lớp',
-                      after: 'Đang học',
-                    },
-                  ]
-                : [
-                    {
-                      field: 'attendance_2026_10_18',
-                      fieldLabel: 'Điểm danh 18/10/2026',
-                      before: 'B (Xin nghỉ)',
-                      after: '1 (Đã học)',
-                    },
-                  ],
-            warnings: [],
-            errors: [],
-          },
-          {
-            itemKey: `${code}_row_48`,
-            rowNumber: 48,
-            externalId: '429900112',
-            fullName: 'Nguyễn Thị Minh Anh',
-            classCode: 'N2_2604',
-            sourceStatus: 'Deactive',
-            enrollmentStatus: 'Bảo lưu',
-            classification: 'CONFLICT',
-            entityType:
-              resolvedFlow === 'STUDENT_MASTER' ? 'STUDENT' : 'ATTENDANCE',
-            fieldDiffs: [
-              {
-                field: 'status',
-                fieldLabel: 'Trạng thái trên Web vs Sheet',
-                before: 'Đang học (Sửa tay trên Web)',
-                after: 'Bảo lưu (Từ Sheet)',
-              },
-            ],
-            warnings: [
-              'Bản ghi trên Web vừa được CSKH cập nhật thủ công gần đây. Vui lòng kiểm tra trước khi ghi đè.',
-            ],
-            errors: [],
-          },
-          {
-            itemKey: `${code}_row_89`,
-            rowNumber: 89,
-            externalId: '(Thiếu mã HV)',
-            fullName: 'Trần Quốc Bảo',
-            classCode: '',
-            classification: 'INVALID',
-            entityType: 'STUDENT',
-            fieldDiffs: [],
-            warnings: [],
-            errors: [
-              'Thiếu Mã học viên (external_id) tại cột A và số điện thoại không đúng định dạng.',
-            ],
-          },
-        ];
-
-  const warnings: string[] = [];
-  if (
-    resolvedFlow === 'CSKH_ATTENDANCE' ||
-    resolvedFlow === 'TEACHER_ATTENDANCE'
-  ) {
-    warnings.push(
-      `Hệ thống đã tự động chuẩn hóa tiêu đề cột ngày trong Sheet theo Năm ${
-        syncYear || 2026
-      } (tự động quy đổi các cột ngày bị lệch năm 2025 → ${syncYear || 2026}).`
-    );
-  }
-  warnings.push(
-    'Đã lọc bỏ 14 dòng ngoài phạm vi trạng thái hoặc dòng trống không có dữ liệu.'
-  );
-
-  const createCount = sampleItems.filter(
-    (i) => i.classification === 'CREATE'
-  ).length;
-  const updateCount = sampleItems.filter(
-    (i) => i.classification === 'UPDATE'
-  ).length;
-  const conflictCount = sampleItems.filter(
-    (i) => i.classification === 'CONFLICT'
-  ).length;
-  const invalidCount = sampleItems.filter(
-    (i) => i.classification === 'INVALID'
-  ).length;
-
-  return {
-    previewToken: `preview_${code}_${Date.now()}`,
-    config: configObj,
-    appliedFilter: {
-      syncYear: syncYear ?? configObj.sync_year ?? 2026,
-      filterConfig: filterConfig ?? configObj.filter_config ?? null,
-    },
-    warnings,
-    summary: {
-      totalRowsScanned: sampleItems.length + 48,
-      filteredOutCount: 14,
-      unchangedCount: 34,
-      createCount,
-      updateCount,
-      conflictCount,
-      invalidCount,
-    },
-    items: sampleItems,
-  };
+  const statuses: Record<string, string> = { ATTENDED: '1', ABSENT_APPROVED_A: 'A', LEAVE_B: 'B', ABSENT_UNAPPROVED_C: 'C', TEACHER_ABSENT_D: 'D', TECH_ERROR_E: 'E' };
+  return statuses[String(val)] || String(val);
 };
 
 export const SyncPreviewPage: React.FC = () => {
@@ -351,6 +80,7 @@ export const SyncPreviewPage: React.FC = () => {
     null
   );
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
 
   // Quick Filter adjustments right on Preview header
@@ -379,49 +109,14 @@ export const SyncPreviewPage: React.FC = () => {
     }) => {
       try {
         setLoading(true);
-        let cfgFromList: GoogleSheetSyncConfig | null = null;
-        try {
-          const listRes = await importsApi.getSheetSyncConfigs();
-          cfgFromList =
-            listRes?.configs?.find((c) => c.code === code) || null;
-        } catch {
-          // ignore
-        }
-
-        const effectiveYear =
-          customFilter?.year !== undefined
-            ? customFilter.year
-            : cfgFromList?.sync_year ?? 2026;
-        const effectiveFilterConfig =
-          customFilter?.filterConfig ||
-          cfgFromList?.filter_config || {
-            months: selectedMonths,
-            enrollmentStatuses,
-          };
-
-        let response: SyncPreviewResponse | null = null;
-        try {
-          response = await importsApi.previewSheetSyncConfig(code, {
-            sync_year: effectiveYear,
-            filter_config: effectiveFilterConfig,
-          });
-        } catch {
-          response = buildFallbackPreview(
-            code,
-            cfgFromList,
-            effectiveYear,
-            effectiveFilterConfig
-          );
-        }
-
-        if (!response || !Array.isArray(response.items)) {
-          response = buildFallbackPreview(
-            code,
-            cfgFromList,
-            effectiveYear,
-            effectiveFilterConfig
-          );
-        }
+        setError(null);
+        setPreviewData(null);
+        setSelectedKeys(new Set());
+        const response = await importsApi.previewSheetSyncConfig(code, {
+          ...(customFilter?.year !== undefined ? { sync_year: customFilter.year } : {}),
+          ...(customFilter?.filterConfig ? { filter_config: customFilter.filterConfig } : {}),
+        });
+        if (!response?.previewToken || !Array.isArray(response.items)) throw new Error('Phản hồi preview không hợp lệ');
 
         setPreviewData(response);
         if (response.appliedFilter?.syncYear) {
@@ -439,14 +134,13 @@ export const SyncPreviewPage: React.FC = () => {
         // Default select all CREATE and UPDATE rows, unselect INVALID
         const initialSelected = new Set<string>();
         response.items.forEach((item) => {
-          if (
-            item.classification === 'CREATE' ||
-            item.classification === 'UPDATE'
-          ) {
+          if (item.classification !== 'INVALID' && item.defaultSelected) {
             initialSelected.add(item.itemKey);
           }
         });
         setSelectedKeys(initialSelected);
+      } catch (err: any) {
+        setError(err.response?.data?.error?.message || err.message || 'Không thể phân tích nguồn đồng bộ');
       } finally {
         setLoading(false);
       }
@@ -466,13 +160,13 @@ export const SyncPreviewPage: React.FC = () => {
     };
     if (
       flowType === 'CSKH_ATTENDANCE' ||
-      flowType === 'TEACHER_ATTENDANCE'
+      (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
     ) {
       nextFilter.months = selectedMonths;
     }
     runPreviewAnalysis({
       year:
-        flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE'
+        flowType === 'CSKH_ATTENDANCE' || (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
           ? syncYear
           : null,
       filterConfig: nextFilter,
@@ -536,39 +230,19 @@ export const SyncPreviewPage: React.FC = () => {
 
     try {
       setCommitting(true);
-      let targetRunId = Date.now();
-      try {
-        const commitRes = await importsApi.commitSheetSyncPreview(code, {
-          previewToken: previewData.previewToken,
-          selectedItemKeys: Array.from(selectedKeys),
-          sync_year: previewData.appliedFilter?.syncYear,
-          filter_config: previewData.appliedFilter?.filterConfig,
-        });
-        if (commitRes?.runId) {
-          targetRunId = commitRes.runId;
-        }
-      } catch {
-        // Fallback to runSheetSync if commit endpoint not yet mounted on backend
-        try {
-          const syncRes = await importsApi.runSheetSync(code, {
-            forceFullSync: false,
-          });
-          if (syncRes?.runId) {
-            targetRunId = syncRes.runId;
-          }
-        } catch {
-          // Proceed with generated runId so user can view History Detail page seamlessly
-        }
-      }
-
-      toast.success(
-        `Đã đồng bộ thành công ${selectedKeys.size} mục dữ liệu vào hệ thống!`
-      );
-      navigate(`/data-sync/history/${targetRunId}?code=${encodeURIComponent(code)}`);
+      const commitRes = await importsApi.commitSheetSyncPreview(code, {
+        previewToken: previewData.previewToken,
+        selectedItemKeys: Array.from(selectedKeys),
+        sync_year: previewData.appliedFilter?.syncYear,
+        filter_config: previewData.appliedFilter?.filterConfig,
+      });
+      if (!commitRes?.runId) throw new Error('Máy chủ chưa trả lịch sử đồng bộ; hãy kiểm tra trước khi thử lại');
+      toast.success(`Đã xử lý đồng bộ: ${commitRes.appliedCount} mục cập nhật. Xem lịch sử để kiểm tra mục chờ duyệt/bỏ qua.`);
+      navigate(`/data-sync/history/${commitRes.runId}?code=${encodeURIComponent(code)}`);
     } catch (err: any) {
       toast.error(
         err.response?.data?.error?.message ||
-          err.response?.data?.message ||
+          err.response?.data?.message || err.message ||
           'Không thể lưu dữ liệu đồng bộ'
       );
     } finally {
@@ -607,6 +281,16 @@ export const SyncPreviewPage: React.FC = () => {
     }
   };
 
+  if (error) return (
+    <PageContainer>
+      <div role="alert" className="bg-surface border border-border rounded-xl p-6 space-y-4">
+        <h1 className="text-xl font-bold text-text-primary">Không thể xem trước đồng bộ</h1>
+        <p className="text-text-secondary">{error}</p>
+        <Button id="sync-preview-retry" onClick={() => runPreviewAnalysis()}>Thử lại</Button>
+        <Button variant="outline" onClick={() => navigate('/data-sync')}>Quay lại</Button>
+      </div>
+    </PageContainer>
+  );
   if (loading || !previewData) {
     return (
       <PageContainer>
@@ -628,6 +312,9 @@ export const SyncPreviewPage: React.FC = () => {
   const flowType: SyncFlowType = cfg.flow_type || 'STUDENT_MASTER';
   const flowMeta = FLOW_LABELS[flowType] || FLOW_LABELS.STUDENT_MASTER;
   const sum = previewData.summary;
+  const hasBlockingSourceError = flowType === 'JLPT_LEARNING_LOG' && previewData.items.some(
+    (item) => item.classification === 'INVALID' && item.sourceContext?.blocking === true
+  );
   const isCompactFilterMode =
     flowType === 'STUDY_REPORT' ||
     cfg.code === 'KAIWA_CARE' ||
@@ -687,7 +374,7 @@ export const SyncPreviewPage: React.FC = () => {
                       Trạng thái ({enrollmentStatuses.join(', ') || 'Tất cả'})
                     </strong>
                   ) : flowType === 'CSKH_ATTENDANCE' ||
-                    flowType === 'TEACHER_ATTENDANCE' ? (
+                    (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') ? (
                     <strong className="text-text-primary">
                       Năm {syncYear} •{' '}
                       {selectedMonths.length === 12
@@ -734,7 +421,7 @@ export const SyncPreviewPage: React.FC = () => {
           {!isCompactFilterMode && showQuickFilterEditor && (
             <div className="pt-3 border-t border-border bg-surface-subtle/70 rounded-xl p-3.5 space-y-3 text-xs">
               {(flowType === 'CSKH_ATTENDANCE' ||
-                flowType === 'TEACHER_ATTENDANCE') && (
+                (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')) && (
                 <div className="flex flex-wrap items-center gap-4">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-text-secondary">Năm:</span>
@@ -1090,6 +777,11 @@ export const SyncPreviewPage: React.FC = () => {
                           <div className="font-bold text-text-primary">
                             {displayStudentName}
                           </div>
+                          {item.sourceContext && <div className="text-xs text-text-secondary mt-1 space-y-1">
+                            <p>Buổi {String(item.sourceContext.session_number)} ({String(item.sourceContext.source_header)}) · {String(item.sourceContext.date)} · {String(item.sourceContext.start_time)}–{String(item.sourceContext.end_time || '')}</p>
+                            <p className="text-text-muted">{String(item.sourceContext.sheet)} · dòng {String(item.sourceContext.row)} · cột {String(item.sourceContext.column)} · Lịch {String(item.sourceContext.schedule_address)}</p>
+                            <p>{String(item.sourceContext.conversion)}</p>
+                          </div>}
                           {(item.sourceStatus || item.enrollmentStatus) && (
                             <div className="text-[11px] text-text-muted mt-0.5">
                               {[item.sourceStatus, item.enrollmentStatus]
@@ -1175,13 +867,13 @@ export const SyncPreviewPage: React.FC = () => {
               <span className="text-xs text-text-secondary hidden sm:inline">
                 Sẵn sàng cập nhật{' '}
                 <strong className="text-text-primary">{selectedKeys.size}</strong>{' '}
-                mục hợp lệ (đã tự động chặn {sum.invalidCount} mục lỗi Validate)
+                {hasBlockingSourceError ? 'Nguồn NKHT có lỗi cấu trúc/định danh; cần sửa và phân tích lại trước khi lưu.' : `mục hợp lệ (đã chặn ${sum.invalidCount} mục lỗi Validate)`}
               </span>
               <Button
                 variant="primary"
                 size="md"
                 isLoading={committing}
-                disabled={selectedKeys.size === 0}
+                disabled={selectedKeys.size === 0 || hasBlockingSourceError}
                 onClick={handleCommit}
                 leftIcon={<CheckCircle2 className="w-4 h-4" />}
               >

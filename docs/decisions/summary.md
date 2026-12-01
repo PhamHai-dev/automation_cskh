@@ -2,6 +2,14 @@
 
 ## 8. Quyết định đã chốt
 
+### Đồng bộ JLPT cũ và Backup — người dùng chốt 2026-11-30
+
+- Lịch năm: số sau L là thứ tự buổi, ghép với vị trí cột NKHT (bao gồm KT). Ngày/giờ lấy từ lịch, đối chiếu ca Web đã có; không tự tạo/đổi lịch hoặc suy ra cả lớp có mặt.
+- Trang Đồng bộ: thủ công preview/duyệt; tự động ưu tiên Sheet; ô trống xóa trường tương ứng khi nguồn/ca hợp lệ. Không tự đổi semantics của upload/import độc lập.
+- X có ghi chú tự do (kể cả “có phép”) vào tab Chờ duyệt trong Lịch sử; chỉ áp A/C sau duyệt. Giữ O/0.5X → 1, X không note → C và marker kỹ thuật roundtrip hiện có.
+- Backup dùng file đích mới cùng mẫu nguồn GV, ban đầu trống dữ liệu, không ghi đè file nguồn cũ. Giữ đúng vùng đã cấu hình và công thức ngoài vùng ghi.
+- Triển khai theo checkpoint: [phase legacy sync/backup](../phases/enhancement-jlpt-legacy-sync-backup.md). Phase 1 chỉ parser/resolver đọc, chưa nối đường ghi sync.
+
 ### Phạm vi nhóm và danh bạ đa kênh — người dùng chốt 2026-11-20
 
 Nhóm Lớp Đa kênh chỉ liệt kê nhóm Zalo/LINE có liên kết GROUP đã lưu với học viên có lớp (EnrollmentClass), không coi toàn bộ nhóm sync là nhóm lớp. Danh bạ đa kênh gồm Danh sách bạn bè và Danh sách nhóm và cộng đồng; mục nhóm chứa toàn bộ nhóm sync từ tài khoản sở hữu. Không tạo quan hệ Class ↔ Group mới, không suy luận liên kết bằng tên khi đọc danh sách, không thay phạm vi truy cập kênh hiện có. Chi tiết: `../api/omnichannel.md`.
@@ -67,3 +75,7 @@ Nhóm Lớp Đa kênh chỉ liệt kê nhóm Zalo/LINE có liên kết GROUP đ�
 ## 2026-11-25 — Dropdown nhập điểm danh
 
 Dùng cùng dropdown sáu trạng thái và `-` cho các vai trò trong hai chế độ nhập. `+` mở menu, chọn trạng thái mới tạo/tái sử dụng ca và ghi điểm danh; `-` gỡ điểm danh của học viên/phía hiện tại, không xóa ca dùng chung hay dữ liệu phía khác. Giao diện gọn, có màu, không icon. Không đổi enum/API/schema hoặc quy tắc final.
+
+## JLPT legacy partial-sync — 2026-11-30
+
+User xác nhận giữ đúng plan: đồng bộ các mục hợp lệ đã chọn; lỗi mapping/giá trị đã định vị loại phạm vi liên quan, đích trùng loại mọi bản trùng. Lỗi cấu trúc/định danh không thể định vị an toàn vẫn chặn nguồn. Không biến lỗi nguồn thành ô trống để xóa Web; lịch sử phải ghi mục lỗi bị loại và partial outcome. Không đổi blank-as-keep của upload độc lập.
