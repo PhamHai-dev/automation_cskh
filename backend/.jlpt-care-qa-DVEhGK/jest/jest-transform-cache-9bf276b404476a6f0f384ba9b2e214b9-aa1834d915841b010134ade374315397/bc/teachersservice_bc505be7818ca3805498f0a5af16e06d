@@ -1,0 +1,62 @@
+c8f9e256fe43ab4b37385e64ade03845
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.TeachersService = void 0;
+const teachers_repository_1 = require("./teachers.repository");
+const bcrypt_1 = __importDefault(require("bcrypt"));
+const error_middleware_1 = require("../../middlewares/error.middleware");
+class TeachersService {
+    repository;
+    constructor() {
+        this.repository = new teachers_repository_1.TeachersRepository();
+    }
+    async getAllTeachers(filters) {
+        return this.repository.findAll(filters);
+    }
+    async getTeachersWithMeta(filters) {
+        const data = await this.repository.findAll(filters);
+        const meta = await this.repository.computeMeta(filters, data);
+        return { data, meta };
+    }
+    async getTeacherById(id) {
+        const teacher = await this.repository.findById(id);
+        if (!teacher) {
+            throw new error_middleware_1.AppError(404, 'Không tìm thấy giáo viên');
+        }
+        return teacher;
+    }
+    async createTeacher(data) {
+        return this.repository.create(data);
+    }
+    async updateTeacher(id, data) {
+        const teacher = await this.repository.findById(id);
+        if (!teacher) {
+            throw new error_middleware_1.AppError(404, 'Không tìm thấy giáo viên');
+        }
+        return this.repository.update(id, data);
+    }
+    async getMyProfile(userId) {
+        const teacher = await this.repository.findByUserId(userId);
+        if (!teacher) {
+            throw new error_middleware_1.AppError(404, 'Không tìm thấy hồ sơ giáo viên liên kết với tài khoản');
+        }
+        return teacher;
+    }
+    async updateMyProfile(userId, data) {
+        const teacher = await this.repository.findByUserId(userId);
+        if (!teacher) {
+            throw new error_middleware_1.AppError(404, 'Không tìm thấy hồ sơ giáo viên liên kết với tài khoản');
+        }
+        return this.repository.updateMyContact(teacher.id, userId, data, { phone: teacher.phone, email: teacher.email });
+    }
+    async provisionAccount(id, data, creatorId) {
+        const plainPassword = data.password || '123456';
+        const passwordHash = await bcrypt_1.default.hash(plainPassword, 10);
+        return this.repository.provisionAccount(id, data.email, passwordHash, creatorId);
+    }
+}
+exports.TeachersService = TeachersService;
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJmaWxlIjoiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxtb2R1bGVzXFx0ZWFjaGVyc1xcdGVhY2hlcnMuc2VydmljZS50cyIsIm1hcHBpbmdzIjoiOzs7Ozs7QUFBQSwrREFBMkQ7QUFTM0Qsb0RBQTRCO0FBQzVCLHlFQUE4RDtBQUU5RCxNQUFhLGVBQWU7SUFDbEIsVUFBVSxDQUFxQjtJQUV2QztRQUNFLElBQUksQ0FBQyxVQUFVLEdBQUcsSUFBSSx3Q0FBa0IsRUFBRSxDQUFDO0lBQzdDLENBQUM7SUFFRCxLQUFLLENBQUMsY0FBYyxDQUFDLE9BQTRCO1FBQy9DLE9BQU8sSUFBSSxDQUFDLFVBQVUsQ0FBQyxPQUFPLENBQUMsT0FBTyxDQUFDLENBQUM7SUFDMUMsQ0FBQztJQUVELEtBQUssQ0FBQyxtQkFBbUIsQ0FBQyxPQUE0QjtRQUNwRCxNQUFNLElBQUksR0FBRyxNQUFNLElBQUksQ0FBQyxVQUFVLENBQUMsT0FBTyxDQUFDLE9BQU8sQ0FBQyxDQUFDO1FBQ3BELE1BQU0sSUFBSSxHQUFHLE1BQU0sSUFBSSxDQUFDLFVBQVUsQ0FBQyxXQUFXLENBQUMsT0FBTyxFQUFFLElBQUksQ0FBQyxDQUFDO1FBQzlELE9BQU8sRUFBRSxJQUFJLEVBQUUsSUFBSSxFQUFFLENBQUM7SUFDeEIsQ0FBQztJQUVELEtBQUssQ0FBQyxjQUFjLENBQUMsRUFBVTtRQUM3QixNQUFNLE9BQU8sR0FBRyxNQUFNLElBQUksQ0FBQyxVQUFVLENBQUMsUUFBUSxDQUFDLEVBQUUsQ0FBQyxDQUFDO1FBQ25ELElBQUksQ0FBQyxPQUFPLEVBQUUsQ0FBQztZQUNiLE1BQU0sSUFBSSwyQkFBUSxDQUFDLEdBQUcsRUFBRSwwQkFBMEIsQ0FBQyxDQUFDO1FBQ3RELENBQUM7UUFDRCxPQUFPLE9BQU8sQ0FBQztJQUNqQixDQUFDO0lBRUQsS0FBSyxDQUFDLGFBQWEsQ0FBQyxJQUFzQjtRQUN4QyxPQUFPLElBQUksQ0FBQyxVQUFVLENBQUMsTUFBTSxDQUFDLElBQUksQ0FBQyxDQUFDO0lBQ3RDLENBQUM7SUFFRCxLQUFLLENBQUMsYUFBYSxDQUFDLEVBQVUsRUFBRSxJQUFzQjtRQUNwRCxNQUFNLE9BQU8sR0FBRyxNQUFNLElBQUksQ0FBQyxVQUFVLENBQUMsUUFBUSxDQUFDLEVBQUUsQ0FBQyxDQUFDO1FBQ25ELElBQUksQ0FBQyxPQUFPLEVBQUUsQ0FBQztZQUNiLE1BQU0sSUFBSSwyQkFBUSxDQUFDLEdBQUcsRUFBRSwwQkFBMEIsQ0FBQyxDQUFDO1FBQ3RELENBQUM7UUFDRCxPQUFPLElBQUksQ0FBQyxVQUFVLENBQUMsTUFBTSxDQUFDLEVBQUUsRUFBRSxJQUFJLENBQUMsQ0FBQztJQUMxQyxDQUFDO0lBRUQsS0FBSyxDQUFDLFlBQVksQ0FBQyxNQUFjO1FBQy9CLE1BQU0sT0FBTyxHQUFHLE1BQU0sSUFBSSxDQUFDLFVBQVUsQ0FBQyxZQUFZLENBQUMsTUFBTSxDQUFDLENBQUM7UUFDM0QsSUFBSSxDQUFDLE9BQU8sRUFBRSxDQUFDO1lBQ2IsTUFBTSxJQUFJLDJCQUFRLENBQUMsR0FBRyxFQUFFLHVEQUF1RCxDQUFDLENBQUM7UUFDbkYsQ0FBQztRQUNELE9BQU8sT0FBTyxDQUFDO0lBQ2pCLENBQUM7SUFFRCxLQUFLLENBQUMsZUFBZSxDQUFDLE1BQWMsRUFBRSxJQUErQjtRQUNuRSxNQUFNLE9BQU8sR0FBRyxNQUFNLElBQUksQ0FBQyxVQUFVLENBQUMsWUFBWSxDQUFDLE1BQU0sQ0FBQyxDQUFDO1FBQzNELElBQUksQ0FBQyxPQUFPLEVBQUUsQ0FBQztZQUNiLE1BQU0sSUFBSSwyQkFBUSxDQUFDLEdBQUcsRUFBRSx1REFBdUQsQ0FBQyxDQUFDO1FBQ25GLENBQUM7UUFDRCxPQUFPLElBQUksQ0FBQyxVQUFVLENBQUMsZUFBZSxDQUNwQyxPQUFPLENBQUMsRUFBRSxFQUNWLE1BQU0sRUFDTixJQUFJLEVBQ0osRUFBRSxLQUFLLEVBQUUsT0FBTyxDQUFDLEtBQUssRUFBRSxLQUFLLEVBQUUsT0FBTyxDQUFDLEtBQUssRUFBRSxDQUMvQyxDQUFDO0lBQ0osQ0FBQztJQUVELEtBQUssQ0FBQyxnQkFBZ0IsQ0FBQyxFQUFVLEVBQUUsSUFBeUIsRUFBRSxTQUFrQjtRQUM5RSxNQUFNLGFBQWEsR0FBRyxJQUFJLENBQUMsUUFBUSxJQUFJLFFBQVEsQ0FBQztRQUNoRCxNQUFNLFlBQVksR0FBRyxNQUFNLGdCQUFNLENBQUMsSUFBSSxDQUFDLGFBQWEsRUFBRSxFQUFFLENBQUMsQ0FBQztRQUMxRCxPQUFPLElBQUksQ0FBQyxVQUFVLENBQUMsZ0JBQWdCLENBQUMsRUFBRSxFQUFFLElBQUksQ0FBQyxLQUFLLEVBQUUsWUFBWSxFQUFFLFNBQVMsQ0FBQyxDQUFDO0lBQ25GLENBQUM7Q0FDRjtBQS9ERCwwQ0ErREMiLCJuYW1lcyI6W10sInNvdXJjZXMiOlsiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxtb2R1bGVzXFx0ZWFjaGVyc1xcdGVhY2hlcnMuc2VydmljZS50cyJdLCJzb3VyY2VzQ29udGVudCI6WyJpbXBvcnQgeyBUZWFjaGVyc1JlcG9zaXRvcnkgfSBmcm9tICcuL3RlYWNoZXJzLnJlcG9zaXRvcnknO1xyXG5pbXBvcnQge1xyXG4gIENyZWF0ZVRlYWNoZXJEVE8sXHJcbiAgVXBkYXRlVGVhY2hlckRUTyxcclxuICBQcm92aXNpb25BY2NvdW50RFRPLFxyXG4gIFVwZGF0ZU15VGVhY2hlclByb2ZpbGVEVE8sXHJcbiAgVGVhY2hlckxpc3RGaWx0ZXJzLFxyXG4gIFRlYWNoZXJMaXN0UmVzdWx0LFxyXG59IGZyb20gJy4vdGVhY2hlcnMudHlwZXMnO1xyXG5pbXBvcnQgYmNyeXB0IGZyb20gJ2JjcnlwdCc7XHJcbmltcG9ydCB7IEFwcEVycm9yIH0gZnJvbSAnLi4vLi4vbWlkZGxld2FyZXMvZXJyb3IubWlkZGxld2FyZSc7XHJcblxyXG5leHBvcnQgY2xhc3MgVGVhY2hlcnNTZXJ2aWNlIHtcclxuICBwcml2YXRlIHJlcG9zaXRvcnk6IFRlYWNoZXJzUmVwb3NpdG9yeTtcclxuXHJcbiAgY29uc3RydWN0b3IoKSB7XHJcbiAgICB0aGlzLnJlcG9zaXRvcnkgPSBuZXcgVGVhY2hlcnNSZXBvc2l0b3J5KCk7XHJcbiAgfVxyXG5cclxuICBhc3luYyBnZXRBbGxUZWFjaGVycyhmaWx0ZXJzPzogVGVhY2hlckxpc3RGaWx0ZXJzKSB7XHJcbiAgICByZXR1cm4gdGhpcy5yZXBvc2l0b3J5LmZpbmRBbGwoZmlsdGVycyk7XHJcbiAgfVxyXG5cclxuICBhc3luYyBnZXRUZWFjaGVyc1dpdGhNZXRhKGZpbHRlcnM/OiBUZWFjaGVyTGlzdEZpbHRlcnMpOiBQcm9taXNlPFRlYWNoZXJMaXN0UmVzdWx0PiB7XHJcbiAgICBjb25zdCBkYXRhID0gYXdhaXQgdGhpcy5yZXBvc2l0b3J5LmZpbmRBbGwoZmlsdGVycyk7XHJcbiAgICBjb25zdCBtZXRhID0gYXdhaXQgdGhpcy5yZXBvc2l0b3J5LmNvbXB1dGVNZXRhKGZpbHRlcnMsIGRhdGEpO1xyXG4gICAgcmV0dXJuIHsgZGF0YSwgbWV0YSB9O1xyXG4gIH1cclxuXHJcbiAgYXN5bmMgZ2V0VGVhY2hlckJ5SWQoaWQ6IG51bWJlcikge1xyXG4gICAgY29uc3QgdGVhY2hlciA9IGF3YWl0IHRoaXMucmVwb3NpdG9yeS5maW5kQnlJZChpZCk7XHJcbiAgICBpZiAoIXRlYWNoZXIpIHtcclxuICAgICAgdGhyb3cgbmV3IEFwcEVycm9yKDQwNCwgJ0tow7RuZyB0w6xtIHRo4bqleSBnacOhbyB2acOqbicpO1xyXG4gICAgfVxyXG4gICAgcmV0dXJuIHRlYWNoZXI7XHJcbiAgfVxyXG5cclxuICBhc3luYyBjcmVhdGVUZWFjaGVyKGRhdGE6IENyZWF0ZVRlYWNoZXJEVE8pIHtcclxuICAgIHJldHVybiB0aGlzLnJlcG9zaXRvcnkuY3JlYXRlKGRhdGEpO1xyXG4gIH1cclxuXHJcbiAgYXN5bmMgdXBkYXRlVGVhY2hlcihpZDogbnVtYmVyLCBkYXRhOiBVcGRhdGVUZWFjaGVyRFRPKSB7XHJcbiAgICBjb25zdCB0ZWFjaGVyID0gYXdhaXQgdGhpcy5yZXBvc2l0b3J5LmZpbmRCeUlkKGlkKTtcclxuICAgIGlmICghdGVhY2hlcikge1xyXG4gICAgICB0aHJvdyBuZXcgQXBwRXJyb3IoNDA0LCAnS2jDtG5nIHTDrG0gdGjhuqV5IGdpw6FvIHZpw6puJyk7XHJcbiAgICB9XHJcbiAgICByZXR1cm4gdGhpcy5yZXBvc2l0b3J5LnVwZGF0ZShpZCwgZGF0YSk7XHJcbiAgfVxyXG5cclxuICBhc3luYyBnZXRNeVByb2ZpbGUodXNlcklkOiBudW1iZXIpIHtcclxuICAgIGNvbnN0IHRlYWNoZXIgPSBhd2FpdCB0aGlzLnJlcG9zaXRvcnkuZmluZEJ5VXNlcklkKHVzZXJJZCk7XHJcbiAgICBpZiAoIXRlYWNoZXIpIHtcclxuICAgICAgdGhyb3cgbmV3IEFwcEVycm9yKDQwNCwgJ0tow7RuZyB0w6xtIHRo4bqleSBo4buTIHPGoSBnacOhbyB2acOqbiBsacOqbiBr4bq/dCB24bubaSB0w6BpIGtob+G6o24nKTtcclxuICAgIH1cclxuICAgIHJldHVybiB0ZWFjaGVyO1xyXG4gIH1cclxuXHJcbiAgYXN5bmMgdXBkYXRlTXlQcm9maWxlKHVzZXJJZDogbnVtYmVyLCBkYXRhOiBVcGRhdGVNeVRlYWNoZXJQcm9maWxlRFRPKSB7XHJcbiAgICBjb25zdCB0ZWFjaGVyID0gYXdhaXQgdGhpcy5yZXBvc2l0b3J5LmZpbmRCeVVzZXJJZCh1c2VySWQpO1xyXG4gICAgaWYgKCF0ZWFjaGVyKSB7XHJcbiAgICAgIHRocm93IG5ldyBBcHBFcnJvcig0MDQsICdLaMO0bmcgdMOsbSB0aOG6pXkgaOG7kyBzxqEgZ2nDoW8gdmnDqm4gbGnDqm4ga+G6v3QgduG7m2kgdMOgaSBraG/huqNuJyk7XHJcbiAgICB9XHJcbiAgICByZXR1cm4gdGhpcy5yZXBvc2l0b3J5LnVwZGF0ZU15Q29udGFjdChcclxuICAgICAgdGVhY2hlci5pZCxcclxuICAgICAgdXNlcklkLFxyXG4gICAgICBkYXRhLFxyXG4gICAgICB7IHBob25lOiB0ZWFjaGVyLnBob25lLCBlbWFpbDogdGVhY2hlci5lbWFpbCB9LFxyXG4gICAgKTtcclxuICB9XHJcblxyXG4gIGFzeW5jIHByb3Zpc2lvbkFjY291bnQoaWQ6IG51bWJlciwgZGF0YTogUHJvdmlzaW9uQWNjb3VudERUTywgY3JlYXRvcklkPzogbnVtYmVyKSB7XHJcbiAgICBjb25zdCBwbGFpblBhc3N3b3JkID0gZGF0YS5wYXNzd29yZCB8fCAnMTIzNDU2JztcclxuICAgIGNvbnN0IHBhc3N3b3JkSGFzaCA9IGF3YWl0IGJjcnlwdC5oYXNoKHBsYWluUGFzc3dvcmQsIDEwKTtcclxuICAgIHJldHVybiB0aGlzLnJlcG9zaXRvcnkucHJvdmlzaW9uQWNjb3VudChpZCwgZGF0YS5lbWFpbCwgcGFzc3dvcmRIYXNoLCBjcmVhdG9ySWQpO1xyXG4gIH1cclxufVxyXG4iXSwidmVyc2lvbiI6M30=

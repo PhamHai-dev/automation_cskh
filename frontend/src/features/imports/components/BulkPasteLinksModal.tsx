@@ -131,7 +131,6 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
 
   const [flowType, setFlowType] = useState<SyncFlowType>('STUDY_REPORT');
   const [programType, setProgramType] = useState<'KAIWA' | 'JLPT'>('KAIWA');
-  const [enabled, setEnabled] = useState<boolean>(true);
   const [syncIntervalMinutes] = useState<number>(30);
   const [syncYear, setSyncYear] = useState<number>(2026);
   const [rawText, setRawText] = useState('');
@@ -153,7 +152,6 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
           mode: 'VALIDATE_ONLY',
           flow_type: flowType,
           program_type: programType,
-          enabled,
           sync_interval_minutes: syncIntervalMinutes,
           sync_year:
             flowType === 'TEACHER_ATTENDANCE' || flowType === 'CSKH_ATTENDANCE'
@@ -189,7 +187,6 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
           mode: 'CREATE',
           flow_type: flowType,
           program_type: programType,
-          enabled,
           sync_interval_minutes: syncIntervalMinutes,
           sync_year:
             flowType === 'TEACHER_ATTENDANCE' || flowType === 'CSKH_ATTENDANCE'
@@ -253,7 +250,7 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
                 ? item.studentExternalId || null
                 : null,
             sync_interval_minutes: syncIntervalMinutes,
-            enabled,
+            enabled: false,
             last_status: null,
             last_synced_at: null,
             last_summary: null,
@@ -362,27 +359,10 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-text-secondary mb-1">
-              Chế độ tự động
+              Chế độ đồng bộ
             </label>
             <div className="h-9 rounded-lg border border-border bg-surface px-3 flex items-center justify-between">
-              <span className="font-semibold text-text-secondary">
-                {enabled ? `BẬT (${syncIntervalMinutes}p)` : 'TẮT'}
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={enabled}
-                onClick={() => setEnabled((prev) => !prev)}
-                className={`relative inline-flex w-9 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  enabled ? 'bg-emerald-600' : 'bg-slate-300'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
-                    enabled ? 'translate-x-4' : 'translate-x-0'
-                  }`}
-                />
-              </button>
+              <span className="font-semibold text-text-secondary">Thủ công cho nguồn mới</span>
             </div>
           </div>
         </div>

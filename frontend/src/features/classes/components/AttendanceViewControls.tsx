@@ -9,15 +9,13 @@ interface AttendanceViewControlsProps {
   onPeriodChange: (date: Date) => void;
   periodMode: 'week' | 'month';
   onPeriodModeChange: (mode: 'week' | 'month') => void;
-  viewMode: 'matrix' | 'log';
-  onViewModeChange: (mode: 'matrix' | 'log') => void;
 }
 
 const formatDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 export const AttendanceViewControls: React.FC<AttendanceViewControlsProps> = ({
   activeTab, selectedDate, onDateChange, periodDate, onPeriodChange,
-  periodMode, onPeriodModeChange, viewMode, onViewModeChange,
+  periodMode, onPeriodModeChange,
 }) => {
   const isDay = activeTab === 'quick';
   const isWeek = activeTab === 'detailed' && periodMode === 'week';
@@ -42,10 +40,8 @@ export const AttendanceViewControls: React.FC<AttendanceViewControlsProps> = ({
   );
   return (
     <>
-      {activeTab === 'detailed' && <>
-        {group('attendance-history-view', 'Kiểu hiển thị lịch sử', [{ value: 'matrix', label: 'Bảng tháng' }, { value: 'log', label: 'Nhật ký buổi học' }], viewMode, onViewModeChange)}
-        {group('attendance-period-mode', 'Phạm vi kỳ hiển thị', [{ value: 'week', label: 'Theo tuần' }, { value: 'month', label: 'Theo tháng' }], periodMode, onPeriodModeChange)}
-      </>}
+      {activeTab === 'detailed' &&
+        group('attendance-period-mode', 'Phạm vi kỳ hiển thị', [{ value: 'week', label: 'Theo tuần' }, { value: 'month', label: 'Theo tháng' }], periodMode, onPeriodModeChange)}
       <div className="learning-filter-date inline-flex max-w-full items-center gap-1 rounded-xl border border-border bg-surface p-1" data-display-control="date">
         <button id="attendance-period-prev" type="button" onClick={() => step(-1)} aria-label={isDay ? 'Ngày hôm trước' : 'Kỳ trước'} className="rounded-lg p-1.5 text-text-secondary hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-primary/30"><ChevronLeft className="h-4 w-4" /></button>
         <input id="attendance-period-value" type={isDay || isWeek ? 'date' : 'month'} value={value}

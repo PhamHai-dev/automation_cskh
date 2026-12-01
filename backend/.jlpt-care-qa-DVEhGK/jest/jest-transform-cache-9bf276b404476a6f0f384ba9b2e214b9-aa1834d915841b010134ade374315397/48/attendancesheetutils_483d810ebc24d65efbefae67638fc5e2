@@ -1,0 +1,73 @@
+55ac782368941a6fd1ddb4b10b97114b
+"use strict";
+/**
+ * Date helpers for the "Chấm buổi" (attendance) sheet layout.
+ *
+ * WHY THIS FILE EXISTS (bug class it prevents)
+ * --------------------------------------------
+ * Two different kinds of Date values flow through the backup pipeline:
+ *
+ *  1. Excel header dates (the day columns in row 2 of `Chấm buổi`).
+ *     ExcelJS converts the Excel serial number into a JS Date. On some
+ *     readers/environments that Date carries a LOCAL midnight (e.g. ICT = UTC+7)
+ *     instead of UTC midnight. Calling `.toISOString()` on such a value shifts
+ *     the calendar day BACK by one (2026-01-01 local -> 2025-12-31T17:00Z),
+ *     which silently writes attendance marks into the wrong day column.
+ *
+ *  2. `ClassSession.session_date` / `Enrollment.start_date` declared `@db.Date`.
+ *     MySQL DATE has no time part, Prisma materialises it as UTC midnight, so
+ *     `.toISOString().slice(0, 10)` is already correct. Using local components
+ *     on these values is equally safe, but we keep the UTC reading explicit.
+ *
+ * To remove the ambiguity, every calendar-day comparison in the backup pipeline
+ * goes through the helpers below:
+ *   - header / Excel-origin dates  -> `excelDateKey()` (calendar components)
+ *   - DB @db.Date values           -> `dbDateKey()`    (UTC components)
+ * Both produce a canonical `YYYY-MM-DD` key that is timezone-independent.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.formatDateKey = formatDateKey;
+exports.excelDateKey = excelDateKey;
+exports.dbDateKey = dbDateKey;
+exports.monthKeyFromDayKey = monthKeyFromDayKey;
+exports.yearFromDayKey = yearFromDayKey;
+const pad2 = (n) => String(n).padStart(2, '0');
+/** Canonical `YYYY-MM-DD` from explicit calendar parts. */
+function formatDateKey(year, month, day) {
+    return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+/**
+ * Calendar key for a date that came from an Excel cell / sheet header.
+ * Uses the LOCAL calendar components because that is what a human sees in the
+ * spreadsheet grid (the value is a "pure" civil date, not an instant).
+ */
+function excelDateKey(value) {
+    if (!(value instanceof Date) || isNaN(value.getTime()))
+        return null;
+    return formatDateKey(value.getFullYear(), value.getMonth() + 1, value.getDate());
+}
+/**
+ * Calendar key for a `@db.Date` column value (MySQL DATE -> Prisma UTC midnight).
+ * Uses UTC components so the key never drifts with the server timezone.
+ */
+function dbDateKey(value) {
+    if (!value)
+        return null;
+    if (value instanceof Date) {
+        if (isNaN(value.getTime()))
+            return null;
+        return formatDateKey(value.getUTCFullYear(), value.getUTCMonth() + 1, value.getUTCDate());
+    }
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+        return value.slice(0, 10);
+    }
+    return null;
+}
+/** `YYYY-MM` key derived from a `YYYY-MM-DD` key. */
+function monthKeyFromDayKey(dayKey) {
+    return dayKey.slice(0, 7);
+}
+function yearFromDayKey(dayKey) {
+    return Number(dayKey.slice(0, 4));
+}
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJmaWxlIjoiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxtb2R1bGVzXFxpbXBvcnRzXFxhdHRlbmRhbmNlLXNoZWV0LnV0aWxzLnRzIiwibWFwcGluZ3MiOiI7QUFBQTs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7O0dBd0JHOztBQUtILHNDQUVDO0FBT0Qsb0NBR0M7QUFNRCw4QkFVQztBQUdELGdEQUVDO0FBRUQsd0NBRUM7QUF4Q0QsTUFBTSxJQUFJLEdBQUcsQ0FBQyxDQUFTLEVBQVUsRUFBRSxDQUFDLE1BQU0sQ0FBQyxDQUFDLENBQUMsQ0FBQyxRQUFRLENBQUMsQ0FBQyxFQUFFLEdBQUcsQ0FBQyxDQUFDO0FBRS9ELDJEQUEyRDtBQUMzRCxTQUFnQixhQUFhLENBQUMsSUFBWSxFQUFFLEtBQWEsRUFBRSxHQUFXO0lBQ3BFLE9BQU8sR0FBRyxJQUFJLElBQUksSUFBSSxDQUFDLEtBQUssQ0FBQyxJQUFJLElBQUksQ0FBQyxHQUFHLENBQUMsRUFBRSxDQUFDO0FBQy9DLENBQUM7QUFFRDs7OztHQUlHO0FBQ0gsU0FBZ0IsWUFBWSxDQUFDLEtBQWM7SUFDekMsSUFBSSxDQUFDLENBQUMsS0FBSyxZQUFZLElBQUksQ0FBQyxJQUFJLEtBQUssQ0FBQyxLQUFLLENBQUMsT0FBTyxFQUFFLENBQUM7UUFBRSxPQUFPLElBQUksQ0FBQztJQUNwRSxPQUFPLGFBQWEsQ0FBQyxLQUFLLENBQUMsV0FBVyxFQUFFLEVBQUUsS0FBSyxDQUFDLFFBQVEsRUFBRSxHQUFHLENBQUMsRUFBRSxLQUFLLENBQUMsT0FBTyxFQUFFLENBQUMsQ0FBQztBQUNuRixDQUFDO0FBRUQ7OztHQUdHO0FBQ0gsU0FBZ0IsU0FBUyxDQUFDLEtBQWM7SUFDdEMsSUFBSSxDQUFDLEtBQUs7UUFBRSxPQUFPLElBQUksQ0FBQztJQUN4QixJQUFJLEtBQUssWUFBWSxJQUFJLEVBQUUsQ0FBQztRQUMxQixJQUFJLEtBQUssQ0FBQyxLQUFLLENBQUMsT0FBTyxFQUFFLENBQUM7WUFBRSxPQUFPLElBQUksQ0FBQztRQUN4QyxPQUFPLGFBQWEsQ0FBQyxLQUFLLENBQUMsY0FBYyxFQUFFLEVBQUUsS0FBSyxDQUFDLFdBQVcsRUFBRSxHQUFHLENBQUMsRUFBRSxLQUFLLENBQUMsVUFBVSxFQUFFLENBQUMsQ0FBQztJQUM1RixDQUFDO0lBQ0QsSUFBSSxPQUFPLEtBQUssS0FBSyxRQUFRLElBQUksb0JBQW9CLENBQUMsSUFBSSxDQUFDLEtBQUssQ0FBQyxFQUFFLENBQUM7UUFDbEUsT0FBTyxLQUFLLENBQUMsS0FBSyxDQUFDLENBQUMsRUFBRSxFQUFFLENBQUMsQ0FBQztJQUM1QixDQUFDO0lBQ0QsT0FBTyxJQUFJLENBQUM7QUFDZCxDQUFDO0FBRUQscURBQXFEO0FBQ3JELFNBQWdCLGtCQUFrQixDQUFDLE1BQWM7SUFDL0MsT0FBTyxNQUFNLENBQUMsS0FBSyxDQUFDLENBQUMsRUFBRSxDQUFDLENBQUMsQ0FBQztBQUM1QixDQUFDO0FBRUQsU0FBZ0IsY0FBYyxDQUFDLE1BQWM7SUFDM0MsT0FBTyxNQUFNLENBQUMsTUFBTSxDQUFDLEtBQUssQ0FBQyxDQUFDLEVBQUUsQ0FBQyxDQUFDLENBQUMsQ0FBQztBQUNwQyxDQUFDIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbIkU6XFxhdXRvbWF0aW9uX2Nza2hcXGJhY2tlbmRcXHNyY1xcbW9kdWxlc1xcaW1wb3J0c1xcYXR0ZW5kYW5jZS1zaGVldC51dGlscy50cyJdLCJzb3VyY2VzQ29udGVudCI6WyIvKipcbiAqIERhdGUgaGVscGVycyBmb3IgdGhlIFwiQ2jhuqVtIGJ14buVaVwiIChhdHRlbmRhbmNlKSBzaGVldCBsYXlvdXQuXG4gKlxuICogV0hZIFRISVMgRklMRSBFWElTVFMgKGJ1ZyBjbGFzcyBpdCBwcmV2ZW50cylcbiAqIC0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tXG4gKiBUd28gZGlmZmVyZW50IGtpbmRzIG9mIERhdGUgdmFsdWVzIGZsb3cgdGhyb3VnaCB0aGUgYmFja3VwIHBpcGVsaW5lOlxuICpcbiAqICAxLiBFeGNlbCBoZWFkZXIgZGF0ZXMgKHRoZSBkYXkgY29sdW1ucyBpbiByb3cgMiBvZiBgQ2jhuqVtIGJ14buVaWApLlxuICogICAgIEV4Y2VsSlMgY29udmVydHMgdGhlIEV4Y2VsIHNlcmlhbCBudW1iZXIgaW50byBhIEpTIERhdGUuIE9uIHNvbWVcbiAqICAgICByZWFkZXJzL2Vudmlyb25tZW50cyB0aGF0IERhdGUgY2FycmllcyBhIExPQ0FMIG1pZG5pZ2h0IChlLmcuIElDVCA9IFVUQys3KVxuICogICAgIGluc3RlYWQgb2YgVVRDIG1pZG5pZ2h0LiBDYWxsaW5nIGAudG9JU09TdHJpbmcoKWAgb24gc3VjaCBhIHZhbHVlIHNoaWZ0c1xuICogICAgIHRoZSBjYWxlbmRhciBkYXkgQkFDSyBieSBvbmUgKDIwMjYtMDEtMDEgbG9jYWwgLT4gMjAyNS0xMi0zMVQxNzowMFopLFxuICogICAgIHdoaWNoIHNpbGVudGx5IHdyaXRlcyBhdHRlbmRhbmNlIG1hcmtzIGludG8gdGhlIHdyb25nIGRheSBjb2x1bW4uXG4gKlxuICogIDIuIGBDbGFzc1Nlc3Npb24uc2Vzc2lvbl9kYXRlYCAvIGBFbnJvbGxtZW50LnN0YXJ0X2RhdGVgIGRlY2xhcmVkIGBAZGIuRGF0ZWAuXG4gKiAgICAgTXlTUUwgREFURSBoYXMgbm8gdGltZSBwYXJ0LCBQcmlzbWEgbWF0ZXJpYWxpc2VzIGl0IGFzIFVUQyBtaWRuaWdodCwgc29cbiAqICAgICBgLnRvSVNPU3RyaW5nKCkuc2xpY2UoMCwgMTApYCBpcyBhbHJlYWR5IGNvcnJlY3QuIFVzaW5nIGxvY2FsIGNvbXBvbmVudHNcbiAqICAgICBvbiB0aGVzZSB2YWx1ZXMgaXMgZXF1YWxseSBzYWZlLCBidXQgd2Uga2VlcCB0aGUgVVRDIHJlYWRpbmcgZXhwbGljaXQuXG4gKlxuICogVG8gcmVtb3ZlIHRoZSBhbWJpZ3VpdHksIGV2ZXJ5IGNhbGVuZGFyLWRheSBjb21wYXJpc29uIGluIHRoZSBiYWNrdXAgcGlwZWxpbmVcbiAqIGdvZXMgdGhyb3VnaCB0aGUgaGVscGVycyBiZWxvdzpcbiAqICAgLSBoZWFkZXIgLyBFeGNlbC1vcmlnaW4gZGF0ZXMgIC0+IGBleGNlbERhdGVLZXkoKWAgKGNhbGVuZGFyIGNvbXBvbmVudHMpXG4gKiAgIC0gREIgQGRiLkRhdGUgdmFsdWVzICAgICAgICAgICAtPiBgZGJEYXRlS2V5KClgICAgIChVVEMgY29tcG9uZW50cylcbiAqIEJvdGggcHJvZHVjZSBhIGNhbm9uaWNhbCBgWVlZWS1NTS1ERGAga2V5IHRoYXQgaXMgdGltZXpvbmUtaW5kZXBlbmRlbnQuXG4gKi9cblxuY29uc3QgcGFkMiA9IChuOiBudW1iZXIpOiBzdHJpbmcgPT4gU3RyaW5nKG4pLnBhZFN0YXJ0KDIsICcwJyk7XG5cbi8qKiBDYW5vbmljYWwgYFlZWVktTU0tRERgIGZyb20gZXhwbGljaXQgY2FsZW5kYXIgcGFydHMuICovXG5leHBvcnQgZnVuY3Rpb24gZm9ybWF0RGF0ZUtleSh5ZWFyOiBudW1iZXIsIG1vbnRoOiBudW1iZXIsIGRheTogbnVtYmVyKTogc3RyaW5nIHtcbiAgcmV0dXJuIGAke3llYXJ9LSR7cGFkMihtb250aCl9LSR7cGFkMihkYXkpfWA7XG59XG5cbi8qKlxuICogQ2FsZW5kYXIga2V5IGZvciBhIGRhdGUgdGhhdCBjYW1lIGZyb20gYW4gRXhjZWwgY2VsbCAvIHNoZWV0IGhlYWRlci5cbiAqIFVzZXMgdGhlIExPQ0FMIGNhbGVuZGFyIGNvbXBvbmVudHMgYmVjYXVzZSB0aGF0IGlzIHdoYXQgYSBodW1hbiBzZWVzIGluIHRoZVxuICogc3ByZWFkc2hlZXQgZ3JpZCAodGhlIHZhbHVlIGlzIGEgXCJwdXJlXCIgY2l2aWwgZGF0ZSwgbm90IGFuIGluc3RhbnQpLlxuICovXG5leHBvcnQgZnVuY3Rpb24gZXhjZWxEYXRlS2V5KHZhbHVlOiB1bmtub3duKTogc3RyaW5nIHwgbnVsbCB7XG4gIGlmICghKHZhbHVlIGluc3RhbmNlb2YgRGF0ZSkgfHwgaXNOYU4odmFsdWUuZ2V0VGltZSgpKSkgcmV0dXJuIG51bGw7XG4gIHJldHVybiBmb3JtYXREYXRlS2V5KHZhbHVlLmdldEZ1bGxZZWFyKCksIHZhbHVlLmdldE1vbnRoKCkgKyAxLCB2YWx1ZS5nZXREYXRlKCkpO1xufVxuXG4vKipcbiAqIENhbGVuZGFyIGtleSBmb3IgYSBgQGRiLkRhdGVgIGNvbHVtbiB2YWx1ZSAoTXlTUUwgREFURSAtPiBQcmlzbWEgVVRDIG1pZG5pZ2h0KS5cbiAqIFVzZXMgVVRDIGNvbXBvbmVudHMgc28gdGhlIGtleSBuZXZlciBkcmlmdHMgd2l0aCB0aGUgc2VydmVyIHRpbWV6b25lLlxuICovXG5leHBvcnQgZnVuY3Rpb24gZGJEYXRlS2V5KHZhbHVlOiB1bmtub3duKTogc3RyaW5nIHwgbnVsbCB7XG4gIGlmICghdmFsdWUpIHJldHVybiBudWxsO1xuICBpZiAodmFsdWUgaW5zdGFuY2VvZiBEYXRlKSB7XG4gICAgaWYgKGlzTmFOKHZhbHVlLmdldFRpbWUoKSkpIHJldHVybiBudWxsO1xuICAgIHJldHVybiBmb3JtYXREYXRlS2V5KHZhbHVlLmdldFVUQ0Z1bGxZZWFyKCksIHZhbHVlLmdldFVUQ01vbnRoKCkgKyAxLCB2YWx1ZS5nZXRVVENEYXRlKCkpO1xuICB9XG4gIGlmICh0eXBlb2YgdmFsdWUgPT09ICdzdHJpbmcnICYmIC9eXFxkezR9LVxcZHsyfS1cXGR7Mn0vLnRlc3QodmFsdWUpKSB7XG4gICAgcmV0dXJuIHZhbHVlLnNsaWNlKDAsIDEwKTtcbiAgfVxuICByZXR1cm4gbnVsbDtcbn1cblxuLyoqIGBZWVlZLU1NYCBrZXkgZGVyaXZlZCBmcm9tIGEgYFlZWVktTU0tRERgIGtleS4gKi9cbmV4cG9ydCBmdW5jdGlvbiBtb250aEtleUZyb21EYXlLZXkoZGF5S2V5OiBzdHJpbmcpOiBzdHJpbmcge1xuICByZXR1cm4gZGF5S2V5LnNsaWNlKDAsIDcpO1xufVxuXG5leHBvcnQgZnVuY3Rpb24geWVhckZyb21EYXlLZXkoZGF5S2V5OiBzdHJpbmcpOiBudW1iZXIge1xuICByZXR1cm4gTnVtYmVyKGRheUtleS5zbGljZSgwLCA0KSk7XG59XG4iXSwidmVyc2lvbiI6M30=

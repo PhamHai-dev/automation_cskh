@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { AppError } from '../../middlewares/error.middleware';
 import { AttendanceStatus, CareLogOutcome, ClassModelType, EnrollmentStatus } from '@prisma/client';
 import { classifyClassModel } from './model-mapper';
 import { detectJlptMonthBlocks } from './attendance-sheet.util';
@@ -700,12 +701,13 @@ export function parseJlptSheetRows(
   sheetName = 'Data JLPT_Inhouse',
   settingSheetName = 'Setting',
   headerRow = 2,
-  limit?: number
+  limit?: number,
+  { careOnly = false } = {},
 ): NormalizedSheetRow[] {
   const ws = workbook.getWorksheet(sheetName);
   if (!ws) return [];
 
-  const settingsMap = parseJlptSettingsSheet(workbook, settingSheetName);
+  const settingsMap = careOnly ? null : parseJlptSettingsSheet(workbook, settingSheetName);
 
   const results: NormalizedSheetRow[] = [];
   const syncKeyCounter = new Map<string, number>();
@@ -724,7 +726,7 @@ export function parseJlptSheetRows(
     if (!externalId && !fullName) continue;
     if (externalId.toUpperCase() === 'ID' || fullName.toLowerCase() === 'họ tên hv') continue;
 
-    if (!externalId) {
+    if (!externalId && !careOnly) {
       externalId = `JLPT_ROW_${r}`;
     }
 
@@ -753,7 +755,7 @@ export function parseJlptSheetRows(
     const rawCourseCode = cellText(row.getCell(17));
     const courseCode = rawCourseCode ? rawCourseCode.trim() : null;
     const settingLookupKey = String(courseCode || packageCode).toUpperCase();
-    const courseSetting = settingsMap.get(settingLookupKey);
+    const courseSetting = settingsMap?.get(settingLookupKey);
 
     const totalSessions = courseSetting?.totalSessions || 38;
 
@@ -773,78 +775,15 @@ export function parseJlptSheetRows(
     const hasAssignedClass = Boolean(classCode || className);
     const status = mapEnrollmentStatus(rawStatus, hasAssignedClass);
 
-    const exchangeInfo = cellText(row.getCell(25)) || null;
-    const callbackNote = cellText(row.getCell(26)) || null;
-    const satisfactionScoreB18 = cellText(row.getCell(27)) || undefined;
-    const examScore = extractCellValue(row.getCell(28).value);
-    const examStatus = cellText(row.getCell(29)) || undefined;
-    const hotIssueNote = cellText(row.getCell(30)) || null;
-
-    // Care logs: Col 31..35 -> session 1, 15, 25, 30, 35; Col 36 -> session 40 (cuối khóa)
-    const careLogs: NormalizedCareLogItem[] = [];
-    const careColumns: Array<{ col: number; session: number }> = [
-      { col: 31, session: 1 },
-      { col: 32, session: 15 },
-      { col: 33, session: 25 },
-      { col: 34, session: 30 },
-      { col: 35, session: 35 },
-      { col: 36, session: 40 },
-    ];
-    for (const cc of careColumns) {
-      const content = cellText(row.getCell(cc.col));
-      if (content && content !== '-') {
-        careLogs.push({
-          after_session_number: cc.session,
-          content,
-          outcome: inferCareLogOutcome(content),
-        });
+    const care = careOnly ? parseJlptCareColumns(row) : null;
+    const programMetadata: Record<string, unknown> = care?.programMetadata ?? {};
+    if (!careOnly) {
+      if (expectedStartDate) programMetadata.expected_start_date = expectedStartDate;
+      if (activeState) programMetadata.active_state = activeState;
+      if (rawTuition !== null && rawTuition !== undefined && String(rawTuition).trim() !== '') {
+        programMetadata.tuition_fee = rawTuition;
       }
     }
-
-    const postCourseCare = cellText(row.getCell(37)) || null;
-
-    // Test scores Col 38..44 (l1..l7)
-    const testScores: Record<string, string> = {};
-    for (let i = 1; i <= 7; i++) {
-      const scoreVal = cellText(row.getCell(37 + i));
-      if (scoreVal && scoreVal !== '-') {
-        testScores[`l${i}`] = scoreVal;
-      }
-    }
-
-    // Special support Col 45..47 (l1..l3)
-    const specialSupport: Record<string, string> = {};
-    for (let i = 1; i <= 3; i++) {
-      const supVal = cellText(row.getCell(44 + i));
-      if (supVal && supVal !== '-') {
-        specialSupport[`l${i}`] = supVal;
-      }
-    }
-
-    const renewalNote = cellText(row.getCell(48)) || undefined;
-    const latestClassCode = cellText(row.getCell(49)) || undefined;
-    const paidMonth = cellText(row.getCell(50)) || undefined;
-    const examRegistration = cellText(row.getCell(51)) || undefined;
-    const examResult = cellText(row.getCell(52)) || undefined;
-
-    const programMetadata: Record<string, any> = {};
-    if (expectedStartDate) programMetadata.expected_start_date = expectedStartDate;
-    if (activeState) programMetadata.active_state = activeState;
-    if (satisfactionScoreB18) programMetadata.satisfaction_score_b18 = satisfactionScoreB18;
-    if (examRegistration) programMetadata.exam_registration = examRegistration;
-    if (examScore !== null && examScore !== undefined && String(examScore).trim() !== '') {
-      programMetadata.exam_score = examScore;
-    }
-    if (examStatus) programMetadata.exam_status = examStatus;
-    if (examResult) programMetadata.exam_result = examResult;
-    if (Object.keys(testScores).length > 0) programMetadata.test_scores = testScores;
-    if (Object.keys(specialSupport).length > 0) programMetadata.special_support = specialSupport;
-    if (renewalNote) programMetadata.renewal_note = renewalNote;
-    if (latestClassCode) programMetadata.latest_class_code = latestClassCode;
-    if (rawTuition !== null && rawTuition !== undefined && String(rawTuition).trim() !== '') {
-      programMetadata.tuition_fee = rawTuition;
-    }
-    if (paidMonth) programMetadata.paid_month = paidMonth;
 
     const baseKey = `JLPT::${externalId}::${packageCode}::${classCode || paidAt || `r${r}`}`;
     const prevCount = syncKeyCounter.get(baseKey) || 0;
@@ -890,18 +829,59 @@ export function parseJlptSheetRows(
       teacherCode: teacherName,
       classCode,
       className,
-      exchangeInfo,
-      callbackNote,
+      exchangeInfo: care?.exchangeInfo ?? null,
+      callbackNote: care?.callbackNote ?? null,
       studyReportUrl: null,
-      hotIssueNote,
-      postCourseCare,
+      hotIssueNote: care?.hotIssueNote ?? null,
+      postCourseCare: care?.postCourseCare ?? null,
       handedOverAt: null,
-      careLogs,
+      careLogs: care?.careLogs ?? [],
       programMetadata,
     });
   }
 
   return results;
+}
+
+function parseJlptCareColumns(row: ExcelJS.Row) {
+  const careText = (col: number) => {
+    const text = cellText(row.getCell(col));
+    return text && text !== '-' ? text : null;
+  };
+  const careLogs: NormalizedCareLogItem[] = [];
+  [1, 15, 25, 30, 35, 40].forEach((session, index) => {
+    const content = careText(31 + index);
+    if (content) careLogs.push({ after_session_number: session, content, outcome: inferCareLogOutcome(content) });
+  });
+  const programMetadata: Record<string, unknown> = {};
+  const metadataColumns: Record<number, string> = {
+    27: 'satisfaction_score_b18', 29: 'exam_status', 48: 'renewal_note', 49: 'latest_class_code',
+    50: 'paid_month', 51: 'exam_registration', 52: 'exam_result',
+  };
+  for (const [col, key] of Object.entries(metadataColumns)) {
+    const value = careText(Number(col));
+    if (value) programMetadata[key] = value;
+  }
+  const examScore = extractCellValue(row.getCell(28).value);
+  if (examScore != null && String(examScore).trim() && String(examScore).trim() !== '-') {
+    programMetadata.exam_score = examScore;
+  }
+  for (const [key, firstCol, count] of [['test_scores', 38, 7], ['special_support', 45, 3]] as const) {
+    const values: Record<string, string> = {};
+    for (let index = 0; index < count; index++) {
+      const value = careText(firstCol + index);
+      if (value) values[`l${index + 1}`] = value;
+    }
+    if (Object.keys(values).length) programMetadata[key] = values;
+  }
+  return {
+    exchangeInfo: careText(25),
+    callbackNote: careText(26),
+    hotIssueNote: careText(30),
+    postCourseCare: careText(37),
+    careLogs,
+    programMetadata,
+  };
 }
 
 /**
@@ -911,10 +891,12 @@ export function parseKaiwaSheetRows(
   workbook: ExcelJS.Workbook,
   sheetName = 'Tổng',
   headerRow = 2,
-  limit?: number
+  limit?: number,
+  requireMasterTab = false,
 ): NormalizedSheetRow[] {
   let ws = workbook.getWorksheet(sheetName);
   if (!ws) {
+    if (requireMasterTab) throw new AppError(400, `Không tìm thấy tab nguồn tổng ${sheetName}`);
     ws = workbook.getWorksheet('Tổng') || workbook.getWorksheet('1.Chăm sóc');
   }
   if (!ws) return [];
@@ -933,6 +915,7 @@ export function parseKaiwaSheetRows(
     ws.name.toLowerCase().includes('chăm sóc') ||
     ws.name.startsWith('1.') ||
     cellText(ws.getRow(effectiveHeaderRow).getCell(37)).toLowerCase().includes('báo cáo học tập');
+  if (requireMasterTab && isChamSocLayout) throw new AppError(400, 'Chỉ tab nguồn tổng Kaiwa được chạy tự động.');
 
   const results: NormalizedSheetRow[] = [];
   const syncKeyCounter = new Map<string, number>();

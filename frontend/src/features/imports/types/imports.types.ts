@@ -101,6 +101,7 @@ export type SyncSourceType = 'GOOGLE_SHEET' | 'LOCAL_FILE';
 
 export type SyncFlowType =
   | 'STUDENT_MASTER'
+  | 'JLPT_CARE'
   | 'CSKH_ATTENDANCE'
   | 'TEACHER_ATTENDANCE'
   | 'STUDY_REPORT'
@@ -118,6 +119,7 @@ export interface SyncFilterConfig {
 export interface SyncFlowCounts {
   ALL: number;
   STUDENT_MASTER: number;
+  JLPT_CARE: number;
   CSKH_ATTENDANCE: number;
   TEACHER_ATTENDANCE: number;
   STUDY_REPORT: number;

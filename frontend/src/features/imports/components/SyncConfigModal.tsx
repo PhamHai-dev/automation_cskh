@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
+import { DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncSourceTabs, isAutomaticSyncSource } from '../utils/sync-source-tabs';
 import {
   CreateGoogleSheetSyncConfigDTO,
   GoogleSheetSyncConfig,
@@ -41,6 +42,11 @@ const FLOW_OPTIONS: Array<{
       'Đồng bộ hồ sơ học viên, lớp học & chăm sóc từ Nguồn tổng JLPT, Nguồn tổng Kaiwa hoặc 1.Chăm sóc',
   },
   {
+    value: 'JLPT_CARE',
+    label: 'Nội dung chăm sóc JLPT',
+    subtitle: 'Cập nhật nội dung chăm sóc ở cột Y–AZ của các ghi danh JLPT đã có',
+  },
+  {
     value: 'CSKH_ATTENDANCE',
     label: '2. Điểm danh CVHT (Chấm buổi)',
     subtitle: 'Đồng bộ bảng chấm buổi của CSKH (Chấm buổi JLPT / 3.Chấm buổi Kaiwa)',
@@ -59,7 +65,7 @@ const FLOW_OPTIONS: Array<{
   {
     value: 'JLPT_LEARNING_LOG',
     label: '5. Nhật ký học tập JLPT (NKHT nhiều sheet)',
-    subtitle: 'Đồng bộ tuyệt đối Info, Lịch, Setting và NKHT N2–N5; ô trống sẽ xóa dữ liệu nguồn tương ứng',
+    subtitle: 'Đối chiếu nhật ký với lịch năm để đồng bộ điểm danh và kết quả học tập',
   },
 ];
 
@@ -77,26 +83,11 @@ const ENROLLMENT_STATUS_OPTIONS = [
 const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const AVAILABLE_YEARS = [2024, 2025, 2026, 2027];
 
-const getDefaultSheetName = (flowType: SyncFlowType, programType: string): string => {
-  const isJlpt = programType.toUpperCase() === 'JLPT';
-  switch (flowType) {
-    case 'STUDENT_MASTER':
-      return isJlpt ? 'Data JLPT_Inhouse' : 'Tổng';
-    case 'CSKH_ATTENDANCE':
-      return isJlpt ? 'Chấm buổi' : '3.Chấm buổi';
-    case 'TEACHER_ATTENDANCE':
-      return '2026 スケジュール';
-    case 'STUDY_REPORT':
-      return isJlpt ? 'Chuyên cần HV' : '会話 3 - 学習レポート';
-    case 'JLPT_LEARNING_LOG':
-      return 'NKHT N4';
-  }
-};
-
 const getDefaultHeaderRow = (flowType: SyncFlowType, programType: string): number => {
   const isJlpt = programType.toUpperCase() === 'JLPT';
   switch (flowType) {
     case 'STUDENT_MASTER':
+    case 'JLPT_CARE':
       return 2;
     case 'CSKH_ATTENDANCE':
     case 'TEACHER_ATTENDANCE':
@@ -132,7 +123,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const [localFilePath, setLocalFilePath] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [sheetName, setSheetName] = useState('Data JLPT_Inhouse');
-  const [settingSheetName, setSettingSheetName] = useState('Setting');
+  const [settingSheetName, setSettingSheetName] = useState(DEFAULT_JLPT_SETTING_TAB);
   const [headerRow, setHeaderRow] = useState<number>(2);
   const [enabled, setEnabled] = useState<boolean>(true);
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState<number>(30);
@@ -187,7 +178,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setSheetName(
         editingConfig.sheet_name || getDefaultSheetName(resolvedFlow, resolvedProgram)
       );
-      setSettingSheetName(editingConfig.setting_sheet_name || 'Setting');
+      setSettingSheetName(editingConfig.setting_sheet_name || DEFAULT_JLPT_SETTING_TAB);
       setHeaderRow(
         editingConfig.header_row || getDefaultHeaderRow(resolvedFlow, resolvedProgram)
       );
@@ -228,9 +219,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setLocalFilePath('');
       setSelectedFile(null);
       setSheetName(getDefaultSheetName('STUDY_REPORT', 'JLPT'));
-      setSettingSheetName('Setting');
+      setSettingSheetName(DEFAULT_JLPT_SETTING_TAB);
       setHeaderRow(getDefaultHeaderRow('STUDY_REPORT', 'JLPT'));
-      setEnabled(true);
+      setEnabled(false);
       setSyncIntervalMinutes(30);
       setSyncYear(2026);
       setSelectedMonths(ALL_MONTHS);
@@ -245,14 +236,15 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
   const handleFlowOrProgramChange = (
     nextFlow: SyncFlowType,
-    nextProgram: 'JLPT' | 'KAIWA'
+    selectedProgram: 'JLPT' | 'KAIWA'
   ) => {
+    const nextProgram = nextFlow === 'JLPT_CARE' ? 'JLPT' : selectedProgram;
     setFlowType(nextFlow);
     setProgramType(nextProgram);
     if (nextFlow === 'STUDY_REPORT' && nextProgram === 'JLPT') {
       setSheetName('Chuyên cần HV');
       setHeaderRow(4);
-    } else if (!editingConfig) {
+    } else if (!editingConfig || nextFlow === 'JLPT_CARE') {
       setSheetName(getDefaultSheetName(nextFlow, nextProgram));
       setHeaderRow(getDefaultHeaderRow(nextFlow, nextProgram));
     }
@@ -290,6 +282,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     editingConfig?.is_system_default ||
     editingConfig?.code === 'JLPT' ||
     editingConfig?.code === 'KAIWA' ||
+    editingConfig?.code === 'JLPT_CARE' ||
     editingConfig?.code === 'KAIWA_CARE');
 
   const urlValid =
@@ -297,6 +290,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const availableFlowOptions = isAdmin
     ? FLOW_OPTIONS
     : FLOW_OPTIONS.filter((option) => option.value !== 'JLPT_LEARNING_LOG');
+  const isJlptStudentMaster = flowType === 'STUDENT_MASTER' && programType === 'JLPT';
+  const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
+    sheetName: sheetName.trim() || getDefaultSheetName(flowType, programType) });
+  const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName, settingSheetName, syncYear });
 
   const handleSubmit = async () => {
     if (flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT') {
@@ -356,7 +353,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
     const resolvedName =
       name.trim() ||
-      (flowType === 'STUDY_REPORT'
+      (flowType === 'JLPT_CARE'
+        ? 'Nội dung chăm sóc JLPT'
+        : flowType === 'STUDY_REPORT'
         ? `Báo cáo học tập ${programType} - ${
             targetStudentName.trim() ||
             targetStudentExternalId.trim() ||
@@ -379,10 +378,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       local_file_path:
         sourceType === 'LOCAL_FILE' ? localFilePath.trim() : null,
       sheet_name: sheetName.trim() || getDefaultSheetName(flowType, programType),
-      setting_sheet_name:
-        flowType === 'STUDENT_MASTER' && programType === 'JLPT'
-          ? settingSheetName.trim() || 'Setting'
-          : null,
+      setting_sheet_name: isJlptStudentMaster
+        ? settingSheetName.trim() || DEFAULT_JLPT_SETTING_TAB
+        : null,
       header_row: headerRow || 2,
       sync_year:
         flowType === 'CSKH_ATTENDANCE' || (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
@@ -402,7 +400,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           ? targetTeacherCode.trim().toUpperCase() || null
           : null,
       sync_interval_minutes: syncIntervalMinutes || 30,
-      enabled: sourceType === 'GOOGLE_SHEET' ? enabled : false,
+      enabled: supportsAutoSync && sourceType === 'GOOGLE_SHEET' && enabled,
     };
 
     try {
@@ -415,36 +413,13 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           payload
         );
       } else {
-        try {
-          savedConfig = await importsApi.createSheetSyncConfig(payload);
-        } catch {
-          // Fallback local creation if backend endpoint is still warming up
-          const generatedCode = `${flowType}_${programType}_${Date.now()
-            .toString()
-            .slice(-5)}`;
-          savedConfig = {
-            id: Date.now(),
-            code: generatedCode,
-            ...payload,
-            sheet_name: payload.sheet_name || 'Sheet1',
-            header_row: payload.header_row || 2,
-            sync_interval_minutes: payload.sync_interval_minutes || 30,
-            enabled: Boolean(payload.enabled),
-          };
-        }
+        savedConfig = await importsApi.createSheetSyncConfig(payload);
       }
 
-      if (selectedFile && savedConfig?.code) {
-        try {
-          const uploadRes = await importsApi.uploadSheetSyncLocalFile(
-            savedConfig.code,
-            selectedFile
-          );
-          if (uploadRes?.config) {
-            savedConfig = { ...savedConfig, ...uploadRes.config };
-          }
-        } catch {
-          // Keep local_file_path already set
+      if (sourceType === 'LOCAL_FILE' && selectedFile && savedConfig?.code) {
+        const uploadRes = await importsApi.uploadSheetSyncLocalFile(savedConfig.code, selectedFile);
+        if (uploadRes?.config) {
+          savedConfig = { ...savedConfig, ...uploadRes.config };
         }
       }
 
@@ -537,7 +512,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   <button
                     key={prog}
                     type="button"
-                    disabled={Boolean(isSystemMaster)}
+                    disabled={Boolean(isSystemMaster) || (flowType === 'JLPT_CARE' && prog === 'KAIWA')}
                     onClick={() => handleFlowOrProgramChange(flowType, prog)}
                     className={`h-9 rounded-xl border font-bold text-xs transition-all cursor-pointer disabled:opacity-60 ${
                       active
@@ -579,7 +554,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
             <span className="text-xs font-bold text-text-primary uppercase tracking-wider">
               Nguồn kết nối dữ liệu
             </span>
-            <div className="inline-flex rounded-xl bg-slate-200/70 p-1">
+            <div className="inline-flex flex-wrap rounded-xl bg-slate-200/70 p-1">
               <button
                 type="button"
                 onClick={() => setSourceType('GOOGLE_SHEET')}
@@ -613,12 +588,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           {sourceType === 'GOOGLE_SHEET' ? (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-text-secondary mb-1">
-                  Link Google Sheet <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="flex-1">
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1">
                     <Input
+                      label="Link file Google Sheets"
                       value={spreadsheetUrl}
                       onChange={(e) => setSpreadsheetUrl(e.target.value)}
                       placeholder="https://docs.google.com/spreadsheets/d/1abcXYZ.../edit"
@@ -634,10 +607,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                         'noopener,noreferrer'
                       )
                     }
-                    className="h-9 px-3 rounded-xl border border-border bg-surface hover:bg-surface-subtle disabled:opacity-50 text-text-secondary font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    className="h-10 px-3 rounded-xl border border-border bg-surface hover:bg-surface-subtle disabled:opacity-50 text-text-secondary font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Mở Sheet</span>
+                    <span>Mở file</span>
                   </button>
                 </div>
                 {spreadsheetUrl.trim() && !urlValid && (
@@ -648,74 +621,44 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-4">
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">
-                    Tên Sheet / Tab đọc dữ liệu
-                  </label>
-                  <Input
-                    value={sheetName}
-                    onChange={(e) => setSheetName(e.target.value)}
-                    placeholder={getDefaultSheetName(flowType, programType)}
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">
-                    Dòng tiêu đề
-                  </label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={headerRow}
-                    onChange={(e) => setHeaderRow(Math.max(1, Number(e.target.value) || 1))}
-                  />
-                </div>
-
-                <div className="sm:col-span-6 flex items-end">
-                  <div className="w-full rounded-xl bg-surface border border-border px-3.5 py-2 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-bold text-text-primary">
-                        Đồng bộ tự động định kỳ (Auto Sync)
-                      </div>
-                      <div className="text-[11px] text-text-muted">
-                        Chạy tự động ngầm theo chu kỳ (không qua màn hình Preview)
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2.5">
-                      <select
-                        value={syncIntervalMinutes}
-                        disabled={!enabled}
-                        onChange={(e) =>
-                          setSyncIntervalMinutes(Number(e.target.value))
-                        }
-                        className="h-8 rounded-lg border border-border bg-surface-subtle px-2 text-xs font-semibold text-text-secondary"
-                      >
-                        <option value={10}>Mỗi 10 phút</option>
-                        <option value={15}>Mỗi 15 phút</option>
-                        <option value={30}>Mỗi 30 phút</option>
-                        <option value={60}>Mỗi 60 phút</option>
-                      </select>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={enabled}
-                        onClick={() => setEnabled((prev) => !prev)}
-                        className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                          enabled ? 'bg-emerald-600' : 'bg-slate-300'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
-                            enabled ? 'translate-x-5' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
+              {supportsAutoSync ? <div className="w-full rounded-xl bg-surface border border-border px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-text-primary">
+                    Đồng bộ tự động định kỳ (Auto Sync)
+                  </div>
+                  <div className="text-[11px] text-text-muted">
+                    Chạy tự động ngầm theo chu kỳ (không qua màn hình Preview)
                   </div>
                 </div>
-              </div>
+                <div className="flex items-center gap-2.5">
+                  <select
+                    value={syncIntervalMinutes}
+                    disabled={!enabled}
+                    onChange={(e) => setSyncIntervalMinutes(Number(e.target.value))}
+                    className="h-8 rounded-lg border border-border bg-surface-subtle px-2 text-xs font-semibold text-text-secondary"
+                  >
+                    <option value={10}>Mỗi 10 phút</option>
+                    <option value={15}>Mỗi 15 phút</option>
+                    <option value={30}>Mỗi 30 phút</option>
+                    <option value={60}>Mỗi 60 phút</option>
+                  </select>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    onClick={() => setEnabled((prev) => !prev)}
+                    className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                      enabled ? 'bg-emerald-600' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
+                        enabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div> : <p className="text-xs text-text-secondary">Đồng bộ thủ công qua bước xem trước và xác nhận.</p>}
             </div>
           ) : (
             <div className="space-y-3">
@@ -724,67 +667,82 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                 <div className="text-[11px] leading-relaxed">
                   <strong>Chế độ chỉ chạy thủ công:</strong> Khi dùng file từ máy
                   tính, hệ thống sẽ khóa chế độ Tự động và chỉ chạy Thủ công qua
-                  trang Xem trước (Preview). Hãy gắn Link Google Sheet nếu muốn
-                  chạy tự động định kỳ.
+                  trang Xem trước (Preview).
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-6">
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">
-                    Chọn file Excel (.xlsx) từ máy tính
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1">
-                      <Input
-                        value={localFilePath}
-                        onChange={(e) => setLocalFilePath(e.target.value)}
-                        placeholder="Đường dẫn file hoặc bấm Chọn file..."
-                      />
-                    </div>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".xlsx,.xls"
-                      className="hidden"
-                      onChange={handleFilePicked}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="h-9 px-3 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      <span>Chọn file .xlsx</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-4">
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">
-                    Tên Sheet / Tab đọc dữ liệu
-                  </label>
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
                   <Input
-                    value={sheetName}
-                    onChange={(e) => setSheetName(e.target.value)}
-                    placeholder={getDefaultSheetName(flowType, programType)}
+                    label="File Excel nguồn"
+                    value={localFilePath}
+                    onChange={(e) => setLocalFilePath(e.target.value)}
+                    placeholder="Đường dẫn file hoặc bấm Chọn file..."
                   />
                 </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-text-secondary mb-1">
-                    Dòng tiêu đề
-                  </label>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={headerRow}
-                    onChange={(e) => setHeaderRow(Math.max(1, Number(e.target.value) || 1))}
-                  />
-                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".xlsx,.xls"
+                  className="hidden"
+                  onChange={handleFilePicked}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="h-10 px-3 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>Chọn file .xlsx</span>
+                </button>
               </div>
             </div>
+          )}
+
+          {sourceTabs.length > 0 && (
+            <fieldset className="min-w-0 space-y-2">
+              <legend className="mb-2 text-xs font-bold text-text-primary">Các tab đọc trong file nguồn</legend>
+              {flowType === 'JLPT_LEARNING_LOG' ? (
+                <>
+                  <p className="break-words text-sm text-text-primary">{sourceTabs.join(' · ')}</p>
+                  <p className="text-xs text-text-secondary">Ô trống có thể xóa dữ liệu tương ứng sau khi đối chiếu đúng học viên và ca.</p>
+                </>
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className={isJlptStudentMaster ? 'min-w-0' : 'min-w-0 sm:col-span-2'}>
+                      <Input
+                        label={flowType === 'TEACHER_ATTENDANCE' ? 'Tab lịch dạy' : 'Tab dữ liệu'}
+                        value={sheetName}
+                        onChange={(e) => setSheetName(e.target.value)}
+                        placeholder={getDefaultSheetName(flowType, programType)}
+                      />
+                    </div>
+                    {isJlptStudentMaster && (
+                      <Input
+                        label="Tab cấu hình khóa học"
+                        value={settingSheetName}
+                        onChange={(e) => setSettingSheetName(e.target.value)}
+                        placeholder={DEFAULT_JLPT_SETTING_TAB}
+                      />
+                    )}
+                    <Input
+                      label="Dòng tiêu đề tab dữ liệu"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={headerRow}
+                      onChange={(e) => setHeaderRow(Math.max(1, Number(e.target.value) || 1))}
+                    />
+                  </div>
+                  {flowType === 'TEACHER_ATTENDANCE' && (
+                    <p className="text-xs text-text-secondary">Đọc thêm tab {sourceTabs[1]} để lấy danh sách học viên nếu có.</p>
+                  )}
+                  {isJlptStudentMaster && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–X.</p>}
+                  {flowType === 'JLPT_CARE' && <p className="text-xs text-text-secondary">Cột Y–AZ dùng để cập nhật chăm sóc. Các cột định danh trong A–X dùng để khớp ghi danh.</p>}
+                </>
+              )}
+            </fieldset>
           )}
 
           {/* Nút chọn nhanh mẫu Sheet cho STUDENT_MASTER + KAIWA */}
@@ -838,7 +796,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           )}
         </div>
 
-        <details className="data-advanced">
+        {flowType !== 'JLPT_CARE' && <details className="data-advanced">
           <summary>Phạm vi dữ liệu & tùy chọn nâng cao</summary>
           <div>
         {/* 3. Khối Cấu Hình Lọc Trước Khi Đồng Bộ (Dynamic Filter Section) */}
@@ -1143,7 +1101,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           )}
         </div>
           </div>
-        </details>
+        </details>}
       </div>
     </Modal>
   );

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const ts = require('typescript');
 const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 const root = path.resolve(process.cwd(), 'src/features/classes/components');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const source = read('AttendanceStatusStack.tsx');
@@ -12,6 +13,12 @@ const js = ts.transpileModule(source, { compilerOptions: { jsx: ts.JsxEmit.React
 const Dropdown = () => null;
 new Function('require', 'module', 'exports', js)(name => name === 'react' ? React : { AttendanceStatusDropdown: Dropdown }, compiled, compiled.exports);
 const Stack = compiled.exports.AttendanceStatusStack;
+const monthly = { exports: {} };
+const monthlyJs = ts.transpileModule(read('AttendanceCellBadge.tsx'), {
+  compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+}).outputText;
+new Function('require', 'module', 'exports', monthlyJs)(require, monthly, monthly.exports);
+const { MonthlyAttendanceCell, AttendanceMatrixLegendBar } = monthly.exports;
 function selectors(props) {
   const found = [];
   function visit(node) {
@@ -83,4 +90,65 @@ test('marked status has one plus selector beside it, not a separate unmarked row
   assert.equal(siblings.length, 2);
   assert.equal(siblings[0].props.value, 'ATTENDED');
   assert.equal(siblings[1].props.emptyLabel, '+');
+});
+
+test('monthly cells show the same dash for no session, a shared unmarked session, and a cleared mark', () => {
+  const props = { studentName: 'An', dateLabel: '1/12/2026', onOpenSession() {} };
+  const renderCell = (sessions, getAttendance = () => undefined) =>
+    renderToStaticMarkup(React.createElement(MonthlyAttendanceCell, { ...props, sessions, getAttendance }));
+  const empty = renderCell([]);
+  const sessions = [{ id: 501 }, { id: 502 }];
+  assert.match(empty, /Chưa điểm danh[^>]*>–<\/span>/);
+  assert.doesNotMatch(empty, /<button/);
+  assert.equal(renderCell(sessions), empty);
+  assert.equal(renderCell(sessions, () => ({ status: 'ATTENDED', reconciliation_state: 'PENDING_CS' })), empty);
+});
+
+test('monthly cells keep each marked session number, and teachers only see their side', () => {
+  const sessions = [{ id: 501 }, { id: 502 }];
+  const props = {
+    sessions,
+    studentName: 'An',
+    dateLabel: '1/12/2026',
+    getAttendance: (session) => session.id === 502 ? { cs_status: 'LEAVE_B' } : undefined,
+  };
+  const opened = [];
+  const cell = MonthlyAttendanceCell({ ...props, onOpenSession: (number) => opened.push(number) });
+  const [badge] = React.Children.toArray(cell.props.children);
+  badge.props.onClick();
+  assert.deepEqual(opened, [2]);
+  const staff = renderToStaticMarkup(cell);
+  assert.match(staff, />C2:<\/span>/);
+  assert.match(staff, />CS:B<\/span>/);
+  assert.doesNotMatch(staff, />C1:<\/span>/);
+  const teacher = renderToStaticMarkup(React.createElement(MonthlyAttendanceCell, { ...props, teacherOnlyView: true }));
+  assert.doesNotMatch(teacher, /CS:B|<button/);
+});
+
+test('monthly history keeps access to notes without displaying a mark for the session', () => {
+  const session = { id: 501 };
+  const html = renderToStaticMarkup(React.createElement(MonthlyAttendanceCell, {
+    sessions: [session],
+    studentName: 'An',
+    dateLabel: '1/12/2026',
+    getAttendance: () => ({ lesson_topic: 'Bài 1', status: 'ATTENDED' }),
+    onOpenSession() {},
+  }));
+  assert.match(html, /<button/);
+  assert.match(html, /Bài 1/);
+  assert.match(html, />–<\/span>/);
+});
+
+test('monthly status legend keeps the reconciliation filters and removes the unmarked states and code key', () => {
+  const selected = [];
+  const legend = AttendanceMatrixLegendBar({ activeFilter: 'CONFLICT', onFilterChange: (filter) => selected.push(filter) });
+  const buttons = React.Children.toArray(legend.props.children).filter((child) => child.type === 'button');
+  const conflict = buttons.find((button) => button.props['aria-pressed']);
+  conflict.props.onClick();
+  assert.deepEqual(selected, ['ALL']);
+  assert.equal(buttons.length, 5);
+  const html = renderToStaticMarkup(legend);
+  assert.match(html, /Trạng thái ô điểm danh/);
+  assert.match(html, /Hai bên lệch/);
+  assert.doesNotMatch(html, /Chưa tạo ca|Đã mở ca|Mã kết quả/);
 });

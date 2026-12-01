@@ -1,3 +1,4 @@
+import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { studentsApi, StudentsListMeta } from '../api/students.api';
@@ -354,10 +355,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   // Filter & Pagination states synced with URL
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
   const debouncedSearch = useDebouncedValue(searchTerm.trim(), 300);
-  const [programFilter, setProgramFilter] = useState<'ALL' | 'KAIWA' | 'JLPT'>(() => {
-    const p = (searchParams.get('program') || '').toUpperCase();
-    return p === 'KAIWA' || p === 'JLPT' ? p : 'ALL';
-  });
+  const [programFilter, setProgramFilter] = useState<ProgramFilter>(() => normalizeProgramFilter(searchParams.get('program')));
 
   // Column visibility preference (per user, per page, auto-adjusted by programFilter)
   const { visible: visibleColumns } = useColumnVisibility(
@@ -463,8 +461,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   // Sync external URL changes (e.g. Back/Forward or global search link)
   useEffect(() => {
     const queryValue = (key: string) => searchParams.get(key) || '';
-    const nextProgram = queryValue('program').toUpperCase();
-    const normalizedProgram = nextProgram === 'KAIWA' || nextProgram === 'JLPT' ? nextProgram : 'ALL';
+    const normalizedProgram = normalizeProgramFilter(queryValue('program'));
     const nextExtended: StudentExtendedFilterState = {
       packageName: queryValue('package'),
       courseCode: queryValue('courseCode'),
@@ -559,8 +556,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     next.delete('tab');
     if (searchTerm.trim()) next.set('search', searchTerm.trim());
     else next.delete('search');
-    if (programFilter !== 'ALL') next.set('program', programFilter);
-    else next.delete('program');
+    next.set('program', programFilter);
     if (statusFilter) next.set('status', statusFilter);
     else next.delete('status');
     if (modelFilter) next.set('model', modelFilter);
@@ -717,7 +713,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       page,
       pageSize,
       search: debouncedSearch || undefined,
-      program_type: programFilter !== 'ALL' ? programFilter : undefined,
+      program_type: programFilter,
       status: statusFilter || undefined,
       model: modelFilter || undefined,
       payment: paymentFilter || undefined,
@@ -901,7 +897,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
         kaiwa++;
       }
     });
-    return { all: studentsMeta?.total ?? allRows.length, kaiwa, jlpt };
+    return { kaiwa, jlpt };
   }, [allRows, studentsMeta]);
 
   // Danh sách CSKH thực tế trích xuất từ dữ liệu thuộc phạm vi xem của ADMIN / MANAGE
@@ -1001,7 +997,6 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   const activeFiltersCount =
     appliedAdvancedFiltersCount +
     (searchTerm.trim() ? 1 : 0) +
-    (programFilter !== 'ALL' ? 1 : 0) +
     (statusFilter ? 1 : 0) +
     (isAdminOrManage && csFilter ? 1 : 0);
 
@@ -1018,7 +1013,6 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       minimum && maximum ? `${minimum}–${maximum}` : minimum ? `≥ ${minimum}` : `≤ ${maximum}`;
 
     if (searchTerm.trim()) chips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
-    if (programFilter !== 'ALL') chips.push({ id: 'program', label: 'Chương trình', value: programFilter === 'KAIWA' ? 'Kaiwa' : 'JLPT', tone: programFilter === 'KAIWA' ? 'kaiwa' : 'jlpt', onRemove: () => setProgramFilter('ALL') });
     if (statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: statusFilter, onRemove: () => setStatusFilter('') });
     if (modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: modelFilter, onRemove: () => setModelFilter('') });
     if (paymentFilter) chips.push({ id: 'payment', label: 'Học phí', value: paymentFilter, tone: programFilter === 'JLPT' ? 'jlpt' : 'neutral', onRemove: () => setPaymentFilter('') });
@@ -1042,7 +1036,6 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
   const handleResetFilters = () => {
     setSearchTerm('');
-    setProgramFilter('ALL');
     setStatusFilter('');
     setModelFilter('');
     setPaymentFilter('');
@@ -2675,11 +2668,13 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
         <div className="min-w-[148px] shrink-0">
           <select
             value={programFilter}
-            onChange={(e) => setProgramFilter(e.target.value as 'ALL' | 'KAIWA' | 'JLPT')}
+            onChange={(event) => {
+              setProgramFilter(event.target.value as ProgramFilter);
+              setPage(1);
+            }}
             aria-label="Lọc theo chương trình"
             className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
           >
-            <option value="ALL">Tất cả chương trình ({programCounts.all})</option>
             <option value="KAIWA">Kaiwa ({programCounts.kaiwa})</option>
             <option value="JLPT">JLPT ({programCounts.jlpt})</option>
           </select>

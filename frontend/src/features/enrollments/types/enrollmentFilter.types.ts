@@ -1,5 +1,3 @@
-export type CourseCategory = 'ALL' | 'KAIWA' | 'JLPT';
-
 export type FilterOperator = 'RANGE' | 'EXACT';
 
 export interface EnrollmentFilterState {
@@ -8,7 +6,6 @@ export interface EnrollmentFilterState {
 
   // 1. Gói học & Khóa học
   packageName: string;
-  courseCategory: CourseCategory;
   courseLevel: string; // Chỉ áp dụng cho trình độ Kaiwa; JLPT không có nguồn level độc lập.
 
   // 2. Tiến độ buổi học
@@ -55,7 +52,6 @@ export interface EnrollmentFilterState {
 export const INITIAL_ENROLLMENT_FILTERS: EnrollmentFilterState = {
   searchQuery: '',
   packageName: '',
-  courseCategory: 'ALL',
   courseLevel: '',
 
   totalSessionsOp: 'RANGE',

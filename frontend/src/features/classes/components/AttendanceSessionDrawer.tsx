@@ -501,9 +501,9 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                           ? 'border-white/60 bg-surface/15 text-white'
                           : 'border-slate-400 bg-surface text-text-muted'
                       }`}
-                      title="Ca đã tạo nhưng chưa chấm điểm danh"
+                      title="Chưa điểm danh"
                     >
-                      ?
+                      –
                     </span>
                   )}
                   {isEditing && draftForCa?.dirty && (
@@ -970,10 +970,10 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                title="Xóa dữ liệu điểm danh của bạn ở ca này (nếu ca chưa có bên nào khác chấm sẽ tự gỡ bỏ ca)"
+                title="Xóa dữ liệu điểm danh trong phạm vi của bạn"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Xóa ca / điểm danh Ca {selectedSessionNumber}</span>
+                <span>{canDeleteSession ? `Xóa ca / điểm danh Ca ${selectedSessionNumber}` : 'Xóa điểm danh'}</span>
               </button>
             </div>
           )}

@@ -1,3 +1,4 @@
+import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -123,10 +124,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
   // Filters (shared across tabs)
   const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [appliedSearch, setAppliedSearch] = useState(() => searchParams.get('search') || '');
-  const [programType, setProgramType] = useState<'ALL' | 'KAIWA' | 'JLPT'>(() => {
-    const value = (searchParams.get('programType') || '').toUpperCase();
-    return value === 'KAIWA' || value === 'JLPT' ? value : 'ALL';
-  });
+  const [programType, setProgramType] = useState<ProgramFilter>(() => normalizeProgramFilter(searchParams.get('programType')));
   const [classId, setClassId] = useState<number | undefined>(() => {
     const cid = Number(searchParams.get('classId'));
     return cid > 0 ? cid : undefined;
@@ -166,9 +164,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
     const tabParam = queryValue('tab');
     const nextTab: ReconciliationTab =
       tabParam === 'pending' || tabParam === 'history' ? tabParam : 'conflicts';
-    const programParam = queryValue('programType').toUpperCase();
-    const nextProgram: 'ALL' | 'KAIWA' | 'JLPT' =
-      programParam === 'KAIWA' || programParam === 'JLPT' ? programParam : 'ALL';
+    const nextProgram = normalizeProgramFilter(queryValue('programType'));
     const parsedClassId = Number(queryValue('classId'));
     const nextClassId = parsedClassId > 0 ? parsedClassId : undefined;
     const pendingParam = queryValue('pendingFilter');
@@ -212,8 +208,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
     else next.delete('tab');
     if (search.trim()) next.set('search', search.trim());
     else next.delete('search');
-    if (programType !== 'ALL') next.set('programType', programType);
-    else next.delete('programType');
+    next.set('programType', programType);
     if (classId) next.set('classId', String(classId));
     else next.delete('classId');
     if (startDate) next.set('startDate', startDate);
@@ -277,9 +272,8 @@ export const AttendanceReconciliationPage: React.FC = () => {
   }, [search]);
 
   const baseFilters = useMemo(() => {
-    const f: Record<string, any> = {};
+    const f: Record<string, any> = { programType };
     if (appliedSearch) f.search = appliedSearch;
-    if (programType !== 'ALL') f.programType = programType;
     if (classId) f.classId = classId;
     if (startDate) f.startDate = startDate;
     if (endDate) f.endDate = endDate;
@@ -952,11 +946,10 @@ export const AttendanceReconciliationPage: React.FC = () => {
   const activeFiltersCount = useMemo(
     () =>
       (search.trim() ? 1 : 0) +
-      (programType !== 'ALL' ? 1 : 0) +
       (classId ? 1 : 0) +
       (startDate || endDate ? 1 : 0) +
       (activeTab === 'pending' && pendingFilter !== 'all' ? 1 : 0),
-    [search, programType, classId, startDate, endDate, activeTab, pendingFilter]
+    [search, classId, startDate, endDate, activeTab, pendingFilter]
   );
 
   const resetListPages = () => {
@@ -968,7 +961,6 @@ export const AttendanceReconciliationPage: React.FC = () => {
   const handleResetFilters = () => {
     setSearch('');
     setAppliedSearch('');
-    setProgramType('ALL');
     setClassId(undefined);
     setStartDate('');
     setEndDate('');
@@ -994,18 +986,6 @@ export const AttendanceReconciliationPage: React.FC = () => {
         onRemove: () => {
           setSearch('');
           setAppliedSearch('');
-          resetListPages();
-        },
-      });
-    }
-    if (programType !== 'ALL') {
-      chips.push({
-        id: 'program',
-        label: 'Chương trình',
-        value: programType === 'KAIWA' ? 'Kaiwa' : 'JLPT',
-        tone: programType === 'KAIWA' ? 'kaiwa' : 'jlpt',
-        onRemove: () => {
-          setProgramType('ALL');
           resetListPages();
         },
       });
@@ -1042,7 +1022,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
       });
     }
     return chips;
-  }, [search, programType, classId, selectedClassLabel, activeTab, pendingFilter, startDate, endDate]);
+  }, [search, classId, selectedClassLabel, activeTab, pendingFilter, startDate, endDate]);
 
   return (
     <PageContainer>
@@ -1087,12 +1067,11 @@ export const AttendanceReconciliationPage: React.FC = () => {
             id="reconciliation-program-filter"
             value={programType}
             onChange={(event) => {
-              setProgramType(event.target.value as 'ALL' | 'KAIWA' | 'JLPT');
+              setProgramType(event.target.value as ProgramFilter);
               resetListPages();
             }}
             className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary"
           >
-            <option value="ALL">Tất cả chương trình</option>
             <option value="KAIWA">Kaiwa</option>
             <option value="JLPT">JLPT</option>
           </select>

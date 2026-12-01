@@ -1,0 +1,66 @@
+8eb6a4963b418a4c09305825547a318e
+"use strict";
+/**
+ * Proxy utility for Zalo SDK connections.
+ * Sets HTTP_PROXY/HTTPS_PROXY env vars around SDK calls so zca-js
+ * routes traffic through the configured proxy per-account.
+ *
+ * Uses a mutex to prevent env var race conditions when multiple
+ * accounts connect concurrently.
+ *
+ * Ported from ZaloCRM proxy-util.ts → adapted for single-org.
+ */
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.withProxy = withProxy;
+let locked = false;
+const queue = [];
+function acquireLock() {
+    return new Promise((resolve) => {
+        if (!locked) {
+            locked = true;
+            resolve();
+        }
+        else {
+            queue.push(resolve);
+        }
+    });
+}
+function releaseLock() {
+    const next = queue.shift();
+    if (next) {
+        next();
+    }
+    else {
+        locked = false;
+    }
+}
+/**
+ * Execute an async function with HTTP proxy env vars set.
+ * If proxyUrl is null/undefined, runs fn() directly (no proxy).
+ * Thread-safe via mutex for concurrent account operations.
+ */
+async function withProxy(proxyUrl, fn) {
+    if (!proxyUrl)
+        return fn();
+    await acquireLock();
+    const prevHttp = process.env.HTTP_PROXY;
+    const prevHttps = process.env.HTTPS_PROXY;
+    try {
+        process.env.HTTP_PROXY = proxyUrl;
+        process.env.HTTPS_PROXY = proxyUrl;
+        return await fn();
+    }
+    finally {
+        // Restore original env vars
+        if (prevHttp !== undefined)
+            process.env.HTTP_PROXY = prevHttp;
+        else
+            delete process.env.HTTP_PROXY;
+        if (prevHttps !== undefined)
+            process.env.HTTPS_PROXY = prevHttps;
+        else
+            delete process.env.HTTPS_PROXY;
+        releaseLock();
+    }
+}
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJmaWxlIjoiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxtb2R1bGVzXFx6YWxvXFxwcm94eS11dGlsLnRzIiwibWFwcGluZ3MiOiI7QUFBQTs7Ozs7Ozs7O0dBU0c7O0FBOEJILDhCQW1CQztBQS9DRCxJQUFJLE1BQU0sR0FBRyxLQUFLLENBQUM7QUFDbkIsTUFBTSxLQUFLLEdBQXNCLEVBQUUsQ0FBQztBQUVwQyxTQUFTLFdBQVc7SUFDbEIsT0FBTyxJQUFJLE9BQU8sQ0FBQyxDQUFDLE9BQU8sRUFBRSxFQUFFO1FBQzdCLElBQUksQ0FBQyxNQUFNLEVBQUUsQ0FBQztZQUNaLE1BQU0sR0FBRyxJQUFJLENBQUM7WUFDZCxPQUFPLEVBQUUsQ0FBQztRQUNaLENBQUM7YUFBTSxDQUFDO1lBQ04sS0FBSyxDQUFDLElBQUksQ0FBQyxPQUFPLENBQUMsQ0FBQztRQUN0QixDQUFDO0lBQ0gsQ0FBQyxDQUFDLENBQUM7QUFDTCxDQUFDO0FBRUQsU0FBUyxXQUFXO0lBQ2xCLE1BQU0sSUFBSSxHQUFHLEtBQUssQ0FBQyxLQUFLLEVBQUUsQ0FBQztJQUMzQixJQUFJLElBQUksRUFBRSxDQUFDO1FBQ1QsSUFBSSxFQUFFLENBQUM7SUFDVCxDQUFDO1NBQU0sQ0FBQztRQUNOLE1BQU0sR0FBRyxLQUFLLENBQUM7SUFDakIsQ0FBQztBQUNILENBQUM7QUFFRDs7OztHQUlHO0FBQ0ksS0FBSyxVQUFVLFNBQVMsQ0FBSSxRQUFtQyxFQUFFLEVBQW9CO0lBQzFGLElBQUksQ0FBQyxRQUFRO1FBQUUsT0FBTyxFQUFFLEVBQUUsQ0FBQztJQUUzQixNQUFNLFdBQVcsRUFBRSxDQUFDO0lBQ3BCLE1BQU0sUUFBUSxHQUFHLE9BQU8sQ0FBQyxHQUFHLENBQUMsVUFBVSxDQUFDO0lBQ3hDLE1BQU0sU0FBUyxHQUFHLE9BQU8sQ0FBQyxHQUFHLENBQUMsV0FBVyxDQUFDO0lBRTFDLElBQUksQ0FBQztRQUNILE9BQU8sQ0FBQyxHQUFHLENBQUMsVUFBVSxHQUFHLFFBQVEsQ0FBQztRQUNsQyxPQUFPLENBQUMsR0FBRyxDQUFDLFdBQVcsR0FBRyxRQUFRLENBQUM7UUFDbkMsT0FBTyxNQUFNLEVBQUUsRUFBRSxDQUFDO0lBQ3BCLENBQUM7WUFBUyxDQUFDO1FBQ1QsNEJBQTRCO1FBQzVCLElBQUksUUFBUSxLQUFLLFNBQVM7WUFBRSxPQUFPLENBQUMsR0FBRyxDQUFDLFVBQVUsR0FBRyxRQUFRLENBQUM7O1lBQ3pELE9BQU8sT0FBTyxDQUFDLEdBQUcsQ0FBQyxVQUFVLENBQUM7UUFDbkMsSUFBSSxTQUFTLEtBQUssU0FBUztZQUFFLE9BQU8sQ0FBQyxHQUFHLENBQUMsV0FBVyxHQUFHLFNBQVMsQ0FBQzs7WUFDNUQsT0FBTyxPQUFPLENBQUMsR0FBRyxDQUFDLFdBQVcsQ0FBQztRQUNwQyxXQUFXLEVBQUUsQ0FBQztJQUNoQixDQUFDO0FBQ0gsQ0FBQyIsIm5hbWVzIjpbXSwic291cmNlcyI6WyJFOlxcYXV0b21hdGlvbl9jc2toXFxiYWNrZW5kXFxzcmNcXG1vZHVsZXNcXHphbG9cXHByb3h5LXV0aWwudHMiXSwic291cmNlc0NvbnRlbnQiOlsiLyoqXHJcbiAqIFByb3h5IHV0aWxpdHkgZm9yIFphbG8gU0RLIGNvbm5lY3Rpb25zLlxyXG4gKiBTZXRzIEhUVFBfUFJPWFkvSFRUUFNfUFJPWFkgZW52IHZhcnMgYXJvdW5kIFNESyBjYWxscyBzbyB6Y2EtanNcclxuICogcm91dGVzIHRyYWZmaWMgdGhyb3VnaCB0aGUgY29uZmlndXJlZCBwcm94eSBwZXItYWNjb3VudC5cclxuICpcclxuICogVXNlcyBhIG11dGV4IHRvIHByZXZlbnQgZW52IHZhciByYWNlIGNvbmRpdGlvbnMgd2hlbiBtdWx0aXBsZVxyXG4gKiBhY2NvdW50cyBjb25uZWN0IGNvbmN1cnJlbnRseS5cclxuICpcclxuICogUG9ydGVkIGZyb20gWmFsb0NSTSBwcm94eS11dGlsLnRzIOKGkiBhZGFwdGVkIGZvciBzaW5nbGUtb3JnLlxyXG4gKi9cclxuXHJcbmxldCBsb2NrZWQgPSBmYWxzZTtcclxuY29uc3QgcXVldWU6IEFycmF5PCgpID0+IHZvaWQ+ID0gW107XHJcblxyXG5mdW5jdGlvbiBhY3F1aXJlTG9jaygpOiBQcm9taXNlPHZvaWQ+IHtcclxuICByZXR1cm4gbmV3IFByb21pc2UoKHJlc29sdmUpID0+IHtcclxuICAgIGlmICghbG9ja2VkKSB7XHJcbiAgICAgIGxvY2tlZCA9IHRydWU7XHJcbiAgICAgIHJlc29sdmUoKTtcclxuICAgIH0gZWxzZSB7XHJcbiAgICAgIHF1ZXVlLnB1c2gocmVzb2x2ZSk7XHJcbiAgICB9XHJcbiAgfSk7XHJcbn1cclxuXHJcbmZ1bmN0aW9uIHJlbGVhc2VMb2NrKCk6IHZvaWQge1xyXG4gIGNvbnN0IG5leHQgPSBxdWV1ZS5zaGlmdCgpO1xyXG4gIGlmIChuZXh0KSB7XHJcbiAgICBuZXh0KCk7XHJcbiAgfSBlbHNlIHtcclxuICAgIGxvY2tlZCA9IGZhbHNlO1xyXG4gIH1cclxufVxyXG5cclxuLyoqXHJcbiAqIEV4ZWN1dGUgYW4gYXN5bmMgZnVuY3Rpb24gd2l0aCBIVFRQIHByb3h5IGVudiB2YXJzIHNldC5cclxuICogSWYgcHJveHlVcmwgaXMgbnVsbC91bmRlZmluZWQsIHJ1bnMgZm4oKSBkaXJlY3RseSAobm8gcHJveHkpLlxyXG4gKiBUaHJlYWQtc2FmZSB2aWEgbXV0ZXggZm9yIGNvbmN1cnJlbnQgYWNjb3VudCBvcGVyYXRpb25zLlxyXG4gKi9cclxuZXhwb3J0IGFzeW5jIGZ1bmN0aW9uIHdpdGhQcm94eTxUPihwcm94eVVybDogc3RyaW5nIHwgbnVsbCB8IHVuZGVmaW5lZCwgZm46ICgpID0+IFByb21pc2U8VD4pOiBQcm9taXNlPFQ+IHtcclxuICBpZiAoIXByb3h5VXJsKSByZXR1cm4gZm4oKTtcclxuXHJcbiAgYXdhaXQgYWNxdWlyZUxvY2soKTtcclxuICBjb25zdCBwcmV2SHR0cCA9IHByb2Nlc3MuZW52LkhUVFBfUFJPWFk7XHJcbiAgY29uc3QgcHJldkh0dHBzID0gcHJvY2Vzcy5lbnYuSFRUUFNfUFJPWFk7XHJcblxyXG4gIHRyeSB7XHJcbiAgICBwcm9jZXNzLmVudi5IVFRQX1BST1hZID0gcHJveHlVcmw7XHJcbiAgICBwcm9jZXNzLmVudi5IVFRQU19QUk9YWSA9IHByb3h5VXJsO1xyXG4gICAgcmV0dXJuIGF3YWl0IGZuKCk7XHJcbiAgfSBmaW5hbGx5IHtcclxuICAgIC8vIFJlc3RvcmUgb3JpZ2luYWwgZW52IHZhcnNcclxuICAgIGlmIChwcmV2SHR0cCAhPT0gdW5kZWZpbmVkKSBwcm9jZXNzLmVudi5IVFRQX1BST1hZID0gcHJldkh0dHA7XHJcbiAgICBlbHNlIGRlbGV0ZSBwcm9jZXNzLmVudi5IVFRQX1BST1hZO1xyXG4gICAgaWYgKHByZXZIdHRwcyAhPT0gdW5kZWZpbmVkKSBwcm9jZXNzLmVudi5IVFRQU19QUk9YWSA9IHByZXZIdHRwcztcclxuICAgIGVsc2UgZGVsZXRlIHByb2Nlc3MuZW52LkhUVFBTX1BST1hZO1xyXG4gICAgcmVsZWFzZUxvY2soKTtcclxuICB9XHJcbn1cclxuIl0sInZlcnNpb24iOjN9

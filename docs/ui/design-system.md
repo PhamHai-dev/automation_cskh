@@ -503,6 +503,11 @@ Theo yêu cầu mới nhất, ô chưa điểm danh mặc định hiển thị `
 - Khi chưa điểm danh: chỉ hiển thị `-`.
 - Khi đã chọn trạng thái: hiển thị trạng thái đã chọn và thêm một `+` ngay bên cạnh để mở dropdown thêm ca tiếp theo.
 
+### Lịch sử & Bảng tháng — 2026-12-01
+
+- Bảng hiển thị trực tiếp với bộ chọn Theo tuần/Theo tháng. Dòng Trạng thái ô điểm danh nằm dưới vùng cuộn ngang và trên phân trang.
+- Ô chưa có kết quả dùng `–`. Nếu ô có ghi chú thì giữ dấu chỉ báo để mở chi tiết. Ô đã chấm hiển thị mã kết quả và tình trạng đối soát theo quyền.
+
 ## Shared learning filter panel — 2026-11-25
 
 Các trang Học viên, Báo cáo học tập/JLPT, Học viên của tôi và Lớp học/Điểm danh dùng `FilterBar` với `variant="learning"`:
@@ -512,6 +517,7 @@ Các trang Học viên, Báo cáo học tập/JLPT, Học viên của tôi và L
 - Hàng 2: `Hiển thị` và `Cột hiển thị` luôn đứng đầu hàng, kế đến chế độ xem/checkbox/tuần-tháng; ngày hoặc kỳ ở cuối hàng, căn phải. Nhóm cột không bị đẩy sang cuối hàng.
 - Không có nút khớp theo giáo viên tại hàng 2 của Lớp học/Điểm danh (cả Theo học viên và Theo lớp học). Bulk action theo dòng đã chọn trong bảng vẫn giữ nguyên.
 - Hàng 3 luôn hiển thị `Đang áp dụng`; rỗng ghi `Chưa áp dụng bộ lọc` và reset disabled.
+- Với bảng yêu cầu chọn Kaiwa hoặc JLPT, ô chọn chương trình mặc định Kaiwa và nằm ở hàng điều kiện. Hàng `Đang áp dụng` tóm tắt các điều kiện có thể xóa. Xóa bộ lọc giữ chương trình đang chọn.
 - Mobile cho phép wrap, ô lọc full width; dùng semantic tokens, không đổi filter variant ngoài nhóm learning.
 - Matrix dùng điều khiển từ page nên không render toolbar riêng; nơi sử dụng độc lập vẫn giữ toolbar hiện có.
 - Teacher thuần không có teacher name/code filters; backend vẫn là authority cho scope, counts và options.

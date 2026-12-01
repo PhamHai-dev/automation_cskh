@@ -1,3 +1,4 @@
+import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -108,7 +109,7 @@ export const TeacherStudentInfoPage: React.FC = () => {
   const [classes, setClasses] = useState<Class[]>([]);
   const [classId, setClassId] = useState<number | undefined>();
   const [search, setSearch] = useState('');
-  const [programType, setProgramType] = useState<'ALL' | 'KAIWA' | 'JLPT'>('ALL');
+  const [programType, setProgramType] = useState<ProgramFilter>(DEFAULT_PROGRAM_FILTER);
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
 
   // Data state
@@ -161,7 +162,7 @@ export const TeacherStudentInfoPage: React.FC = () => {
           teacherId: isPrivileged ? selectedTeacherId : undefined,
           classId,
           search: debouncedSearch || undefined,
-          programType: programType === 'ALL' ? undefined : programType,
+          programType,
           page,
           pageSize,
         });
@@ -230,8 +231,8 @@ export const TeacherStudentInfoPage: React.FC = () => {
   const endRecord = Math.min((safePage - 1) * pageSize + rows.length, total);
 
   const activeFiltersCount = useMemo(
-    () => [search.trim(), programType !== 'ALL', classId].filter(Boolean).length,
-    [search, programType, classId]
+    () => [search.trim(), classId].filter(Boolean).length,
+    [search, classId]
   );
 
   const handleSaveLesson = async (
@@ -283,7 +284,6 @@ export const TeacherStudentInfoPage: React.FC = () => {
   const resetFilters = () => {
     setClassId(undefined);
     setSearch('');
-    setProgramType('ALL');
     setPage(1);
   };
 
@@ -301,20 +301,11 @@ export const TeacherStudentInfoPage: React.FC = () => {
     if (search.trim()) {
       chips.push({ id: 'search', label: 'Tìm kiếm', value: search.trim(), onRemove: () => setSearch('') });
     }
-    if (programType !== 'ALL') {
-      chips.push({
-        id: 'program',
-        label: 'Chương trình',
-        value: programType === 'KAIWA' ? 'Kaiwa' : 'JLPT',
-        tone: programType === 'KAIWA' ? 'kaiwa' : 'jlpt',
-        onRemove: () => setProgramType('ALL'),
-      });
-    }
     if (classId) {
       chips.push({ id: 'class', label: 'Lớp', value: selectedClassLabel, onRemove: () => setClassId(undefined) });
     }
     return chips;
-  }, [search, programType, classId, selectedClassLabel]);
+  }, [search, classId, selectedClassLabel]);
 
   return (
     <PageContainer>
@@ -438,11 +429,13 @@ export const TeacherStudentInfoPage: React.FC = () => {
           <select
             id="student-info-program"
             value={programType}
-            onChange={(event) => setProgramType(event.target.value as 'ALL' | 'KAIWA' | 'JLPT')}
+            onChange={(event) => {
+              setProgramType(event.target.value as ProgramFilter);
+              setPage(1);
+            }}
             disabled={!hasContext}
             className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:bg-surface-muted"
           >
-            <option value="ALL">Tất cả chương trình</option>
             <option value="KAIWA">Kaiwa</option>
             <option value="JLPT">JLPT</option>
           </select>

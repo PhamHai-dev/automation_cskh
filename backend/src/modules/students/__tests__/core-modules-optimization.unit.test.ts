@@ -594,6 +594,14 @@ describe('Query Validation & Security/Pagination across 5 modules', () => {
       });
     });
 
+    it.each(['KAIWA', 'JLPT', 'JNPT'])('combines the class program %s with the authorized class IDs', (programType) => {
+      const where = new ClassesRepository().buildWhereClause([10, 20], { programType });
+      expect(where.AND).toEqual([
+        { id: { in: [10, 20] } },
+        { program_type: programType === 'JNPT' ? 'JLPT' : programType },
+      ]);
+    });
+
     it('supports advanced filters on ClassesRepository.buildWhereClause and enrollments status/search/relevantDate', () => {
       const classesRepo = new ClassesRepository();
       const classWhere = classesRepo.buildWhereClause([10, 20], {

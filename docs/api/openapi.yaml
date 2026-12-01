@@ -416,7 +416,7 @@ paths:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 25 } }
         - { name: search, in: query, description: Search class, student, contact, teacher, or external identifiers., schema: { type: string, maxLength: 100 } }
-        - { name: program_type, in: query, schema: { type: string, enum: [KAIWA, JLPT] } }
+        - { name: program_type, in: query, description: Matches the program assigned to the class., schema: { type: string, enum: [KAIWA, JLPT] } }
         - { name: status, in: query, schema: { type: string } }
         - { name: package_name, in: query, schema: { type: string } }
         - { name: course_category, in: query, description: Canonical values are KAIWA and JLPT. Legacy JNPT is accepted temporarily., schema: { type: string, enum: [KAIWA, JLPT, JNPT] } }
@@ -1005,9 +1005,61 @@ paths:
         '200':
           description: Excel file
 
+  /api/v1/imports/sheet-sync/configs:
+    get:
+      summary: List configured data sync sources including JLPT care
+      tags: [Imports]
+      responses:
+        '200': { description: Sources with their effective enabled state and counts by flow including JLPT_CARE }
+        '403': { description: Role denied }
+    post:
+      summary: Create a manual data sync source
+      description: ADMIN or MANAGE. JLPT_CARE is available only for program JLPT. NKHT remains ADMIN-only.
+      tags: [Imports]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                flow_type: { type: string, enum: [STUDENT_MASTER, JLPT_CARE, CSKH_ATTENDANCE, TEACHER_ATTENDANCE, STUDY_REPORT, JLPT_LEARNING_LOG] }
+                program_type: { type: string, enum: [JLPT, KAIWA] }
+                enabled: { type: boolean, description: New sources are saved with automatic sync disabled. }
+      responses:
+        '201': { description: Source created }
+        '400': { description: Invalid source configuration }
+        '403': { description: Role denied }
+  /api/v1/imports/sheet-sync/configs/bulk-links:
+    post:
+      summary: Validate or save multiple source links
+      description: New links create manual sources. Existing eligible master sources retain their automatic sync setting.
+      tags: [Imports]
+      responses:
+        '200': { description: Validation or saved source results }
+        '400': { description: Invalid input }
+        '403': { description: Role denied }
+  /api/v1/imports/sheet-sync/configs/{code}:
+    put:
+      summary: Update a data sync source
+      tags: [Imports]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean, description: Can be true only for the built-in JLPT and KAIWA student master sources with a valid Google Sheets link. }
+      responses:
+        '200': { description: Source updated }
+        '400': { description: Invalid configuration or automatic sync requested for a manual-only source }
+        '403': { description: Role denied }
+        '409': { description: Sync in progress }
   /api/v1/imports/sheet-sync/configs/{code}/preview:
     post:
       summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
+      description: JLPT student master reads columns A through X and looks up course session counts in Setting. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1028,6 +1080,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/commit:
     post:
       summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
+      description: Student master sync preserves JLPT care data. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }

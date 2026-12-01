@@ -126,3 +126,17 @@
 - [x] Hàng 1 co giãn theo không gian và gap cố định; responsive wrap, giữ nguyên drawer và bulk action theo selection.
 - [x] 42/42 frontend regression tests và production build (gồm TypeScript) đạt, gồm 3 test bổ sung cho thứ tự/sizing; menu cột giới hạn theo nhóm/viewport.
 - [ ] Browser desktop/tablet/mobile chưa trực tiếp nghiệm thu do blocker navigation timeout trước đó; lint thiếu ESLint config.
+
+## Lịch sử & Bảng tháng — 2026-12-01
+
+- [x] Theo học viên và Theo lớp học mở trực tiếp bảng với bộ chọn Theo tuần/Theo tháng. Đã gỡ chế độ Nhật ký buổi học.
+- [x] Chú giải trạng thái đối soát nằm dưới bảng. Ô chưa có kết quả dùng `–`. Ghi chú cũ vẫn mở được khi ô chưa có kết quả.
+- [x] Ca chung tiếp tục được tái sử dụng khi lưu điểm danh. Gỡ lượt chấm cuối của học viên làm biến mất mã của học viên trong lịch sử và giữ dữ liệu phía còn lại hoặc của các học viên khác.
+- [x] Kiểm tra hồi quy cho ô trống, nhiều ca, phạm vi giáo viên, ghi chú và các bộ lọc trạng thái còn lại.
+- [x] 75/75 bài kiểm tra frontend, TypeScript và bản build Vite đạt. Mẫu trình duyệt dùng các component thật ở 1440, 768 và 390 px đạt, gồm cả trạng thái bảng trống.
+- [ ] Trình duyệt toàn trang bị timeout khi đọc DOM. Lint bị chặn do workspace thiếu cấu hình ESLint.
+
+## Chọn chương trình — 2026-12-01
+
+- [x] Lớp học/Điểm danh, Học viên của tôi và Đối soát điểm danh mặc định Kaiwa và cho phép chọn JLPT. Đổi chương trình đưa bảng về trang đầu. Xóa các bộ lọc bổ sung giữ chương trình đang chọn.
+- [x] Danh sách lớp lọc trước phân trang theo `Class.program_type` trong phạm vi quyền hiện có.

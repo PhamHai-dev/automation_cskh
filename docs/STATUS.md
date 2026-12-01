@@ -1,5 +1,24 @@
 # Project Status
 
+## Tách luồng hồ sơ và chăm sóc JLPT — 2026-12-01
+
+- Hồ sơ JLPT đọc `A:X`. Nguồn Nội dung chăm sóc JLPT đọc `Y:AZ` và cập nhật ghi danh đã có sau khi xác nhận. Luồng chăm sóc Kaiwa vẫn dùng `1.Chăm sóc`.
+- Hai cấu hình nguồn tổng học viên kết nối Google Sheets hỗ trợ chạy tự động. Xem [phase đồng bộ JLPT](phases/enhancement-jlpt-legacy-sync-backup.md).
+
+## Bộ lọc chương trình — 2026-12-01
+
+- Các bảng nghiệp vụ Kaiwa/JLPT chọn một chương trình, mặc định Kaiwa. Liên kết Học viên, Lớp học và Đối soát điểm danh giữ chương trình khi chia sẻ. Xem [phase điểm danh](phases/phase-04-attendance.md).
+
+## Cấu hình nguồn đồng bộ — 2026-12-01
+
+- Bảng nguồn và hộp thoại cấu hình hiển thị file hoặc link Google Sheets cùng tab mà từng luồng dùng. Hồ sơ JLPT hiển thị cả `Data JLPT_Inhouse` và `Setting` theo tên đã cấu hình. Nhật ký học tập JLPT liệt kê tab NKHT, `Info` và lịch theo năm. Xem [phase đồng bộ JLPT](phases/enhancement-jlpt-legacy-sync-backup.md).
+
+## Lịch sử & Bảng tháng — 2026-12-01
+
+- Mở thẳng bảng điểm danh theo tuần hoặc tháng ở cả hai chế độ Theo học viên và Theo lớp học. Chú giải Trạng thái ô điểm danh nằm dưới bảng, trên phân trang.
+- Ô chưa có kết quả hiển thị `–` kể cả khi lớp đã có ca. Kết quả đã ghi và ghi chú vẫn mở được từ bảng theo quyền hiện tại.
+- Luồng nhập điểm danh tạo hoặc dùng lại ca khi lưu mã. Khi gỡ lượt chấm cuối của học viên, ô về `–` và ca chung tiếp tục lưu dữ liệu của lớp. Xem [phase điểm danh](phases/phase-04-attendance.md).
+
 ## JLPT legacy sync/backup — Phase 4 hardening checkpoint, 2026-12-01
 
 - Reimport nhận đúng binary backup local đã commit bằng checksum và kiểm tra mapping hiện tại; giữ KT riêng/nhiều ca trong ngày, không sửa metadata/GLOBAL. Mọi upload thủ công vẫn blank-as-keep.

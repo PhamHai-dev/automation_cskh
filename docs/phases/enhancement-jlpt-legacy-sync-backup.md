@@ -1,5 +1,17 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Tách đồng bộ hồ sơ và chăm sóc JLPT — 2026-12-01
+
+- `STUDENT_MASTER` JLPT lấy `Data JLPT_Inhouse!A:X` và dùng `Setting` để tra tổng số buổi. Luồng này giữ các trường chăm sóc trên Web.
+- Nguồn riêng `JLPT_CARE` lấy `Data JLPT_Inhouse!Y:AZ`, dùng cột định danh trong `A:X` để khớp một ghi danh JLPT trong phạm vi của người thực hiện. Luồng cập nhật các giá trị đã chọn sau preview, bỏ dòng không khớp hoặc trùng và ghi lịch sử. Hoàn tác phục hồi các trường và mốc chăm sóc được ghi trong phiên.
+- Giữ nguồn chăm sóc Kaiwa `1.Chăm sóc`. Chỉ nguồn tổng học viên JLPT/Kaiwa có Google Sheets được bật tự động. Scheduler loại nguồn cũ còn bật cờ. NKHT chạy thủ công qua xem trước và xác nhận.
+
+## Hiển thị nguồn đồng bộ — 2026-12-01
+
+- Hộp thoại cấu hình và cột Kết nối cho biết file Excel hoặc link Google Sheets và tab đọc theo luồng. Tên tab đã cấu hình được ưu tiên trong phần hiển thị và có thể dùng để tìm nguồn.
+- Hồ sơ học viên JLPT hiển thị hai tab `Data JLPT_Inhouse` và `Setting` theo mặc định. Điểm danh GV Kaiwa hiển thị tab lịch dạy và `Info` hoặc `Infoー情報` nếu có. Nhật ký học tập JLPT hiển thị `NKHT N2`, `NKHT N3`, `NKHT N4`, `NKHT N5`, `Info` và tab `<năm> スケジュール`.
+- TypeScript, build frontend và 77 kiểm thử đạt. Trình duyệt với API giả lập xác nhận bảng và hộp thoại ở 390, 768 và 1440 px, giá trị tab Setting tùy chỉnh trong yêu cầu lưu và khóa công tắc NKHT cho MANAGE. Bước đối chiếu thông báo lỗi tải của kịch bản trình duyệt dùng sai chuỗi. Lint dừng vì frontend thiếu cấu hình ESLint.
+
 ## Quyết định đã duyệt
 
 - Chỉ đồng bộ dữ liệu cũ, không sửa nghiệp vụ nghỉ/học bù hoặc lịch Web.

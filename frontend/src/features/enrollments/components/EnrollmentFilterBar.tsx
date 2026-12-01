@@ -1,3 +1,4 @@
+import type { ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useMemo } from 'react';
 import {
   EnrollmentFilterState,
@@ -27,8 +28,8 @@ export interface EnrollmentFilterBarProps {
   teachersList: string[];
   teacherCodesList: string[];
   classesList: string[];
-  programFilter?: 'ALL' | 'KAIWA' | 'JLPT';
-  onProgramChange?: (program: 'ALL' | 'KAIWA' | 'JLPT') => void;
+  programFilter: ProgramFilter;
+  onProgramChange: (program: ProgramFilter) => void;
   resultCount?: number;
   isCS?: boolean;
   isTeacher?: boolean;
@@ -79,7 +80,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
   teachersList,
   teacherCodesList,
   classesList,
-  programFilter = 'ALL',
+  programFilter,
   onProgramChange,
   resultCount,
   isCS = false,
@@ -210,15 +211,6 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
       }
     };
 
-    if (programFilter !== 'ALL') {
-      chips.push({
-        id: 'program',
-        label: 'Chương trình',
-        value: programFilter === 'KAIWA' ? 'Kaiwa' : 'JLPT',
-        tone: programFilter === 'KAIWA' ? 'kaiwa' : 'jlpt',
-        onRemove: () => onProgramChange?.('ALL'),
-      });
-    }
     if (filters.searchQuery) chips.push({ id: 'search', label: 'Tìm kiếm', value: filters.searchQuery, onRemove: () => clearField('searchQuery') });
     if (filters.packageName) chips.push({ id: 'package', label: 'Gói học', value: filters.packageName, onRemove: () => clearField('packageName') });
     if (filters.statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: filters.statusFilter, onRemove: () => clearField('statusFilter') });
@@ -236,7 +228,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
     if (filters.schedulePattern) chips.push({ id: 'schedule', label: 'Lịch học', value: filters.schedulePattern, onRemove: () => clearField('schedulePattern') });
     if (filters.startTime) chips.push({ id: 'start-time', label: 'Giờ học', value: filters.startTime, onRemove: () => clearField('startTime') });
     return chips;
-  }, [filters, onChange, onProgramChange, programFilter]);
+  }, [filters, onChange]);
 
   return (
     <FilterBar variant="learning" chips={[...activeChips, ...contextChips]} onClear={onReset}
@@ -260,11 +252,10 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
         <div className="min-w-[132px] shrink-0">
           <select
             value={programFilter}
-            onChange={(event) => onProgramChange?.(event.target.value as 'ALL' | 'KAIWA' | 'JLPT')}
+            onChange={(event) => onProgramChange(event.target.value as ProgramFilter)}
             aria-label="Ngữ cảnh chương trình"
             className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
-            <option value="ALL">Tất cả chương trình</option>
             <option value="KAIWA">Kaiwa</option>
             <option value="JLPT">JLPT</option>
           </select>

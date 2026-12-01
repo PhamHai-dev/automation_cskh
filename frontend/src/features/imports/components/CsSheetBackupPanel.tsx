@@ -859,7 +859,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
           {/* 4. Thanh Tìm Kiếm & Bộ Lọc */}
           <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, mã học viên, lớp hoặc liên kết..."
-            program={programFilter} onProgram={v => setProgramFilter(v as typeof programFilter)}
+            program={programFilter} onProgram={v => setProgramFilter(v as typeof programFilter)} allowAllPrograms
             status={statusFilter} onStatus={v => setStatusFilter(v as typeof statusFilter)}
             activeCount={Number(destTypeFilter !== 'ALL') + Number(autoModeFilter !== 'ALL')}
             onReset={() => { setSearchQuery(''); setProgramFilter('ALL'); setStatusFilter('ALL'); setDestTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>

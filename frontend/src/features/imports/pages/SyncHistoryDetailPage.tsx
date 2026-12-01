@@ -36,6 +36,7 @@ type HistoryDetailFilter =
   | 'ROLLED_BACK';
 
 const FLOW_LABELS: Record<SyncFlowType, { label: string; colorClass: string }> = {
+  JLPT_CARE: { label: 'Nội dung chăm sóc JLPT', colorClass: 'bg-violet-100 text-violet-800 border-violet-200' },
   STUDENT_MASTER: {
     label: 'Học viên tổng',
     colorClass: 'bg-violet-100 text-violet-800 border-violet-200',

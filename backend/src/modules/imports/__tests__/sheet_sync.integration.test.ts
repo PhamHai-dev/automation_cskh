@@ -7,6 +7,7 @@ import { CareLogOutcome } from '@prisma/client';
 import { app } from '../../../app';
 import { prisma } from '../../../prisma/client';
 import { signTestToken } from '../../../shared/utils/test-helper';
+import { SheetSyncService } from '../sheet-sync.service';
 import {
   extractCellValue,
   extractCvhtCode,
@@ -272,39 +273,62 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
     });
 
     it('should sync JLPT and KAIWA rows and skip unchanged rows on second run (SHA-256 Row Hash Diffing)', async () => {
-      // First run with forceFullSync: true and limit: 15
-      const sync1 = await request(app)
-        .post('/api/v1/imports/sheet-sync/configs/JLPT/sync')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ forceFullSync: true, limit: 15 });
+      const fixtureDir = fs.mkdtempSync(path.join(process.cwd(), 'sheet-sync-fixture-'));
+      const files: string[] = [];
+      try {
+        for (const program of ['JLPT', 'KAIWA']) {
+          const workbook = new ExcelJS.Workbook();
+          const tab = workbook.addWorksheet(program === 'JLPT' ? 'Data JLPT_Inhouse' : 'Tổng');
+          tab.getCell('A2').value = 'ID';
+          for (let index = 1; index <= 15; index++) {
+            const row = tab.getRow(index + 2);
+            row.getCell(1).value = `SYNC-${program}-${index}`;
+            row.getCell(5).value = `Học viên ${index}`;
+            row.getCell(program === 'JLPT' ? 10 : 11).value = `SYNC-${program}`;
+          }
+          const file = path.join(fixtureDir, `${program}.xlsx`);
+          await workbook.xlsx.writeFile(file);
+          files.push(file);
+          const config = await request(app).put(`/api/v1/imports/sheet-sync/configs/${program}`)
+            .set('Authorization', `Bearer ${adminToken}`)
+            .send({ source_type: 'LOCAL_FILE', local_file_path: file, enabled: false });
+          expect(config.status).toBe(200);
+        }
+        const sync1 = await request(app)
+          .post('/api/v1/imports/sheet-sync/configs/JLPT/sync')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ forceFullSync: true, limit: 15 });
 
-      expect(sync1.status).toBe(200);
-      expect(sync1.body.data.code).toBe('JLPT');
-      expect(sync1.body.data.totalRows).toBe(15);
-      expect(sync1.body.data.createdCount + sync1.body.data.updatedCount).toBe(15);
-      expect(sync1.body.data.failedCount).toBe(0);
+        expect(sync1.status).toBe(200);
+        expect(sync1.body.data.code).toBe('JLPT');
+        expect(sync1.body.data.totalRows).toBe(15);
+        expect(sync1.body.data.createdCount + sync1.body.data.updatedCount).toBe(15);
+        expect(sync1.body.data.failedCount).toBe(0);
 
-      // Second run with forceFullSync: false and limit: 15 -> all 15 rows must be unchanged!
-      const sync2 = await request(app)
-        .post('/api/v1/imports/sheet-sync/configs/JLPT/sync')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ forceFullSync: false, limit: 15 });
+        const sync2 = await request(app)
+          .post('/api/v1/imports/sheet-sync/configs/JLPT/sync')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ forceFullSync: false, limit: 15 });
 
-      expect(sync2.status).toBe(200);
-      expect(sync2.body.data.totalRows).toBe(15);
-      expect(sync2.body.data.unchangedRows).toBe(15);
-      expect(sync2.body.data.createdCount).toBe(0);
-      expect(sync2.body.data.updatedCount).toBe(0);
+        expect(sync2.status).toBe(200);
+        expect(sync2.body.data.totalRows).toBe(15);
+        expect(sync2.body.data.unchangedRows).toBe(15);
+        expect(sync2.body.data.createdCount).toBe(0);
+        expect(sync2.body.data.updatedCount).toBe(0);
 
-      // Also test sync-all endpoint with limit: 10
-      const syncAllRes = await request(app)
-        .post('/api/v1/imports/sheet-sync/sync-all')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({ forceFullSync: false, limit: 10 });
+        const syncAllRes = await request(app)
+          .post('/api/v1/imports/sheet-sync/sync-all')
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ forceFullSync: false, limit: 10 });
 
-      expect(syncAllRes.status).toBe(200);
-      expect(Array.isArray(syncAllRes.body.data.results)).toBe(true);
-      expect(syncAllRes.body.data.results.length).toBeGreaterThanOrEqual(2);
+        expect(syncAllRes.status).toBe(200);
+        expect(syncAllRes.body.data.results.map((result: { code: string }) => result.code).sort()).toEqual(['JLPT', 'KAIWA']);
+        expect(syncAllRes.body.data.results.find((result: { code: string }) => result.code === 'KAIWA'))
+          .toMatchObject({ totalRows: 10, failedCount: 0 });
+      } finally {
+        for (const file of files) fs.unlinkSync(file);
+        fs.rmdirSync(fixtureDir);
+      }
     }, 60000);
 
     it('should enforce CVHT Data Scope on GET /api/v1/students and GET /api/v1/enrollments', async () => {
@@ -375,5 +399,116 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
         ).toBe(true);
       }
     });
+
+    it('splits JLPT rows by column range, checks scope, and applies and rolls back only the selected care changes', async () => {
+      const dir = fs.mkdtempSync(path.join(process.cwd(), 'jlpt-care-fixture-'));
+      const file = path.join(dir, 'source.xlsx');
+      const book = new ExcelJS.Workbook();
+      const tab = book.addWorksheet('Data JLPT_Inhouse');
+      tab.getCell('A3').value = 'CARE-RANGE-001';
+      tab.getCell('E3').value = 'Tên từ nguồn';
+      tab.getCell('J3').value = 'CARE-RANGE';
+      tab.getCell('Q3').value = 'CARE-RANGE';
+      tab.getCell('Y3').value = 'Trao đổi từ nguồn';
+      tab.getCell('AE3').value = 'Chăm sóc buổi 1';
+      tab.getCell('AL3').value = '9';
+      tab.getCell('AZ3').value = 'Đỗ';
+      tab.getCell('A4').value = 'CARE-RANGE-UNKNOWN';
+      tab.getCell('E4').value = 'Chưa có ghi danh';
+      tab.getCell('Y4').value = 'Dòng bị loại';
+      const settings = book.addWorksheet('Setting');
+      settings.getCell('C2').value = 'CARE-RANGE';
+      settings.getCell('E2').value = 42;
+      await book.xlsx.writeFile(file);
+
+      const auth = `Bearer ${adminToken}`;
+      const root = '/api/v1/imports/sheet-sync/configs';
+      try {
+        const student = await prisma.student.create({ data: { external_id: 'CARE-RANGE-001', full_name: 'Tên trên Web' } });
+        const enrollment = await prisma.enrollment.create({ data: {
+          student_id: student.id, cs_id: cvht01Id, total_sessions: 30, program_type: 'JLPT', course_code: 'CARE-RANGE',
+          external_sync_key: 'JLPT::CARE-RANGE-001::CARE-RANGE::r3', exchange_info: 'Trao đổi Web',
+          callback_note: 'Giữ lịch gọi Web', program_metadata: { exam_result: 'Kết quả Web', test_scores: { l2: '8' } },
+        } });
+        expect((await request(app).put(`${root}/JLPT`).set('Authorization', auth).send({
+          local_file_path: file, source_type: 'LOCAL_FILE', enabled: false,
+        })).status).toBe(200);
+        const masterRun = await request(app).post(`${root}/JLPT/sync`).set('Authorization', auth).send({ forceFullSync: true, limit: 1 });
+        expect(masterRun.status).toBe(200);
+        expect(masterRun.body.data.failedCount).toBe(0);
+        expect(await prisma.enrollment.findUnique({ where: { id: enrollment.id } })).toMatchObject({
+          total_sessions: 42, exchange_info: 'Trao đổi Web', callback_note: 'Giữ lịch gọi Web',
+          program_metadata: { exam_result: 'Kết quả Web', test_scores: { l2: '8' } },
+        });
+        expect(await prisma.careLog.count({ where: { enrollment_id: enrollment.id } })).toBe(0);
+
+        expect((await request(app).put(`${root}/JLPT_CARE`).set('Authorization', auth).send({
+          local_file_path: file, source_type: 'LOCAL_FILE', enabled: false,
+        })).status).toBe(200);
+        const outside = await request(app).post(`${root}/JLPT_CARE/preview`).set('Authorization', `Bearer ${cvht02Token}`).send({});
+        expect(outside.status).toBe(200);
+        expect(outside.body.data.items).toEqual([]);
+        const preview = await request(app).post(`${root}/JLPT_CARE/preview`).set('Authorization', auth).send({});
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.summary).toMatchObject({ updateCount: 1, invalidCount: 1, createCount: 0 });
+        const { previewToken, items } = preview.body.data;
+        const commit = await request(app).post(`${root}/JLPT_CARE/commit`).set('Authorization', auth).send({
+          previewToken, selectedItemKeys: [items.find((item: any) => item.action === 'UPDATE').itemKey],
+        });
+        expect(commit.status).toBe(200);
+        expect(commit.body.data.summary.updatedCount).toBe(1);
+        expect(await prisma.enrollment.findUnique({ where: { id: enrollment.id } })).toMatchObject({
+          total_sessions: 42, exchange_info: 'Trao đổi từ nguồn', callback_note: 'Giữ lịch gọi Web',
+          program_metadata: { exam_result: 'Đỗ', test_scores: { l1: '9', l2: '8' } },
+        });
+        expect(await prisma.careLog.count({ where: { enrollment_id: enrollment.id } })).toBe(1);
+        expect(await prisma.student.findUnique({ where: { external_id: 'CARE-RANGE-UNKNOWN' } })).toBeNull();
+        const replay = await request(app).post(`${root}/JLPT_CARE/commit`).set('Authorization', auth).send({
+          previewToken, selectedItemKeys: [items[0].itemKey],
+        });
+        expect(replay.status).toBe(409);
+        const rollback = await request(app).post(`/api/v1/imports/sheet-sync/history/${commit.body.data.summary.runId}/rollback`)
+          .set('Authorization', auth).send({});
+        expect(rollback.status).toBe(200);
+        expect(rollback.body.data.rolledBackCount).toBe(1);
+        expect(await prisma.enrollment.findUnique({ where: { id: enrollment.id } })).toMatchObject({
+          total_sessions: 42, exchange_info: 'Trao đổi Web', callback_note: 'Giữ lịch gọi Web',
+          program_metadata: { exam_result: 'Kết quả Web', test_scores: { l2: '8' } },
+        });
+        expect(await prisma.careLog.count({ where: { enrollment_id: enrollment.id } })).toBe(0);
+      } finally {
+        fs.unlinkSync(file);
+        fs.rmdirSync(dir);
+      }
+    }, 60000);
+
+    it('enables AUTO only for the built-in student master sources and skips old manual-only flags at runtime', async () => {
+      const auth = `Bearer ${adminToken}`;
+      const root = '/api/v1/imports/sheet-sync/configs';
+      const spreadsheet_url = 'https://docs.google.com/spreadsheets/d/qa-fixture/edit';
+      for (const code of ['JLPT_CARE', 'KAIWA_CARE', 'JLPT_CSKH_ATTENDANCE', 'JLPT_STUDY_REPORT_SAMPLE']) {
+        const blocked = await request(app).put(`${root}/${code}`).set('Authorization', auth)
+          .send({ source_type: 'GOOGLE_SHEET', spreadsheet_url, enabled: true });
+        expect(blocked.status).toBe(400);
+      }
+      const master = await request(app).put(`${root}/KAIWA`).set('Authorization', auth)
+        .send({ source_type: 'GOOGLE_SHEET', spreadsheet_url, enabled: true });
+      expect(master.status).toBe(200);
+      expect(master.body.data.enabled).toBe(true);
+      await prisma.googleSheetSyncConfig.update({ where: { code: 'KAIWA' }, data: { last_synced_at: new Date() } });
+      await prisma.googleSheetSyncConfig.update({ where: { code: 'JLPT_CARE' }, data: { enabled: true } });
+      const service = new SheetSyncService();
+      await expect(service.syncConfigByCode('JLPT_CARE', { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 409 });
+      const scheduled = jest.spyOn(service, 'syncConfigByCode');
+      await service.processDueSyncConfigs();
+      expect(scheduled).not.toHaveBeenCalled();
+      expect(await prisma.googleSheetSyncConfig.findUnique({ where: { code: 'JLPT_CARE' } })).toMatchObject({ enabled: false });
+      await prisma.googleSheetSyncConfig.update({ where: { code: 'KAIWA' }, data: { last_synced_at: null } });
+      scheduled.mockImplementationOnce(async () => ({ code: 'KAIWA', programType: 'KAIWA', skipped: false,
+        totalRows: 0, unchangedRows: 0, createdCount: 0, updatedCount: 0, failedCount: 0, byCvht: {}, syncedAt: '' }));
+      await service.processDueSyncConfigs();
+      expect(scheduled).toHaveBeenCalledTimes(1);
+      expect(scheduled).toHaveBeenCalledWith('KAIWA', { forceFullSync: false, triggerType: 'AUTO' });
+    }, 60000);
   });
 });

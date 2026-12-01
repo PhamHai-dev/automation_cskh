@@ -37,8 +37,20 @@ describe('Legacy NKHT dispatcher safety', () => {
     expect(db.googleSheetSyncRun.create).not.toHaveBeenCalled();
   });
   it('does not let direct MANUAL sync bypass preview', async () => {
-    await expect((new SheetSyncService() as any).syncJlptLearningLog(config, { actorId: 1, triggerType: 'MANUAL' })).rejects.toMatchObject({ status: 409 });
+    const service = new SheetSyncService() as any;
+    service.findConfigByIdOrCode = jest.fn().mockResolvedValue(config);
+    service.getSourceTypeMap = jest.fn().mockResolvedValue({});
+    await expect(service.syncConfigByCode('NKHT', { actorId: 1, triggerType: 'MANUAL' })).rejects.toMatchObject({ status: 409 });
     expect(db.googleSheetSyncRun.create).not.toHaveBeenCalled();
+  });
+  it('blocks scheduled NKHT even if an older configuration still has enabled=true', async () => {
+    const service = new SheetSyncService() as any;
+    service.findConfigByIdOrCode = jest.fn().mockResolvedValue({ ...config, enabled: true, source_type: 'GOOGLE_SHEET',
+      spreadsheet_url: 'https://docs.google.com/spreadsheets/d/nkht-fixture/edit' });
+    service.getSourceTypeMap = jest.fn().mockResolvedValue({});
+    service.loadWorkbookBuffer = jest.fn();
+    await expect(service.syncConfigByCode('NKHT', { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 409 });
+    expect(service.loadWorkbookBuffer).not.toHaveBeenCalled();
   });
   it('rejects obsolete teacher JLPT inference but not Kaiwa', () => {
     const service = new SheetSyncService() as any;

@@ -280,29 +280,8 @@ export class ClassesRepository {
 
     if (options?.programType && options.programType.trim() && options.programType.trim().toUpperCase() !== 'ALL') {
       const pt = options.programType.trim().toUpperCase();
-      if (pt === 'KAIWA') {
-        andClauses.push({
-          OR: [
-            { enrollment_classes: { some: { enrollment: { program_type: 'KAIWA' } } } },
-            { class_name: { contains: 'kaiwa' } },
-            { level: { contains: 'kaiwa' } },
-          ],
-        });
-      } else if (pt === 'JLPT') {
-        andClauses.push({
-          OR: [
-            { enrollment_classes: { some: { enrollment: { program_type: 'JLPT' } } } },
-            { class_name: { contains: 'jlpt' } },
-            { class_name: { contains: 'jnpt' } },
-            { level: { contains: 'jlpt' } },
-            { level: { contains: 'jnpt' } },
-            { level: { contains: 'N1' } },
-            { level: { contains: 'N2' } },
-            { level: { contains: 'N3' } },
-            { level: { contains: 'N4' } },
-            { level: { contains: 'N5' } },
-          ],
-        });
+      if (pt === 'KAIWA' || pt === 'JLPT' || pt === 'JNPT') {
+        andClauses.push({ program_type: pt === 'JNPT' ? 'JLPT' : pt });
       } else {
         andClauses.push({
           enrollment_classes: {

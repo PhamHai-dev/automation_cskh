@@ -38,10 +38,8 @@ import { AttendanceSessionDrawer } from '../components/AttendanceSessionDrawer';
 import { JlptLearningColumns, JlptLearningHeaders, JlptLearningProvider } from '../components/JlptLearningColumns';
 import { AttendanceStatusStack } from '../components/AttendanceStatusStack';
 import {
-  MonthlyEmptyDateCell,
-  MonthlySessionBadge,
+  MonthlyAttendanceCell,
   AttendanceMatrixLegendBar,
-  classifySessionAttendance,
 } from '../components/AttendanceCellBadge';
 import { useColumnVisibility } from '../../preferences/hooks/useColumnVisibility';
 import { PreferenceScope } from '../../preferences/columns';
@@ -51,6 +49,7 @@ import { PageHeader } from '../../../components/common/PageHeader';
 import { ActiveFilterChip } from '../../../components/common/FilterBar';
 import { AttendanceViewControls } from '../components/AttendanceViewControls';
 import { EnrollmentFilterBar } from '../../enrollments/components/EnrollmentFilterBar';
+import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import {
   EnrollmentFilterState,
   INITIAL_ENROLLMENT_FILTERS,
@@ -154,16 +153,7 @@ const formatAssignmentDate = (raw?: string | null): string => {
 };
 
 type DetailedFilterMode = 'week' | 'month';
-type DetailedViewMode = 'matrix' | 'log';
-type ProgramFilter = 'ALL' | 'KAIWA' | 'JLPT';
-
-const readProgramFilter = (params: URLSearchParams): ProgramFilter => {
-  const raw = (params.get('program') || '').toUpperCase();
-  if (raw === 'KAIWA') return 'KAIWA';
-  // Giữ tương thích link cũ nhưng chỉ dùng JLPT trong state/contract hiện tại.
-  if (raw === 'JLPT' || raw === 'JNPT') return 'JLPT';
-  return 'ALL';
-};
+const readProgramFilter = (params: URLSearchParams) => normalizeProgramFilter(params.get('program'));
 
 const readLearningFilters = (params: URLSearchParams, isTeacher = false, isCS = false): EnrollmentFilterState => {
   const program = readProgramFilter(params);
@@ -175,7 +165,6 @@ const readLearningFilters = (params: URLSearchParams, isTeacher = false, isCS = 
     teacherName: !isTeacher ? params.get('teacher') || '' : '',
     teacherCode: !isTeacher ? params.get('teacherCode') || '' : '',
     packageName: params.get('package') || '',
-    courseCategory: program === 'ALL' ? 'ALL' : program,
     courseLevel: program === 'KAIWA' ? params.get('level') || '' : '',
     className: params.get('className') || '',
     selectedSale: !isTeacher && !isCS ? params.get('sale') || '' : '',
@@ -379,9 +368,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     }
   };
 
-  // Tab 2 (Lịch sử & Bảng tháng): Chế độ lọc kỳ (Theo tuần | Theo tháng), chế độ hiển thị (Bảng điểm danh | Nhật ký bài học), và lọc chỉ ngày có buổi học
+  // Lịch sử: lọc theo tuần/tháng và ngày có buổi học.
   const [detailedFilterMode, setDetailedFilterMode] = useState<DetailedFilterMode>('month');
-  const [detailedViewMode, setDetailedViewMode] = useState<DetailedViewMode>('matrix');
   const [onlyDaysWithSessions, setOnlyDaysWithSessions] = useState<boolean>(false);
   const [currentPeriodDate, setCurrentPeriodDate] = useState<Date>(() => {
     const urlMonth = searchParams.get('month');
@@ -530,10 +518,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   const sharedFilterParams = useMemo(
     () => ({
       search: debouncedSearch || undefined,
-      program_type: programFilter !== 'ALL' ? programFilter : undefined,
+      program_type: programFilter,
       status: filters.statusFilter || undefined,
       package_name: debouncedPackageName || undefined,
-      course_category: filters.courseCategory !== 'ALL' ? filters.courseCategory : undefined,
       course_level: filters.courseLevel || undefined,
       teacher_name: !isTeacher && filters.teacherName ? filters.teacherName : undefined,
       teacher_code: !isTeacher && filters.teacherCode ? filters.teacherCode : undefined,
@@ -808,7 +795,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         start_date: enr?.start_date || null,
         end_date: enr?.end_date || null,
         status: effectiveStatus,
-        program_type: enr?.program_type || 'KAIWA',
+        program_type: enr?.program_type || cls.program_type || 'KAIWA',
         sale_name: enr?.sale_name || enr?.sale?.name || null,
         cs_staff_code: enr?.cs?.staff_code || null,
         cs_id: enrCsId,
@@ -826,11 +813,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         return false;
       }
     }
-    if (programFilter !== 'ALL') {
-      const isClassJlpt = /\b(jlpt|jnpt|n[1-5])\b/i.test(`${cls.class_name} ${cls.level || ''}`);
-      const stProg = (st.program_type || (isClassJlpt ? 'JLPT' : 'KAIWA')).toUpperCase();
-      if (stProg !== programFilter) return false;
-    }
+    if (st.program_type?.toUpperCase() !== programFilter) return false;
     if (debouncedPackageName) {
       const pkgQuery = debouncedPackageName.toLowerCase();
       const matchClassLv = (cls.level || '').toLowerCase().includes(pkgQuery);
@@ -875,17 +858,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   const getStudentsOfClass = (cls: Class): EnrolledStudentItem[] => {
-    const all = getAllStudentsOfClass(cls);
-    const hasStudentLevelFilter = Boolean(
-      filters.statusFilter ||
-        programFilter !== 'ALL' ||
-        debouncedPackageName ||
-        filters.courseLevel ||
-        filters.selectedSale ||
-        debouncedSearch
-    );
-    if (!hasStudentLevelFilter) return all;
-    return all.filter((st) => doesStudentMatchClassFilters(st, cls));
+    return getAllStudentsOfClass(cls).filter((st) => doesStudentMatchClassFilters(st, cls));
   };
 
   // Build lookup maps from classes + enrollments payload
@@ -1390,18 +1363,17 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     return Array.from(set).filter(Boolean).sort((a, b) => a.localeCompare(b, 'vi-VN'));
   }, [classes, allStudentRows, enrollmentsMeta, classesMeta, filters.className]);
 
-  const handleProgramChange = (program: 'ALL' | 'KAIWA' | 'JLPT') => {
+  const handleProgramChange = (program: ProgramFilter) => {
     setProgramFilter(program);
     setFilters((previous) => ({
       ...previous,
-      courseCategory: program === 'ALL' ? 'ALL' : program,
       courseLevel: program === 'KAIWA' ? previous.courseLevel : '',
     }));
+    setPage(1);
   };
 
   const handleResetFilters = () => {
     setFilters(INITIAL_ENROLLMENT_FILTERS);
-    setProgramFilter('ALL');
     setOnlyScheduledOnDate(false);
     setOnlyDaysWithSessions(false);
     setStatsAttendanceFilter('');
@@ -1411,8 +1383,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   // Server already filters and paginates the current page of enrollments/classes;
   // only apply optional client-side statsAttendanceFilter when in Tab 3 (stats).
   const matrixStudents = useMemo(() => {
+    const programStudents = allStudentRows.filter((student) => student.program_type?.toUpperCase() === programFilter);
     if (activeTab === 'stats' && statsAttendanceFilter) {
-      return allStudentRows.filter((st) => {
+      return programStudents.filter((st) => {
         const stStat = studentAttendanceStats.get(st.enrollment_class_id);
         const absentOrLeave = stStat?.monthAbsentOrLeave || 0;
         if (statsAttendanceFilter === 'ATTENTION' && absentOrLeave < 2) return false;
@@ -1420,8 +1393,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         return true;
       });
     }
-    return allStudentRows;
-  }, [allStudentRows, activeTab, statsAttendanceFilter, studentAttendanceStats]);
+    return programStudents;
+  }, [allStudentRows, programFilter, activeTab, statsAttendanceFilter, studentAttendanceStats]);
 
   const allSessions = useMemo(() => Array.from(sessionsById.values()), [sessionsById]);
 
@@ -1433,20 +1406,13 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   // Filtered classes: server already paginates & filters; apply client-side fallback for any additional EnrollmentFilterBar fields
   const filteredClasses = useMemo(() => {
     return classes.filter((c) => {
+      if (c.program_type !== programFilter) return false;
       const students = getStudentsOfClass(c);
       const mainTeacher =
         c.class_teachers?.find((t) => t.role === 'MAIN' && t.active !== false)?.teacher ||
         c.class_teachers?.find((t) => t.active !== false)?.teacher ||
         c.class_teachers?.[0]?.teacher;
       const schedule = c.class_schedules?.[0];
-
-      if (programFilter !== 'ALL') {
-        const isJlptClass =
-          students.some((s) => (s.program_type || '').toUpperCase() === 'JLPT') ||
-          /\b(jlpt|jnpt|n[1-5])\b/i.test(`${c.class_name} ${c.level || ''}`);
-        const classProg = isJlptClass ? 'JLPT' : 'KAIWA';
-        if (classProg !== programFilter) return false;
-      }
 
       if (!isTeacher && filters.teacherName) {
         if ((mainTeacher?.name || '').trim() !== filters.teacherName) return false;
@@ -1479,14 +1445,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             (st.level || '').toLowerCase().includes(pkgQuery)
         );
         if (!matchClassLv && !matchStPkg) return false;
-      }
-
-      if (filters.courseCategory !== 'ALL') {
-        const isJlpt =
-          students.some((s) => (s.program_type || '').toUpperCase() === 'JLPT') ||
-          /\b(jlpt|jnpt|n[1-5])\b/i.test(`${c.class_name} ${c.level || ''}`);
-        if (filters.courseCategory === 'JLPT' && !isJlpt) return false;
-        if (filters.courseCategory === 'KAIWA' && isJlpt) return false;
       }
 
       if (filters.courseLevel) {
@@ -1531,7 +1489,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     isTeacher,
     filters.teacherName,
     filters.teacherCode,
-    filters.courseCategory,
     filters.courseLevel,
     filters.statusFilter,
     debouncedClassName,
@@ -1564,17 +1521,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     return dates;
   }, [currentPeriodDate, detailedFilterMode]);
 
-  const detailedPeriodTitle = useMemo(() => {
-    const month = currentPeriodDate.getMonth() + 1;
-    const year = currentPeriodDate.getFullYear();
-    if (detailedFilterMode === 'week') {
-      const first = periodDates[0]?.toLocaleDateString('vi-VN') || '';
-      const last = periodDates[periodDates.length - 1]?.toLocaleDateString('vi-VN') || '';
-      return `Tuần: ${first} — ${last}`;
-    }
-    return `Tháng ${month} / ${year}`;
-  }, [currentPeriodDate, detailedFilterMode, periodDates]);
-
   // Danh sách ngày hiển thị trên Bảng tháng (hỗ trợ lọc "Chỉ ngày có buổi học")
   const visiblePeriodDates = useMemo(() => {
     if (!onlyDaysWithSessions) return periodDates;
@@ -1585,47 +1531,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       );
     });
   }, [periodDates, onlyDaysWithSessions, filteredClasses, sessionsByClassAndDate]);
-
-  // Nhật ký bài học & ghi chú theo từng buổi trong kỳ (phục vụ chế độ "Nhật ký bài học" ở Tab 2)
-  const periodSessionLogs = useMemo(() => {
-    const periodDateSet = new Set(periodDates.map((d) => toLocalDateString(d)));
-    const rows: Array<{
-      key: string;
-      cls: Class;
-      student: EnrolledStudentItem;
-      session: ClassSession;
-      dateStr: string;
-      caNumber: number;
-      att: Attendance | undefined;
-    }> = [];
-
-    filteredClasses.forEach((cls) => {
-      const students = getStudentsOfClass(cls);
-      periodDates.forEach((d) => {
-        const dStr = toLocalDateString(d);
-        if (!periodDateSet.has(dStr)) return;
-        const daySessions = sessionsByClassAndDate.get(`${cls.id}_${dStr}`) || [];
-        daySessions.forEach((sess, idx) => {
-          students.forEach((st) => {
-            const att = attendanceByEcAndSession.get(
-              `${st.enrollment_class_id}_session_${sess.id}`
-            );
-            rows.push({
-              key: `${st.enrollment_class_id}_session_${sess.id}`,
-              cls,
-              student: st,
-              session: sess,
-              dateStr: dStr,
-              caNumber: idx + 1,
-              att,
-            });
-          });
-        });
-      });
-    });
-
-    return rows.sort((a, b) => b.dateStr.localeCompare(a.dateStr) || b.caNumber - a.caNumber);
-  }, [filteredClasses, periodDates, sessionsByClassAndDate, attendanceByEcAndSession]);
 
   // Stepper handlers for Tab 1 (Quick Day) and Tab 2 (Detailed Period)
 
@@ -1687,7 +1592,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   }, [
     displayMode,
     activeTab,
-    detailedViewMode,
     onlyScheduledOnDate,
     onlyDaysWithSessions,
     selectedDate,
@@ -1699,7 +1603,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     debouncedStartTime,
     filters.statusFilter,
     filters.modelFilter,
-    filters.courseCategory,
     filters.courseLevel,
     filters.teacherName,
     filters.teacherCode,
@@ -1746,8 +1649,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     if (activeTab !== 'quick') next.set('tab', activeTab);
     else next.delete('tab');
 
-    if (programFilter !== 'ALL') next.set('program', programFilter);
-    else next.delete('program');
+    next.set('program', programFilter);
 
     setOptionalParam('search', filters.searchQuery.trim());
     setOptionalParam('model', filters.modelFilter);
@@ -3535,69 +3437,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     />
   );
 
-  // Render Attendance Cell cho Bảng tháng (Tab 2) — dùng chung MonthlyEmptyDateCell & MonthlySessionBadge với Theo Học viên
-  const renderMatrixDateCell = (cls: Class, st: EnrolledStudentItem, dateStr: string) => {
-    const daySessions = sessionsByClassAndDate.get(`${cls.id}_${dateStr}`) || [];
-    const formattedDateLabel = new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN');
-
-    if (daySessions.length === 0) {
-      return (
-        <MonthlyEmptyDateCell
-          studentName={st.full_name}
-          dateLabel={formattedDateLabel}
-          readonly={isTeacher && activeTab === 'detailed'}
-          onClick={() => {
-            if (isTeacher && activeTab === 'detailed') return;
-            if (st.is_readonly_for_cs) return;
-            openDrawer(cls, st, dateStr, 1, true);
-          }}
-        />
-      );
-    }
-
-    const nextSessionNumber = daySessions.length + 1;
-
-    return (
-      <div className="group/cell flex min-h-9 w-full min-w-[64px] flex-wrap items-center justify-center gap-1 px-1 py-1">
-        {daySessions.map((sess, idx) => {
-          const sessionNumber = idx + 1;
-          const att = attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${sess.id}`);
-          return (
-            <MonthlySessionBadge
-              key={sess.id}
-              session={sess}
-              sessionNumber={sessionNumber}
-              totalSessionsInDay={daySessions.length}
-              att={att}
-              studentName={st.full_name}
-              dateLabel={formattedDateLabel}
-              teacherOnlyView={isTeacher && activeTab === 'detailed'}
-              onClick={() => openDrawer(cls, st, dateStr, sessionNumber)}
-            />
-          );
-        })}
-
-        {!(isTeacher && activeTab === 'detailed') && (
-          <button
-            type="button"
-            disabled={Boolean(st.is_readonly_for_cs)}
-            onClick={() => {
-              if (st.is_readonly_for_cs) return;
-              openDrawer(cls, st, dateStr, nextSessionNumber, true);
-            }}
-            title={
-              st.is_readonly_for_cs
-                ? 'Chế độ Chỉ xem (không được thêm ca)'
-                : `Thêm ca học mới (Ca ${nextSessionNumber})`
-            }
-            className="inline-flex h-6 w-5 items-center justify-center rounded-md border border-dashed border-primary/50 text-xs font-extrabold text-primary opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition hover:bg-primary-soft disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            +
-          </button>
-        )}
-      </div>
-    );
-  };
+  const renderMatrixDateCell = (cls: Class, st: EnrolledStudentItem, dateStr: string) => (
+    <MonthlyAttendanceCell
+      sessions={getDaySessions(cls.id, dateStr)}
+      getAttendance={(session) => attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${session.id}`)}
+      studentName={st.full_name}
+      dateLabel={new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN')}
+      teacherOnlyView={isTeacher}
+      onOpenSession={(sessionNumber) => openDrawer(cls, st, dateStr, sessionNumber)}
+    />
+  );
 
   // Modal Create/Edit Class handlers
   const openModal = (cls?: Class) => {
@@ -3755,10 +3604,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   const totalStudentsCount = enrollmentsMeta?.total ?? classesMeta?.total ?? matrixStudents.length;
   const totalClassesCount = classesMeta?.total ?? tableClasses.length;
-  const showJlptLearningColumns = jlptLearningLogEnabled && programFilter !== 'KAIWA' &&
-    (programFilter === 'JLPT' || matrixStudents.some(st => st.program_type?.toUpperCase() === 'JLPT') ||
-      tableClasses.some(cls => cls.program_type === 'JLPT' ||
-        getAllStudentsOfClass(cls).some(st => st.program_type?.toUpperCase() === 'JLPT')));
+  const showJlptLearningColumns = jlptLearningLogEnabled && programFilter === 'JLPT';
 
   const visibleOptionalColsCount = ['level', 'model_type', 'teacher_name', 'schedule_pattern', 'status']
     .filter(isColVisible).length;
@@ -3939,7 +3785,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
               activeTab={activeTab} selectedDate={selectedDate} onDateChange={setSelectedDate}
               periodDate={currentPeriodDate} onPeriodChange={setCurrentPeriodDate}
               periodMode={detailedFilterMode} onPeriodModeChange={setDetailedFilterMode}
-              viewMode={detailedViewMode} onViewModeChange={setDetailedViewMode}
             />
           </>
         }
@@ -3971,8 +3816,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             onCurrentPeriodDateChange={setCurrentPeriodDate}
             detailedFilterMode={detailedFilterMode}
             onDetailedFilterModeChange={setDetailedFilterMode}
-            detailedViewMode={detailedViewMode}
-            onDetailedViewModeChange={setDetailedViewMode}
             onlyDaysWithSessions={onlyDaysWithSessions}
             onOnlyDaysWithSessionsChange={setOnlyDaysWithSessions}
             selectedEnrollmentIds={selectedEnrollmentIds}
@@ -4235,203 +4078,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             </div>
           )}
 
-        {/* Bảng Lớp học & Điểm danh (hoặc Nhật ký bài học khi chọn ở Tab 2) */}
-        {activeTab === 'detailed' && detailedViewMode === 'log' ? (
-          <div className="w-full overflow-x-auto">
-            <table data-table="native" className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap w-28">Ngày học</th>
-                  <th scope="col" className="px-2.5 py-3 border-r border-border/60 text-center whitespace-nowrap w-16">Ca</th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">Học viên</th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[140px]">Lớp học</th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">Giáo viên</th>
-                  {isTeacher ? (
-                    <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[145px]">Trạng thái của tôi</th>
-                  ) : (
-                    <>
-                      <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh GV</th>
-                      <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh CSKH</th>
-                      <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px]">Trạng thái chốt</th>
-                    </>
-                  )}
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[200px]">Bài học &amp; Ghi chú GV</th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[180px]">Ghi chú CSKH</th>
-                  <th scope="col" className="px-3 py-3 text-center whitespace-nowrap w-24">Chi tiết</th>
-                </tr>
-              </thead>
-              <tbody>
-                {periodSessionLogs.length === 0 ? (
-                  <tr>
-                    <td data-align="center" data-wrap="normal" colSpan={isTeacher ? 9 : 11} className="py-10 text-center text-text-muted">
-                      Chưa có buổi học nào phát sinh trong kỳ {detailedPeriodTitle}.
-                    </td>
-                  </tr>
-                ) : (
-                  periodSessionLogs
-                    .slice((page - 1) * pageSize, page * pageSize)
-                    .map(({ key, cls, student, dateStr, caNumber, att }, idx) => {
-                      const classified = classifySessionAttendance(att);
-                      const tCfg = classified.teacherStatus
-                        ? STATUS_CONFIG[classified.teacherStatus]
-                        : null;
-                      const csCfg = classified.csStatus
-                        ? STATUS_CONFIG[classified.csStatus]
-                        : null;
-                      const finalCfg = classified.finalStatus
-                        ? STATUS_CONFIG[classified.finalStatus]
-                        : null;
-                      const dObj = new Date(`${dateStr}T00:00:00`);
-                      const mainTeacher =
-                        cls.class_teachers?.find((t) => t.role === 'MAIN' && t.active !== false)
-                          ?.teacher ||
-                        cls.class_teachers?.find((t) => t.active !== false)?.teacher ||
-                        cls.class_teachers?.[0]?.teacher;
-                      const cleanedClsName =
-                        cleanClassIdentifier(cls.class_name) ||
-                        cleanClassIdentifier(cls.class_code) ||
-                        cls.class_name;
-
-                      return (
-                        <tr
-                          key={key}
-                          className={`border-b border-border/60 hover:bg-surface-subtle/80 transition-colors ${
-                            idx % 2 === 1 ? 'bg-surface-subtle/30' : 'bg-surface'
-                          }`}
-                        >
-                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-bold text-text-primary whitespace-nowrap">
-                            <span>{DAY_OF_WEEK_NAMES[dObj.getDay()]}</span>{' '}
-                            <span>{dObj.toLocaleDateString('vi-VN')}</span>
-                          </td>
-                          <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-text-secondary whitespace-nowrap">
-                            Ca {caNumber}
-                          </td>
-                          <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
-                            <div className="font-bold text-text-primary">{student.full_name}</div>
-                            <div className="font-mono text-[10px] text-text-muted">
-                              {student.external_id}
-                            </div>
-                          </td>
-                          <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
-                            <div className="font-bold text-text-primary">{cleanedClsName}</div>
-                            <div className="font-mono text-[10px] text-text-muted">
-                              {formatClassCode(cls.class_code, cls.id)}
-                            </div>
-                          </td>
-                          <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap text-text-secondary">
-                            {mainTeacher?.name || '—'}
-                          </td>
-                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                            {tCfg ? (
-                              <span
-                                className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${tCfg.bg.replace(
-                                  /\s*hover:\S+/g,
-                                  ''
-                                )} ${tCfg.text} ${tCfg.border}`}
-                              >
-                                {tCfg.short} · {tCfg.label}
-                              </span>
-                            ) : (
-                              <span className="inline-flex h-6 items-center rounded-md border border-dashed border-slate-300 bg-slate-50 px-2 text-[10px] font-bold text-slate-500">–</span>
-                            )}
-                          </td>
-                          {!isTeacher && (
-                            <>
-                              <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                                {csCfg ? (
-                                  <span
-                                    className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${csCfg.bg.replace(
-                                      /\s*hover:\S+/g,
-                                      ''
-                                    )} ${csCfg.text} ${csCfg.border}`}
-                                  >
-                                    {csCfg.short} · {csCfg.label}
-                                  </span>
-                                ) : (
-                                  <span className="text-text-muted">—</span>
-                                )}
-                              </td>
-                              <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                                {classified.category === 'ADMIN_RESOLVED' && finalCfg ? (
-                                  <span
-                                    className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ring-1 ring-violet-500/70 ${finalCfg.bg.replace(
-                                      /\s*hover:\S+/g,
-                                      ''
-                                    )} ${finalCfg.text} ${finalCfg.border}`}
-                                  >
-                                    ✓ {finalCfg.short} · Admin đã chốt
-                                  </span>
-                                ) : classified.category === 'CONFLICT' ? (
-                                  <span className="inline-flex h-6 items-center rounded-md border-2 border-rose-500 bg-rose-50 px-2 text-[10px] font-extrabold text-rose-800">
-                                    Lệch (GV: {tCfg?.short || '?'} ≠ CSKH: {csCfg?.short || '?'})
-                                  </span>
-                                ) : classified.category === 'MATCHED' && finalCfg ? (
-                                  <span
-                                    className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${finalCfg.bg.replace(
-                                      /\s*hover:\S+/g,
-                                      ''
-                                    )} ${finalCfg.text} ${finalCfg.border}`}
-                                  >
-                                    {finalCfg.short} · Đã khớp
-                                  </span>
-                                ) : classified.category === 'PENDING_ONE_SIDE' ? (
-                                  <span className="inline-flex h-6 items-center rounded-md border border-dashed border-amber-400 bg-amber-50 px-2 text-[10px] font-bold text-amber-800">
-                                    {classified.provisionalSide === 'GV'
-                                      ? `Mới GV chấm (${tCfg?.short}) · Chờ CSKH`
-                                      : `Mới CSKH chấm (${csCfg?.short}) · Chờ GV`}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex h-6 items-center rounded-md border border-dashed border-slate-400 bg-slate-50 px-2 text-[10px] font-bold text-slate-600">
-                                    ? · Đã mở ca, chưa chấm
-                                  </span>
-                                )}
-                              </td>
-                            </>
-                          )}
-                          <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60">
-                            {att?.lesson_topic || att?.teacher_note ? (
-                              <div className="space-y-0.5">
-                                {att.lesson_topic && (
-                                  <div className="font-semibold text-teal-800">
-                                    {att.lesson_topic}
-                                  </div>
-                                )}
-                                {att.teacher_note && (
-                                  <div className="italic text-text-secondary">
-                                    "{att.teacher_note}"
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-text-muted">—</span>
-                            )}
-                          </td>
-                          <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60">
-                            {att?.cs_note ? (
-                              <span className="italic text-text-secondary">"{att.cs_note}"</span>
-                            ) : (
-                              <span className="text-text-muted">—</span>
-                            )}
-                          </td>
-                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => openDrawer(cls, student, dateStr, caNumber, false)}
-                              className="inline-flex h-7 items-center rounded-lg border border-border bg-surface px-2.5 text-xs font-bold text-primary transition hover:border-primary hover:bg-primary-soft"
-                            >
-                              Chi tiết
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                )}
-              </tbody>
-            </table>
-          </div>
-        ) : (
         <div>
-          {activeTab === 'detailed' && !isTeacher && <AttendanceMatrixLegendBar />}
           <div className="w-full overflow-x-auto">
           <table data-table="native" className="w-full text-xs text-left border-collapse">
             <thead>
@@ -5362,13 +5009,12 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             </tbody>
           </table>
           </div>
+          {activeTab === 'detailed' && !isTeacher && <AttendanceMatrixLegendBar />}
         </div>
-        )}
 
         {/* Chú thích mã & Phân trang ở chân bảng */}
         {(() => {
-          const isLogMode = activeTab === 'detailed' && detailedViewMode === 'log';
-          const totalRows = isLogMode ? periodSessionLogs.length : totalClassesCount;
+          const totalRows = totalClassesCount;
           const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
           const safePage = Math.min(page, totalPages);
           const startIdx = totalRows === 0 ? 0 : (safePage - 1) * pageSize + 1;
@@ -5376,26 +5022,28 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
           return (
             <div className="p-3.5 px-4 border-t border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-4 text-xs text-text-secondary">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-bold text-text-primary">Chú thích mã:</span>
-                {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
-                  <div key={key} className="flex items-center gap-1.5">
-                    <span
-                      className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg.replace(
-                        /\s*hover:\S+/g,
-                        ''
-                      )} ${opt.text} ${opt.border}`}
-                    >
-                      {opt.short}
-                    </span>
-                    <span>{opt.label}</span>
+              {activeTab !== 'detailed' && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold text-text-primary">Chú thích mã:</span>
+                  {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
+                    <div key={key} className="flex items-center gap-1.5">
+                      <span
+                        className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg.replace(
+                          /\s*hover:\S+/g,
+                          ''
+                        )} ${opt.text} ${opt.border}`}
+                      >
+                        {opt.short}
+                      </span>
+                      <span>{opt.label}</span>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-600 border border-white shadow-2xs" />
+                    <span>Có Bài học / Ghi chú GV</span>
                   </div>
-                ))}
-                <div className="flex items-center gap-1.5">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-600 border border-white shadow-2xs" />
-                  <span>Có Bài học / Ghi chú GV</span>
                 </div>
-              </div>
+              )}
 
               {totalRows > 0 && (
                 <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -5403,7 +5051,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                     Hiển thị <strong className="text-text-primary">{startIdx}</strong>–
                     <strong className="text-text-primary">{endIdx}</strong> /{' '}
                     <strong className="text-text-primary">{totalRows}</strong>{' '}
-                    {isLogMode ? 'buổi' : 'lớp'}
+                    lớp
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span>Mỗi trang:</span>

@@ -31,6 +31,7 @@ type PreviewTabFilter =
   | 'INVALID';
 
 const FLOW_LABELS: Record<SyncFlowType, { label: string; colorClass: string }> = {
+  JLPT_CARE: { label: 'Nội dung chăm sóc JLPT', colorClass: 'bg-violet-100 text-violet-800 border-violet-200' },
   STUDENT_MASTER: {
     label: 'Học viên tổng',
     colorClass: 'bg-violet-100 text-violet-800 border-violet-200',
@@ -317,6 +318,7 @@ export const SyncPreviewPage: React.FC = () => {
   );
   const isCompactFilterMode =
     flowType === 'STUDY_REPORT' ||
+    flowType === 'JLPT_CARE' ||
     cfg.code === 'KAIWA_CARE' ||
     (cfg.sheet_name || '').trim() === '1.Chăm sóc';
 
@@ -364,7 +366,9 @@ export const SyncPreviewPage: React.FC = () => {
                 <span>·</span>
                 <span>
                   Bộ lọc đang áp dụng:{' '}
-                  {cfg.code === 'KAIWA_CARE' ||
+                  {flowType === 'JLPT_CARE' ? (
+                    <strong className="text-text-primary">Cập nhật chăm sóc Y–AZ cho ghi danh JLPT đã có</strong>
+                  ) : cfg.code === 'KAIWA_CARE' ||
                   (cfg.sheet_name || '').trim() === '1.Chăm sóc' ? (
                     <strong className="text-text-primary">
                       Cập nhật Chăm sóc AI..BH theo ID HV khớp

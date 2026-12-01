@@ -1,3 +1,4 @@
+import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/common/PageContainer';
@@ -127,7 +128,7 @@ export const CarePage: React.FC = () => {
   const [tasksLoading, setTasksLoading] = useState(true);
   const [taskSearch, setTaskSearch] = useState('');
   const debouncedTaskSearch = useDebouncedValue(taskSearch.trim(), 300);
-  const [taskProgram, setTaskProgram] = useState<'ALL' | 'KAIWA' | 'JLPT'>('ALL');
+  const [taskProgram, setTaskProgram] = useState<ProgramFilter>(DEFAULT_PROGRAM_FILTER);
   const [taskFilter, setTaskFilter] = useState<TaskFilterParams>({ status: 'PENDING' });
   const [taskPage, setTaskPage] = useState(1);
   const [taskPageSize, setTaskPageSize] = useState(25);
@@ -199,7 +200,7 @@ export const CarePage: React.FC = () => {
       const result = await careApi.listTasks({
         ...taskFilter,
         search: debouncedTaskSearch || undefined,
-        program_type: taskProgram === 'ALL' ? undefined : taskProgram,
+        program_type: taskProgram,
         page: taskPage,
         pageSize: taskPageSize,
       });
@@ -360,7 +361,6 @@ export const CarePage: React.FC = () => {
   const draftTaskAdvancedCount = taskAdvancedCount(taskAdvancedDraft);
   const taskActiveCount =
     (taskSearch.trim() ? 1 : 0) +
-    (taskProgram !== 'ALL' ? 1 : 0) +
     (taskFilter.status ? 1 : 0) +
     (taskFilter.due_filter ? 1 : 0) +
     appliedTaskAdvancedCount;
@@ -394,16 +394,12 @@ export const CarePage: React.FC = () => {
   const clearTaskAdvancedDraft = () => setTaskAdvancedDraft({});
   const clearAllTaskFilters = () => {
     setTaskSearch('');
-    setTaskProgram('ALL');
     setTaskFilter({});
     resetTaskPage();
   };
   const taskFilterChips: ActiveFilterChip[] = [
     ...(taskSearch.trim()
       ? [{ id: 'task-search', label: 'Tìm', value: taskSearch.trim(), onRemove: () => { setTaskSearch(''); resetTaskPage(); } }]
-      : []),
-    ...(taskProgram !== 'ALL'
-      ? [{ id: 'task-program', label: 'Ngữ cảnh', value: taskProgram, tone: taskProgram === 'KAIWA' ? 'kaiwa' as const : 'jlpt' as const, onRemove: () => { setTaskProgram('ALL'); resetTaskPage(); } }]
       : []),
     ...(taskFilter.status
       ? [{ id: 'task-status', label: 'Trạng thái', value: taskFilter.status, onRemove: () => updateTaskQuickFilter({ status: undefined }) }]
@@ -513,13 +509,12 @@ export const CarePage: React.FC = () => {
               id="care-task-program-filter"
               value={taskProgram}
               onChange={(event) => {
-                setTaskProgram(event.target.value as 'ALL' | 'KAIWA' | 'JLPT');
+                setTaskProgram(event.target.value as ProgramFilter);
                 resetTaskPage();
               }}
               aria-label="Lọc nhiệm vụ theo ngữ cảnh chương trình"
               className="h-9 min-w-[140px] shrink-0 cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
             >
-              <option value="ALL">Tất cả chương trình</option>
               <option value="KAIWA">Kaiwa</option>
               <option value="JLPT">JLPT</option>
             </select>

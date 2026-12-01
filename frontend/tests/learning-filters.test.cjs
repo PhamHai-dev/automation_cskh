@@ -16,6 +16,35 @@ for (const extension of ['.tsx', '.ts']) {
 }
 const source = file => fs.readFileSync(path.join(root, 'src', file), 'utf8');
 const { FilterBar } = req('./src/components/common/FilterBar.tsx');
+const { DEFAULT_PROGRAM_FILTER, normalizeProgramFilter } = req('./src/lib/program-filter.ts');
+
+test('old all-program links open Kaiwa and explicit JLPT links still work', () => {
+  assert.equal(DEFAULT_PROGRAM_FILTER, 'KAIWA');
+  for (const value of [null, '', 'ALL', 'other', 'KAIWA']) {
+    assert.equal(normalizeProgramFilter(value), 'KAIWA');
+  }
+  for (const value of ['JLPT', 'jlpt', ' JNPT ']) {
+    assert.equal(normalizeProgramFilter(value), 'JLPT');
+  }
+});
+
+test('class filter selects one program and provides no removable program chip', () => {
+  const { EnrollmentFilterBar } = req('./src/features/enrollments/components/EnrollmentFilterBar.tsx');
+  const { INITIAL_ENROLLMENT_FILTERS } = req('./src/features/enrollments/types/enrollmentFilter.types.ts');
+  for (const programFilter of ['KAIWA', 'JLPT']) {
+    const html = renderToStaticMarkup(React.createElement(EnrollmentFilterBar, {
+      filters: INITIAL_ENROLLMENT_FILTERS,
+      onChange() {}, onReset() {}, onProgramChange() {},
+      salesList: [], packagesList: [], teachersList: [], teacherCodesList: [], classesList: [],
+      programFilter,
+    }));
+    const programSelect = html.match(/<select[^>]*aria-label="Ngữ cảnh chương trình"[^]*?<\/select>/)[0];
+    assert.equal((programSelect.match(/<option/g) || []).length, 2);
+    assert.ok(programSelect.includes(`value="${programFilter}" selected=""`));
+    assert.doesNotMatch(html, /id="remove-filter-program"/);
+    assert.match(html.match(/<button[^>]*id="learning-clear-filters"[^>]*>/)[0], /disabled=""/);
+  }
+});
 
 test('learning filter always renders active row with disabled empty reset and one title', () => {
   const html = renderToStaticMarkup(React.createElement(FilterBar, { variant: 'learning', onClear() {}, viewControls: React.createElement('span', null, 'Table tools') }, React.createElement('input', { id: 'search' })));
@@ -100,12 +129,13 @@ test('attendance puts counts and column visibility first, and the date control l
     const html = renderToStaticMarkup(React.createElement(AttendanceViewControls, {
       activeTab, selectedDate: '2026-11-25', onDateChange() {},
       periodDate: new Date(2026, 10, 25), onPeriodChange() {},
-      periodMode: 'month', onPeriodModeChange() {}, viewMode: 'matrix', onViewModeChange() {},
+      periodMode: 'month', onPeriodModeChange() {},
     }));
     assert.equal((html.match(/data-display-control="date"/g) || []).length, 1);
     assert.match(html, /class="learning-filter-date /);
     if (activeTab === 'detailed') {
       assert.ok(html.indexOf('attendance-period-mode-month') < html.indexOf('data-display-control="date"'));
+      assert.doesNotMatch(html, /attendance-history-view|Nhật ký buổi học/);
     }
   }
 });

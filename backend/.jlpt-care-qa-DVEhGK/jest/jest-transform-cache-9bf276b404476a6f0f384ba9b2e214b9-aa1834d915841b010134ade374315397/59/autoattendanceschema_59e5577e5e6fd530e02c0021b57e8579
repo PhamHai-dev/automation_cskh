@@ -1,0 +1,12 @@
+e30dc0e2614c695b5ae327c937bc7202
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.updateAutoAttendanceSettingsSchema = void 0;
+const zod_1 = require("zod");
+exports.updateAutoAttendanceSettingsSchema = zod_1.z.object({
+    body: zod_1.z.object({
+        delay_minutes: zod_1.z.number().int().min(0).max(1440),
+        enabled: zod_1.z.boolean().optional(),
+    }),
+});
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJmaWxlIjoiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxtb2R1bGVzXFxhdXRvLWF0dGVuZGFuY2VcXGF1dG8tYXR0ZW5kYW5jZS5zY2hlbWEudHMiLCJtYXBwaW5ncyI6Ijs7O0FBQUEsNkJBQXdCO0FBRVgsUUFBQSxrQ0FBa0MsR0FBRyxPQUFDLENBQUMsTUFBTSxDQUFDO0lBQ3pELElBQUksRUFBRSxPQUFDLENBQUMsTUFBTSxDQUFDO1FBQ2IsYUFBYSxFQUFFLE9BQUMsQ0FBQyxNQUFNLEVBQUUsQ0FBQyxHQUFHLEVBQUUsQ0FBQyxHQUFHLENBQUMsQ0FBQyxDQUFDLENBQUMsR0FBRyxDQUFDLElBQUksQ0FBQztRQUNoRCxPQUFPLEVBQUUsT0FBQyxDQUFDLE9BQU8sRUFBRSxDQUFDLFFBQVEsRUFBRTtLQUNoQyxDQUFDO0NBQ0gsQ0FBQyxDQUFDIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbIkU6XFxhdXRvbWF0aW9uX2Nza2hcXGJhY2tlbmRcXHNyY1xcbW9kdWxlc1xcYXV0by1hdHRlbmRhbmNlXFxhdXRvLWF0dGVuZGFuY2Uuc2NoZW1hLnRzIl0sInNvdXJjZXNDb250ZW50IjpbImltcG9ydCB7IHogfSBmcm9tICd6b2QnO1xuXG5leHBvcnQgY29uc3QgdXBkYXRlQXV0b0F0dGVuZGFuY2VTZXR0aW5nc1NjaGVtYSA9IHoub2JqZWN0KHtcbiAgYm9keTogei5vYmplY3Qoe1xuICAgIGRlbGF5X21pbnV0ZXM6IHoubnVtYmVyKCkuaW50KCkubWluKDApLm1heCgxNDQwKSxcbiAgICBlbmFibGVkOiB6LmJvb2xlYW4oKS5vcHRpb25hbCgpLFxuICB9KSxcbn0pO1xuIl0sInZlcnNpb24iOjN9

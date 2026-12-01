@@ -1,0 +1,37 @@
+13d595618ec529b2622423369e8d86f8
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.LEGACY_CLASS_SESSION_SCALAR_SELECT = exports.LEGACY_CLASS_SCALAR_SELECT = void 0;
+/**
+ * Explicit projections for endpoints that must remain usable before the JLPT
+ * foundation migration is applied to the current database.
+ *
+ * Do not add program_type, session_type, or session_title here. The gated JLPT
+ * endpoints must use their own migrated-environment projections.
+ */
+exports.LEGACY_CLASS_SCALAR_SELECT = {
+    id: true,
+    class_code: true,
+    class_name: true,
+    level: true,
+    model_type: true,
+    attendance_source: true,
+    active: true,
+    created_at: true,
+    updated_at: true,
+};
+exports.LEGACY_CLASS_SESSION_SCALAR_SELECT = {
+    id: true,
+    class_id: true,
+    session_number: true,
+    session_date: true,
+    start_time: true,
+    end_time: true,
+    teacher_id: true,
+    status: true,
+    created_by_id: true,
+    created_at: true,
+    updated_at: true,
+    class_schedule_id: true,
+};
+//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJmaWxlIjoiRTpcXGF1dG9tYXRpb25fY3NraFxcYmFja2VuZFxcc3JjXFxzaGFyZWRcXHByaXNtYS1sZWdhY3ktc2VsZWN0cy50cyIsIm1hcHBpbmdzIjoiOzs7QUFBQTs7Ozs7O0dBTUc7QUFDVSxRQUFBLDBCQUEwQixHQUFHO0lBQ3hDLEVBQUUsRUFBRSxJQUFJO0lBQ1IsVUFBVSxFQUFFLElBQUk7SUFDaEIsVUFBVSxFQUFFLElBQUk7SUFDaEIsS0FBSyxFQUFFLElBQUk7SUFDWCxVQUFVLEVBQUUsSUFBSTtJQUNoQixpQkFBaUIsRUFBRSxJQUFJO0lBQ3ZCLE1BQU0sRUFBRSxJQUFJO0lBQ1osVUFBVSxFQUFFLElBQUk7SUFDaEIsVUFBVSxFQUFFLElBQUk7Q0FDUixDQUFDO0FBRUUsUUFBQSxrQ0FBa0MsR0FBRztJQUNoRCxFQUFFLEVBQUUsSUFBSTtJQUNSLFFBQVEsRUFBRSxJQUFJO0lBQ2QsY0FBYyxFQUFFLElBQUk7SUFDcEIsWUFBWSxFQUFFLElBQUk7SUFDbEIsVUFBVSxFQUFFLElBQUk7SUFDaEIsUUFBUSxFQUFFLElBQUk7SUFDZCxVQUFVLEVBQUUsSUFBSTtJQUNoQixNQUFNLEVBQUUsSUFBSTtJQUNaLGFBQWEsRUFBRSxJQUFJO0lBQ25CLFVBQVUsRUFBRSxJQUFJO0lBQ2hCLFVBQVUsRUFBRSxJQUFJO0lBQ2hCLGlCQUFpQixFQUFFLElBQUk7Q0FDZixDQUFDIiwibmFtZXMiOltdLCJzb3VyY2VzIjpbIkU6XFxhdXRvbWF0aW9uX2Nza2hcXGJhY2tlbmRcXHNyY1xcc2hhcmVkXFxwcmlzbWEtbGVnYWN5LXNlbGVjdHMudHMiXSwic291cmNlc0NvbnRlbnQiOlsiLyoqXG4gKiBFeHBsaWNpdCBwcm9qZWN0aW9ucyBmb3IgZW5kcG9pbnRzIHRoYXQgbXVzdCByZW1haW4gdXNhYmxlIGJlZm9yZSB0aGUgSkxQVFxuICogZm91bmRhdGlvbiBtaWdyYXRpb24gaXMgYXBwbGllZCB0byB0aGUgY3VycmVudCBkYXRhYmFzZS5cbiAqXG4gKiBEbyBub3QgYWRkIHByb2dyYW1fdHlwZSwgc2Vzc2lvbl90eXBlLCBvciBzZXNzaW9uX3RpdGxlIGhlcmUuIFRoZSBnYXRlZCBKTFBUXG4gKiBlbmRwb2ludHMgbXVzdCB1c2UgdGhlaXIgb3duIG1pZ3JhdGVkLWVudmlyb25tZW50IHByb2plY3Rpb25zLlxuICovXG5leHBvcnQgY29uc3QgTEVHQUNZX0NMQVNTX1NDQUxBUl9TRUxFQ1QgPSB7XG4gIGlkOiB0cnVlLFxuICBjbGFzc19jb2RlOiB0cnVlLFxuICBjbGFzc19uYW1lOiB0cnVlLFxuICBsZXZlbDogdHJ1ZSxcbiAgbW9kZWxfdHlwZTogdHJ1ZSxcbiAgYXR0ZW5kYW5jZV9zb3VyY2U6IHRydWUsXG4gIGFjdGl2ZTogdHJ1ZSxcbiAgY3JlYXRlZF9hdDogdHJ1ZSxcbiAgdXBkYXRlZF9hdDogdHJ1ZSxcbn0gYXMgY29uc3Q7XG5cbmV4cG9ydCBjb25zdCBMRUdBQ1lfQ0xBU1NfU0VTU0lPTl9TQ0FMQVJfU0VMRUNUID0ge1xuICBpZDogdHJ1ZSxcbiAgY2xhc3NfaWQ6IHRydWUsXG4gIHNlc3Npb25fbnVtYmVyOiB0cnVlLFxuICBzZXNzaW9uX2RhdGU6IHRydWUsXG4gIHN0YXJ0X3RpbWU6IHRydWUsXG4gIGVuZF90aW1lOiB0cnVlLFxuICB0ZWFjaGVyX2lkOiB0cnVlLFxuICBzdGF0dXM6IHRydWUsXG4gIGNyZWF0ZWRfYnlfaWQ6IHRydWUsXG4gIGNyZWF0ZWRfYXQ6IHRydWUsXG4gIHVwZGF0ZWRfYXQ6IHRydWUsXG4gIGNsYXNzX3NjaGVkdWxlX2lkOiB0cnVlLFxufSBhcyBjb25zdDtcclxuIl0sInZlcnNpb24iOjN9

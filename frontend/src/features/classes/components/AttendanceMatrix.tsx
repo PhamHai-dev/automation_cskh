@@ -20,8 +20,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { JlptLearningColumns, JlptLearningHeaders, JlptLearningProvider } from './JlptLearningColumns';
 import { AttendanceSessionDrawer } from './AttendanceSessionDrawer';
 import {
-  MonthlyEmptyDateCell,
-  MonthlySessionBadge,
+  MonthlyAttendanceCell,
   AttendanceMatrixLegendBar,
   classifySessionAttendance,
   MatrixCellFilter,
@@ -113,8 +112,6 @@ export interface AttendanceMatrixProps {
   onCurrentPeriodDateChange?: (date: Date) => void;
   detailedFilterMode?: 'week' | 'month';
   onDetailedFilterModeChange?: (mode: 'week' | 'month') => void;
-  detailedViewMode?: 'matrix' | 'log';
-  onDetailedViewModeChange?: (mode: 'matrix' | 'log') => void;
   onlyDaysWithSessions?: boolean;
   onOnlyDaysWithSessionsChange?: (val: boolean) => void;
   selectedEnrollmentIds?: Set<number>;
@@ -238,8 +235,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   onCurrentPeriodDateChange,
   detailedFilterMode: controlledDetailedFilterMode,
   onDetailedFilterModeChange,
-  detailedViewMode: controlledDetailedViewMode,
-  onDetailedViewModeChange,
   onlyDaysWithSessions: controlledOnlyDaysWithSessions,
   onOnlyDaysWithSessionsChange: _onOnlyDaysWithSessionsChange,
   selectedEnrollmentIds: controlledSelectedEnrollmentIds,
@@ -310,14 +305,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   const setFilterMode = (next: 'month' | 'week') => {
     setInternalFilterMode(next);
     onDetailedFilterModeChange?.(next);
-  };
-
-  // Tab 2: chế độ xem Bảng tháng ('matrix') hoặc Nhật ký buổi học ('log')
-  const [internalDetailedViewMode, setInternalDetailedViewMode] = useState<'matrix' | 'log'>('matrix');
-  const detailedViewMode = controlledDetailedViewMode ?? internalDetailedViewMode;
-  const setDetailedViewMode = (next: 'matrix' | 'log') => {
-    setInternalDetailedViewMode(next);
-    onDetailedViewModeChange?.(next);
   };
 
   // Tab 2: chỉ hiện những ngày có buổi học phát sinh trong kỳ
@@ -462,7 +449,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     if (!serverPagination) {
       setInternalPage(1);
     }
-  }, [activeTab, detailedViewMode, onlyStudentsWithDaySchedule, quickDate, students.length, serverPagination]);
+  }, [activeTab, onlyStudentsWithDaySchedule, quickDate, students.length, serverPagination]);
 
   useEffect(() => {
     if (!activeInlinePickerKey) return;
@@ -644,48 +631,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     });
     return map;
   }, [rawAttendanceMap, activeSide]);
-
-  // Tab 2: Danh sách Nhật ký buổi học trong kỳ (xếp mới nhất lên đầu)
-  const periodSessionLogs = useMemo(() => {
-    const periodDateSet = new Set(datesList.map((d) => toDateString(d)));
-    const rows: Array<{
-      key: string;
-      student: StudentRow;
-      session: ClassSession;
-      dateStr: string;
-      caNumber: number;
-      att: Attendance | undefined;
-    }> = [];
-
-    students.forEach((st) => {
-      if (st.enrollment_class_id <= 0) return;
-      datesList.forEach((d) => {
-        const dStr = toDateString(d);
-        if (!periodDateSet.has(dStr)) return;
-        const daySessions = getSessionsForCell(st.enrollment_class_id, dStr);
-        daySessions.forEach((sess, idx) => {
-          const att = rawAttendanceMap.get(`${st.enrollment_class_id}_session_${sess.id}`);
-          rows.push({
-            key: `${st.enrollment_class_id}_session_${sess.id}`,
-            student: st,
-            session: sess,
-            dateStr: dStr,
-            caNumber: idx + 1,
-            att,
-          });
-        });
-      });
-    });
-
-    return rows.sort(
-      (a, b) =>
-        b.dateStr.localeCompare(a.dateStr) ||
-        b.caNumber - a.caNumber ||
-        a.student.full_name.localeCompare(b.student.full_name)
-    );
-  }, [students, datesList, sessionsByClassAndDate, rawAttendanceMap]);
-
-
 
   // Clean up clearedKeys when attendances updates from server
   React.useEffect(() => {
@@ -1926,14 +1871,12 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     const counts: AttendanceLegendCounts = {
       conflict: 0,
       pendingOneSide: 0,
-      sessionUnmarked: 0,
       matched: 0,
       adminResolved: 0,
     };
     const matchingStudentIdsByFilter: Record<Exclude<MatrixCellFilter, 'ALL'>, Set<number>> = {
       CONFLICT: new Set<number>(),
       PENDING_ONE_SIDE: new Set<number>(),
-      SESSION_UNMARKED: new Set<number>(),
       MATCHED: new Set<number>(),
       ADMIN_RESOLVED: new Set<number>(),
     };
@@ -1952,9 +1895,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           } else if (classified.category === 'PENDING_ONE_SIDE') {
             counts.pendingOneSide++;
             matchingStudentIdsByFilter.PENDING_ONE_SIDE.add(st.enrollment_class_id);
-          } else if (classified.category === 'SESSION_UNMARKED') {
-            counts.sessionUnmarked++;
-            matchingStudentIdsByFilter.SESSION_UNMARKED.add(st.enrollment_class_id);
           } else if (classified.category === 'MATCHED') {
             counts.matched++;
             matchingStudentIdsByFilter.MATCHED.add(st.enrollment_class_id);
@@ -2007,77 +1947,20 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     return `Tháng ${month} / ${year}`;
   }, [currentDate, filterMode, datesList]);
 
-  // Tab 2 (Bảng tháng): hiển thị phân biệt rõ 7 trạng thái quy trình (Chưa tạo ca / Đã mở ca chưa chấm / Mới 1 bên chấm / Hai bên lệch / Đã khớp / Admin chốt / Có ghi chú).
   const renderMatrixDateCell = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
       return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
-    const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
-    const formattedDateLabel = new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN');
-
-    if (daySessions.length === 0) {
-      return (
-        <MonthlyEmptyDateCell
-          id={`attendance-cell-${st.enrollment_class_id}-${dateStr}`}
-          studentName={st.full_name}
-          dateLabel={formattedDateLabel}
-          readonly={isTeacherOnly && activeTab === 'detailed'}
-          onClick={() => {
-            if (isTeacherOnly && activeTab === 'detailed') return;
-            if (st.is_readonly_for_cs) return;
-            openDrawer(st, dateStr, 1, true);
-          }}
-        />
-      );
-    }
-
-    const nextSessionNumber = daySessions.length + 1;
-
     return (
-      <div
+      <MonthlyAttendanceCell
         id={`attendance-cell-${st.enrollment_class_id}-${dateStr}`}
-        className="group/cell flex min-h-9 w-full min-w-[64px] flex-wrap items-center justify-center gap-1 px-1 py-1"
-      >
-        {daySessions.map((session, index) => {
-          const sessionNumber = index + 1;
-          const rawAtt = rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`);
-          return (
-            <MonthlySessionBadge
-              id={`attendance-badge-${st.enrollment_class_id}-${dateStr}-${sessionNumber}`}
-              key={session.id}
-              session={session}
-              sessionNumber={sessionNumber}
-              totalSessionsInDay={daySessions.length}
-              att={rawAtt}
-              studentName={st.full_name}
-              dateLabel={formattedDateLabel}
-              teacherOnlyView={isTeacherOnly && activeTab === 'detailed'}
-              onClick={() => openDrawer(st, dateStr, sessionNumber)}
-            />
-          );
-        })}
-
-        {!(isTeacherOnly && activeTab === 'detailed') && (
-          <button
-            id={`attendance-add-session-${st.enrollment_class_id}-${dateStr}`}
-            type="button"
-            disabled={Boolean(st.is_readonly_for_cs)}
-            onClick={() => {
-              if (st.is_readonly_for_cs) return;
-              openDrawer(st, dateStr, nextSessionNumber, true);
-            }}
-            aria-label={`Thêm Ca ${nextSessionNumber} cho ${st.full_name} ngày ${formattedDateLabel}`}
-            title={
-              st.is_readonly_for_cs
-                ? 'Chế độ Chỉ xem (không được thêm ca)'
-                : `Thêm ca tiếp theo (Ca ${nextSessionNumber})`
-            }
-            className="inline-flex h-6 w-5 items-center justify-center rounded-md border border-dashed border-primary/50 text-xs font-extrabold text-primary opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            +
-          </button>
-        )}
-      </div>
+        sessions={getSessionsForCell(st.enrollment_class_id, dateStr)}
+        getAttendance={(session) => rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`)}
+        studentName={st.full_name}
+        dateLabel={new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN')}
+        teacherOnlyView={isTeacherOnly}
+        onOpenSession={(sessionNumber) => openDrawer(st, dateStr, sessionNumber)}
+      />
     );
   };
 
@@ -2681,36 +2564,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
           {!externalViewControls && activeTab === 'detailed' && (
             <div className="flex flex-wrap items-center gap-2">
-              {/* Bộ chọn kiểu xem Tab 2: Bảng tháng | Nhật ký bài học */}
-              <div
-                className="inline-flex h-9 items-center p-1 bg-surface-muted rounded-xl border border-border/90 gap-1 text-xs font-semibold"
-                role="tablist"
-                aria-label="Chọn kiểu hiển thị Lịch sử & Bảng tháng"
-              >
-                <button
-                  type="button"
-                  onClick={() => setDetailedViewMode('matrix')}
-                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                    detailedViewMode === 'matrix'
-                      ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'bg-surface/60 text-text-secondary hover:bg-surface hover:text-text-primary'
-                  }`}
-                >
-                  Bảng tháng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDetailedViewMode('log')}
-                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                    detailedViewMode === 'log'
-                      ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'bg-surface/60 text-text-secondary hover:bg-surface hover:text-text-primary'
-                  }`}
-                >
-                  Nhật ký buổi học
-                </button>
-              </div>
-
               {/* Filter Mode: Theo tuần | Theo tháng */}
               <div
                 className="inline-flex h-9 items-center p-1 bg-surface-muted rounded-xl border border-border/90 gap-1 text-xs font-semibold"
@@ -3455,172 +3308,8 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* TAB 2: CHI TIẾT MA TRẬN THEO THÁNG HOẶC NHẬT KÝ BUỔI HỌC                  */}
-      {/* ========================================================================= */}
-      {activeTab === 'detailed' && detailedViewMode === 'log' && (
-        <div className="w-full overflow-x-auto">
-          <table data-table="native" className="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap w-28">Ngày học</th>
-                <th scope="col" className="px-2.5 py-3 border-r border-border/60 text-center whitespace-nowrap w-16">Ca</th>
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">Học viên</th>
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[130px]">Lớp học</th>
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">Giáo viên</th>
-                {isTeacherOnly ? (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[145px]">Trạng thái của tôi</th>
-                ) : (
-                  <>
-                    <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh GV</th>
-                    <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh CSKH</th>
-                    <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px]">Trạng thái chốt</th>
-                  </>
-                )}
-                <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[200px]">Bài học &amp; Ghi chú GV</th>
-                <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[180px]">Ghi chú CSKH</th>
-                <th scope="col" className="px-3 py-3 text-center whitespace-nowrap w-24">Chi tiết</th>
-              </tr>
-            </thead>
-            <tbody>
-              {periodSessionLogs.length === 0 ? (
-                <tr>
-                  <td data-align="center" data-wrap="normal" colSpan={isTeacherOnly ? 9 : 11} className="text-center py-10 text-text-muted">
-                    Chưa có buổi học nào phát sinh trong kỳ {viewTitle}.
-                  </td>
-                </tr>
-              ) : (
-                periodSessionLogs
-                  .slice((page - 1) * pageSize, page * pageSize)
-                  .map((row, idx) => {
-                  const { student: st, dateStr, caNumber, att } = row;
-                  const classified = classifySessionAttendance(att);
-                  const tCfg = classified.teacherStatus ? STATUS_CONFIG[classified.teacherStatus] : null;
-                  const csCfg = classified.csStatus ? STATUS_CONFIG[classified.csStatus] : null;
-                  const finalCfg = classified.finalStatus ? STATUS_CONFIG[classified.finalStatus] : null;
-                  const dObj = new Date(`${dateStr}T00:00:00`);
-                  return (
-                    <tr
-                      key={row.key}
-                      className={`border-b border-border/60 hover:bg-surface-subtle/80 transition-colors ${
-                        idx % 2 === 1 ? 'bg-surface-subtle/30' : 'bg-surface'
-                      }`}
-                    >
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap font-bold text-text-primary">
-                        <span>{DAY_OF_WEEK_NAMES[dObj.getDay()]}</span>{' '}
-                        <span>{dObj.toLocaleDateString('vi-VN')}</span>
-                      </td>
-                      <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center whitespace-nowrap font-bold text-text-secondary">
-                        Ca {caNumber}
-                      </td>
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
-                        <div className="font-bold text-text-primary">{st.full_name}</div>
-                        <div className="font-mono text-[10px] text-text-muted">{st.external_id || `HV_${st.student_id}`}</div>
-                      </td>
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap font-semibold text-text-primary">
-                        {st.class_name}
-                      </td>
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap text-text-secondary">
-                        {st.teacher_name || '—'}
-                      </td>
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                        {tCfg ? (
-                          <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${tCfg.bg.replace(/\s*hover:\S+/g, '')} ${tCfg.text} ${tCfg.border}`}>
-                            {tCfg.short} · {tCfg.label}
-                          </span>
-                        ) : (
-                          <span className="inline-flex h-6 items-center rounded-md border border-dashed border-slate-300 bg-slate-50 px-2 text-[10px] font-bold text-slate-500">–</span>
-                        )}
-                      </td>
-                      {!isTeacherOnly && (
-                        <>
-                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                            {csCfg ? (
-                              <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${csCfg.bg.replace(/\s*hover:\S+/g, '')} ${csCfg.text} ${csCfg.border}`}>
-                                {csCfg.short} · {csCfg.label}
-                              </span>
-                            ) : (
-                              <span className="text-text-muted">—</span>
-                            )}
-                          </td>
-                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
-                            {classified.category === 'ADMIN_RESOLVED' && finalCfg ? (
-                              <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ring-1 ring-violet-500/70 ${finalCfg.bg.replace(/\s*hover:\S+/g, '')} ${finalCfg.text} ${finalCfg.border}`}>
-                                ✓ {finalCfg.short} · Admin đã chốt
-                              </span>
-                            ) : classified.category === 'CONFLICT' ? (
-                              <span className="inline-flex h-6 items-center rounded-md border-2 border-rose-500 bg-rose-50 px-2 text-[10px] font-extrabold text-rose-800">
-                                Lệch (GV: {tCfg?.short || '?'} ≠ CSKH: {csCfg?.short || '?'})
-                              </span>
-                            ) : classified.category === 'MATCHED' && finalCfg ? (
-                              <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${finalCfg.bg.replace(/\s*hover:\S+/g, '')} ${finalCfg.text} ${finalCfg.border}`}>
-                                {finalCfg.short} · Đã khớp
-                              </span>
-                            ) : classified.category === 'PENDING_ONE_SIDE' ? (
-                              <span className="inline-flex h-6 items-center rounded-md border border-dashed border-amber-400 bg-amber-50 px-2 text-[10px] font-bold text-amber-800">
-                                {classified.provisionalSide === 'GV'
-                                  ? `Mới GV chấm (${tCfg?.short}) · Chờ CSKH`
-                                  : `Mới CSKH chấm (${csCfg?.short}) · Chờ GV`}
-                              </span>
-                            ) : (
-                              <span className="inline-flex h-6 items-center rounded-md border border-dashed border-slate-400 bg-slate-50 px-2 text-[10px] font-bold text-slate-600">
-                                ? · Đã mở ca, chưa chấm
-                              </span>
-                            )}
-                          </td>
-                        </>
-                      )}
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60">
-                        {att?.lesson_topic || att?.teacher_note ? (
-                          <div className="space-y-0.5">
-                            {att.lesson_topic && (
-                              <div className="font-semibold text-teal-800">{att.lesson_topic}</div>
-                            )}
-                            {att.teacher_note && (
-                              <div className="italic text-text-secondary">"{att.teacher_note}"</div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-text-muted">—</span>
-                        )}
-                      </td>
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60">
-                        {att?.cs_note ? (
-                          <span className="italic text-text-secondary">"{att.cs_note}"</span>
-                        ) : (
-                          <span className="text-text-muted">—</span>
-                        )}
-                      </td>
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openDrawer(st, dateStr, caNumber, false)}
-                          className="inline-flex h-7 items-center rounded-lg border border-border bg-surface px-2.5 text-xs font-bold text-primary transition hover:border-primary hover:bg-primary-soft"
-                        >
-                          Chi tiết
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {activeTab === 'detailed' && detailedViewMode === 'matrix' && (
+      {activeTab === 'detailed' && (
         <div>
-          {!isTeacherOnly && (
-            <AttendanceMatrixLegendBar
-              activeFilter={matrixCellFilter}
-              onFilterChange={(f) => {
-                setMatrixCellFilter(f);
-                setPage(1);
-              }}
-              counts={matrixLegendStats.counts}
-            />
-          )}
           <div className="w-full overflow-x-auto">
           <table data-table="native" className="w-full text-xs text-left border-collapse">
             <thead>
@@ -4021,6 +3710,16 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             </tbody>
           </table>
           </div>
+          {!isTeacherOnly && (
+            <AttendanceMatrixLegendBar
+              activeFilter={matrixCellFilter}
+              onFilterChange={(f) => {
+                setMatrixCellFilter(f);
+                setPage(1);
+              }}
+              counts={matrixLegendStats.counts}
+            />
+          )}
         </div>
       )}
 
@@ -4323,15 +4022,12 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
       {/* Legend & Pagination Footer */}
       {(() => {
-        const isLogView = activeTab === 'detailed' && detailedViewMode === 'log';
         const effectivePageSize = pageSize;
-        const totalRows = isLogView
-          ? periodSessionLogs.length
-          : serverPagination
+        const totalRows = serverPagination
           ? (externalTotalCount ?? students.length)
           : activeTab === 'quick'
           ? quickVisibleStudents.length
-          : activeTab === 'detailed' && detailedViewMode === 'matrix'
+          : activeTab === 'detailed'
           ? matrixFilteredStudents.length
           : students.length;
         const totalPages = Math.max(1, Math.ceil(totalRows / effectivePageSize));
@@ -4341,19 +4037,21 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
         return (
           <div className="p-3.5 px-4 border-t border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-4 text-xs text-text-secondary">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-bold text-text-primary">Chú thích mã:</span>
-              {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
-                <div key={key} className="flex items-center gap-1.5">
-                  <span
-                    className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg} ${opt.text} ${opt.border}`}
-                  >
-                    {key === 'ATTENDED' ? '1' : opt.short}
-                  </span>
-                  <span>{opt.label}</span>
-                </div>
-              ))}
-            </div>
+            {activeTab !== 'detailed' && (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-bold text-text-primary">Chú thích mã:</span>
+                {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
+                  <div key={key} className="flex items-center gap-1.5">
+                    <span
+                      className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg} ${opt.text} ${opt.border}`}
+                    >
+                      {key === 'ATTENDED' ? '1' : opt.short}
+                    </span>
+                    <span>{opt.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {totalRows > 0 && (
               <div className="ml-auto flex flex-wrap items-center gap-3">

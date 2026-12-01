@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import { CareGroupRulesButton } from '../components/CareGroupRulesDialog';
 import { Select } from '../../../components/ui/Select';
 import { Badge } from '../../../components/ui/Badge';
@@ -95,7 +96,7 @@ export const OmnichannelStudentLinksPage: React.FC<{ initialTab?: string }> = ({
     return 'ALL';
   });
   const [searchQuery, setSearchQuery] = useState('');
-  const [programFilter, setProgramFilter] = useState('ALL');
+  const [programFilter, setProgramFilter] = useState<ProgramFilter>(DEFAULT_PROGRAM_FILTER);
   const [selectedCsFilter, setSelectedCsFilter] = useState<string>('ALL');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -577,7 +578,7 @@ export const OmnichannelStudentLinksPage: React.FC<{ initialTab?: string }> = ({
       if (filterTab === 'UNLINKED_LINE' && s.lineLinked) return false;
 
       // CS dropdown filter
-      if (programFilter !== 'ALL' && s.program_type !== programFilter) return false;
+      if (s.program_type !== programFilter) return false;
       if (selectedCsFilter !== 'ALL' && s.cs_display !== selectedCsFilter) {
         return false;
       }
@@ -840,7 +841,7 @@ export const OmnichannelStudentLinksPage: React.FC<{ initialTab?: string }> = ({
             </div>
 
             <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:w-auto">
-              <Select label="Chương trình" value={programFilter} onChange={e => setProgramFilter(e.target.value)} options={[{value:'ALL',label:'Tất cả chương trình'},{value:'KAIWA',label:'Kaiwa'},{value:'JLPT',label:'JLPT'}]} />
+              <Select label="Chương trình" value={programFilter} onChange={event => setProgramFilter(event.target.value as ProgramFilter)} options={[{ value: 'KAIWA', label: 'Kaiwa' }, { value: 'JLPT', label: 'JLPT' }]} />
               <Select label="Nhân viên CVHT" value={selectedCsFilter} onChange={e => setSelectedCsFilter(e.target.value)} options={[{value:'ALL',label:'Tất cả nhân viên CVHT'},...csOptions.map(cs=>({value:cs,label:cs}))]} />
             </div>
           </div>

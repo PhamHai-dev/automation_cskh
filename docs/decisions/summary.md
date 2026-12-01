@@ -79,3 +79,8 @@ Dùng cùng dropdown sáu trạng thái và `-` cho các vai trò trong hai ch�
 ## JLPT legacy partial-sync — 2026-11-30
 
 User xác nhận giữ đúng plan: đồng bộ các mục hợp lệ đã chọn; lỗi mapping/giá trị đã định vị loại phạm vi liên quan, đích trùng loại mọi bản trùng. Lỗi cấu trúc/định danh không thể định vị an toàn vẫn chặn nguồn. Không biến lỗi nguồn thành ô trống để xóa Web; lịch sử phải ghi mục lỗi bị loại và partial outcome. Không đổi blank-as-keep của upload độc lập.
+
+## Phạm vi nguồn đồng bộ học viên và chăm sóc — 2026-12-01
+
+- Dữ liệu học viên JLPT lấy cột `A:X` của `Data JLPT_Inhouse` và tra số buổi theo mã khóa trong `Setting`. Nội dung chăm sóc JLPT là luồng riêng lấy `Y:AZ`, dùng cột định danh để khớp ghi danh JLPT hiện có. Chăm sóc Kaiwa giữ nguồn `1.Chăm sóc` theo xác nhận của người dùng.
+- Chỉ hai nguồn tổng học viên JLPT/Kaiwa có link Google Sheets mới được bật chạy theo lịch. Các nguồn khác, gồm NKHT, chạy thủ công.

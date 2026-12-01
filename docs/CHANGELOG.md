@@ -1,5 +1,25 @@
 # Project Changelog
 
+## 2026-12-01 — Tách hồ sơ và nội dung chăm sóc JLPT
+
+- Hồ sơ JLPT đồng bộ `A:X` và tra số buổi trong `Setting`. Luồng Nội dung chăm sóc JLPT cập nhật `Y:AZ` cho ghi danh JLPT đã khớp qua xem trước và xác nhận. Nguồn chăm sóc Kaiwa tiếp tục dùng `1.Chăm sóc`.
+- Chỉ nguồn tổng học viên Kaiwa/JLPT có link Google Sheets hỗ trợ chạy tự động. Bảng và hộp cấu hình hiển thị chế độ thủ công cho các nguồn còn lại.
+
+## 2026-12-01 — Lọc bảng theo một chương trình
+
+- Học viên, Lớp học/Điểm danh, Học viên của tôi, Đối soát điểm danh, Nhiệm vụ chăm sóc, Liên kết học viên và Đồng bộ dữ liệu chọn Kaiwa hoặc JLPT. Kaiwa là mặc định. Xóa bộ lọc giữ chương trình đang chọn.
+- Danh sách lớp lọc theo chương trình đã gán trên lớp trước phân trang.
+
+## 2026-12-01 — Hiển thị tab trong nguồn đồng bộ
+
+- Cột Kết nối hiển thị file Excel hoặc link Google Sheets kèm các tab theo luồng và hỗ trợ tìm theo tên tab. Hộp thoại cấu hình đưa tab dữ liệu và tab cấu hình khóa học JLPT cạnh trường file nguồn.
+- Luồng Nhật ký học tập JLPT hiển thị `NKHT N2` đến `NKHT N5`, `Info` và tab lịch theo năm đồng bộ.
+
+## 2026-12-01 — Thu gọn Lịch sử & Bảng tháng
+
+- Bỏ Nhật ký buổi học và dòng chú giải Mã kết quả. Chuyển Trạng thái ô điểm danh xuống dưới bảng và giữ các mục đối soát.
+- Dùng một dấu `–` cho ô chưa có kết quả, giữ mã đã chấm và quyền xem ghi chú.
+
 ## 2026-12-01 — JLPT legacy sync/backup, Phase 4 hardening
 
 - Thêm trusted local-artifact reimport bằng checksum, kiểm tra lại config/Info/lịch/ca/KT riêng; không tin ID trong workbook hoặc tên file. Upload giữ blank-as-keep, không destructive null restore.

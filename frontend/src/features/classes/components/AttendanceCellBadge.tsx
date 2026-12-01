@@ -13,7 +13,6 @@ export type MatrixCellFilter =
   | 'ALL'
   | 'CONFLICT'
   | 'PENDING_ONE_SIDE'
-  | 'SESSION_UNMARKED'
   | 'MATCHED'
   | 'ADMIN_RESOLVED';
 
@@ -205,10 +204,8 @@ export function classifySessionAttendance(
     teacherStatus: undefined,
     csStatus: undefined,
     hasNote,
-    badgeText: '?',
-    workflowSummary: hasNote
-      ? 'Đã mở ca (có bài học/ghi chú) — Cả GV & CSKH đều chưa điểm danh'
-      : 'Đã mở ca học — Cả GV & CSKH đều chưa điểm danh',
+    badgeText: '–',
+    workflowSummary: 'Chưa điểm danh',
   };
 }
 
@@ -251,51 +248,63 @@ export function buildSessionBadgeTooltip(params: {
   return lines.join('\n');
 }
 
-export interface MonthlyEmptyDateCellProps {
+interface MonthlyAttendanceCellProps {
   id?: string;
+  sessions: ClassSession[];
+  getAttendance: (session: ClassSession) => Attendance | undefined;
   studentName: string;
   dateLabel: string;
-  onClick: () => void;
-  readonly?: boolean;
+  onOpenSession: (sessionNumber: number) => void;
+  teacherOnlyView?: boolean;
 }
 
-export const MonthlyEmptyDateCell: React.FC<MonthlyEmptyDateCellProps> = ({
+export const MonthlyAttendanceCell: React.FC<MonthlyAttendanceCellProps> = ({
   id,
+  sessions,
+  getAttendance,
   studentName,
   dateLabel,
-  onClick,
-  readonly = false,
+  onOpenSession,
+  teacherOnlyView = false,
 }) => {
-  if (readonly) {
-    return (
-      <div
-        id={id}
-        className="flex min-h-9 w-full min-w-[56px] items-center justify-center px-1 py-1 text-xs font-bold text-slate-300"
-        title={`Ngày ${dateLabel}: Không có buổi học`}
-        aria-label={`${studentName} ngày ${dateLabel}: Không có buổi học`}
-      >
-        ·
-      </div>
-    );
-  }
+  const entries = sessions.map((session, index) => {
+    const att = getAttendance(session);
+    const classified = classifySessionAttendance(att);
+    return {
+      session,
+      sessionNumber: index + 1,
+      att,
+      hasNote: classified.hasNote,
+      marked: teacherOnlyView ? Boolean(att?.teacher_status) : classified.category !== 'SESSION_UNMARKED',
+    };
+  });
+  const marked = entries.filter((entry) => entry.marked);
+  const noteEntry = marked.length === 0 ? entries.find((entry) => entry.hasNote) : undefined;
+  const displayed = noteEntry ? [noteEntry] : marked;
+
   return (
-    <div className="flex min-h-9 w-full min-w-[56px] items-center justify-center px-1 py-1">
-      <button
-        id={id}
-        type="button"
-        onClick={onClick}
-        aria-label={`Tạo và điểm danh Ca 1 cho ${studentName} ngày ${dateLabel}`}
-        title={`Ngày ${dateLabel}: Chưa tạo ca học — Nhấn để mở & điểm danh Ca 1`}
-        className="group/empty inline-flex h-6 min-w-6 items-center justify-center rounded-md border border-transparent bg-transparent px-2 text-xs font-bold text-slate-300 transition hover:border-dashed hover:border-primary/60 hover:bg-primary-soft/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-      >
-        <span className="group-hover/empty:hidden">·</span>
-        <span className="hidden group-hover/empty:inline text-[11px] font-extrabold">+</span>
-      </button>
+    <div id={id} className="flex min-h-9 w-full min-w-[64px] flex-wrap items-center justify-center gap-1 px-1 py-1">
+      {displayed.length === 0 ? (
+        <span className="text-xs font-bold text-text-muted" role="img" title="Chưa điểm danh" aria-label="Chưa điểm danh">–</span>
+      ) : displayed.map(({ session, sessionNumber, att }) => (
+        <MonthlySessionBadge
+          key={session.id}
+          id={id ? `${id}-ca-${sessionNumber}` : undefined}
+          session={session}
+          sessionNumber={sessionNumber}
+          totalSessionsInDay={noteEntry ? 1 : sessions.length}
+          att={att}
+          studentName={studentName}
+          dateLabel={dateLabel}
+          teacherOnlyView={teacherOnlyView}
+          onClick={() => onOpenSession(sessionNumber)}
+        />
+      ))}
     </div>
   );
 };
 
-export interface MonthlySessionBadgeProps {
+interface MonthlySessionBadgeProps {
   id?: string;
   session: ClassSession;
   sessionNumber: number;
@@ -307,7 +316,7 @@ export interface MonthlySessionBadgeProps {
   teacherOnlyView?: boolean;
 }
 
-export const MonthlySessionBadge: React.FC<MonthlySessionBadgeProps> = ({
+const MonthlySessionBadge: React.FC<MonthlySessionBadgeProps> = ({
   id,
   session,
   sessionNumber,
@@ -346,7 +355,7 @@ export const MonthlySessionBadge: React.FC<MonthlySessionBadgeProps> = ({
   if (teacherOnlyView) {
     styleClasses = teacherCfg
       ? `${teacherCfg.solidBg} ${teacherCfg.solidText} ${teacherCfg.solidBorder}`
-      : 'border-dashed border-slate-400 bg-slate-50 text-slate-600 font-bold';
+      : 'border-transparent text-text-muted font-bold hover:bg-surface-muted';
   } else if (classified?.category === 'ADMIN_RESOLVED' && classified.finalStatus) {
     const cfg = ATTENDANCE_CODE_CONFIG[classified.finalStatus];
     styleClasses = `${cfg.solidBg} ${cfg.solidText} ${cfg.solidBorder} ring-1 ring-violet-500/70`;
@@ -361,7 +370,7 @@ export const MonthlySessionBadge: React.FC<MonthlySessionBadgeProps> = ({
     styleClasses = `${cfg.dashedBg} ${cfg.dashedText} ${cfg.dashedBorder}`;
   } else {
     styleClasses =
-      'border-dashed border-slate-400 bg-surface-subtle hover:bg-surface-muted text-text-secondary font-bold';
+      'border-transparent text-text-muted font-bold hover:bg-surface-muted';
   }
 
   return (
@@ -407,7 +416,6 @@ export const MonthlySessionBadge: React.FC<MonthlySessionBadgeProps> = ({
 export interface AttendanceLegendCounts {
   conflict: number;
   pendingOneSide: number;
-  sessionUnmarked: number;
   matched: number;
   adminResolved: number;
 }
@@ -435,17 +443,6 @@ export const AttendanceMatrixLegendBar: React.FC<AttendanceMatrixLegendBarProps>
       label: 'Tất cả',
       preview: null,
       desc: 'Hiển thị toàn bộ học viên / lớp học',
-    },
-    {
-      key: 'SESSION_UNMARKED',
-      label: 'Đã mở ca, chưa chấm',
-      count: counts?.sessionUnmarked,
-      preview: (
-        <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded border border-dashed border-slate-400 bg-surface-subtle px-1 text-[10px] font-bold text-text-secondary">
-          ?
-        </span>
-      ),
-      desc: 'Đã có ca học trên hệ thống nhưng cả Giáo viên và CSKH đều chưa điểm danh',
     },
     {
       key: 'PENDING_ONE_SIDE',
@@ -496,104 +493,64 @@ export const AttendanceMatrixLegendBar: React.FC<AttendanceMatrixLegendBarProps>
     },
   ];
 
+  const Item = onFilterChange ? 'button' : 'span';
+
   return (
-    <div className="px-4 py-2.5 bg-surface-subtle/90 border-b border-border/80 flex flex-col gap-2 text-xs">
-      {/* Row 1: Workflow States + Interactive Filter */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-bold text-text-secondary mr-1">
-            Trạng thái ô điểm danh:
-          </span>
+    <div className="flex flex-wrap items-center gap-1.5 border-t border-border/80 bg-surface-subtle/90 px-4 py-2.5 text-xs">
+      <span className="text-[11px] font-bold text-text-secondary mr-1">
+        Trạng thái ô điểm danh:
+      </span>
 
-          {/* Non-filterable static cue for No Session */}
-          <span
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary"
-            title="Ngày chưa có ca học nào được mở. Rê chuột vào ô và bấm (+) để tạo Ca 1 mới."
+      {filterItems.filter((item) => onFilterChange || item.key !== 'ALL').map((item) => {
+        const isActive = activeFilter === item.key;
+        return (
+          <Item
+            key={item.key}
+            type={onFilterChange ? 'button' : undefined}
+            aria-pressed={onFilterChange ? isActive : undefined}
+            onClick={onFilterChange ? () => onFilterChange(isActive ? 'ALL' : item.key) : undefined}
+            title={
+              onFilterChange
+                ? `${item.desc} — Nhấn để lọc nhanh`
+                : item.desc
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+              isActive
+                ? 'border-primary bg-primary/10 text-primary shadow-2xs ring-1 ring-primary/30'
+                : 'border-border bg-surface text-text-secondary'
+            } ${onFilterChange ? 'cursor-pointer hover:border-border-strong hover:bg-surface-muted/70' : ''}`}
           >
-            <span className="inline-flex h-4 w-4 items-center justify-center rounded border border-border text-text-muted font-bold">
-              ·
-            </span>
-            <span>Chưa tạo ca</span>
-          </span>
-
-          {filterItems.map((item) => {
-            const isActive = activeFilter === item.key;
-            const clickable = Boolean(onFilterChange);
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() =>
-                  onFilterChange?.(
-                    isActive && item.key !== 'ALL' ? 'ALL' : item.key,
-                  )
-                }
-                title={
-                  clickable
-                    ? `${item.desc} — Nhấn để lọc nhanh`
-                    : item.desc
-                }
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                  isActive
-                    ? 'border-primary bg-primary/10 text-primary shadow-2xs ring-1 ring-primary/30'
-                    : 'border-border bg-surface text-text-secondary hover:border-border-strong hover:bg-surface-muted/70'
-                } ${clickable ? 'cursor-pointer' : 'cursor-default'}`}
-              >
-                {item.preview}
-                <span>{item.label}</span>
-                {typeof item.count === 'number' && (
-                  <span
-                    className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
-                      item.key === 'CONFLICT' && item.count > 0
-                        ? 'bg-rose-600 text-white'
-                        : item.key === 'PENDING_ONE_SIDE' && item.count > 0
-                        ? 'bg-amber-500 text-white'
-                        : item.key === 'SESSION_UNMARKED' && item.count > 0
-                        ? 'bg-slate-600 text-white'
-                        : 'bg-surface-muted text-text-secondary'
-                    }`}
-                  >
-                    {item.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-
-          {/* Note dot cue */}
-          <span
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary"
-            title="Ca học có nhập Nội dung bài học hoặc Ghi chú của Giáo viên / CSKH (rê chuột lên ô để xem nhanh)"
-          >
-            <span className="relative inline-flex h-4 w-5 items-center justify-center rounded border border-border-strong bg-surface-muted text-[9px] font-bold text-text-secondary">
-              1
-              <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-white bg-indigo-600" />
-            </span>
-            <FileText className="h-3 w-3 text-indigo-600" />
-            <span>Có bài học / ghi chú</span>
-          </span>
-        </div>
-
-        {/* Row 2 / Right side: 6 Attendance Codes */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-bold text-text-muted mr-0.5">Mã kết quả:</span>
-          {(Object.entries(ATTENDANCE_CODE_CONFIG) as Array<
-            [AttendanceStatus, (typeof ATTENDANCE_CODE_CONFIG)[AttendanceStatus]]
-          >).map(([key, cfg]) => (
-            <span
-              key={key}
-              className="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-1.5 py-0.5 text-[11px] text-text-secondary"
-            >
+            {item.preview}
+            <span>{item.label}</span>
+            {typeof item.count === 'number' && (
               <span
-                className={`inline-flex h-4 min-w-4 items-center justify-center rounded border px-1 text-[10px] ${cfg.solidBg.replace(/\s*hover:\S+/g, '')} ${cfg.solidText} ${cfg.solidBorder}`}
+                className={`ml-0.5 rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
+                  item.key === 'CONFLICT' && item.count > 0
+                    ? 'bg-rose-600 text-white'
+                    : item.key === 'PENDING_ONE_SIDE' && item.count > 0
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-surface-muted text-text-secondary'
+                }`}
               >
-                {cfg.short}
+                {item.count}
               </span>
-              <span className="font-medium">{cfg.label.replace(/\s*\([A-E]\)$/, '')}</span>
-            </span>
-          ))}
-        </div>
-      </div>
+            )}
+          </Item>
+        );
+      })}
+
+      {/* Note dot cue */}
+      <span
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-text-secondary"
+        title="Ca học có nhập Nội dung bài học hoặc Ghi chú của Giáo viên / CSKH (rê chuột lên ô để xem nhanh)"
+      >
+        <span className="relative inline-flex h-4 w-5 items-center justify-center rounded border border-border-strong bg-surface-muted text-[9px] font-bold text-text-secondary">
+          1
+          <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-white bg-indigo-600" />
+        </span>
+        <FileText className="h-3 w-3 text-indigo-600" />
+        <span>Có bài học / ghi chú</span>
+      </span>
     </div>
   );
 };

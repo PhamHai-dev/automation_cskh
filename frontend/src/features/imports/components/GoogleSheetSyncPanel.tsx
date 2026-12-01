@@ -1,7 +1,9 @@
 import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
+import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { importsApi } from '../api/imports.api';
+import { getSyncSourceTabs, isAutomaticSyncSource } from '../utils/sync-source-tabs';
 import {
   CsUserOption,
   GoogleSheetSyncConfig,
@@ -18,7 +20,7 @@ import { PageHeader } from '../../../components/common/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
-import { SyncConfigModal } from './SyncConfigModal';
+import { isValidGoogleSheetUrl, SyncConfigModal } from './SyncConfigModal';
 import { BulkPasteLinksModal } from './BulkPasteLinksModal';
 import {
   AlertTriangle,
@@ -59,7 +61,7 @@ const FLOW_CARDS: Array<{
   {
     key: 'ALL',
     title: 'Tất cả nguồn',
-    subtitle: 'Tổng hợp toàn bộ 4 luồng đồng bộ',
+    subtitle: 'Tất cả luồng đồng bộ',
     badgeColor: 'bg-surface-muted text-text-primary border-border',
     activeBorder: 'border-slate-900 bg-slate-900 text-white',
     icon: <FileSpreadsheet className="w-4 h-4" />,
@@ -67,10 +69,18 @@ const FLOW_CARDS: Array<{
   {
     key: 'STUDENT_MASTER',
     title: '1. Dữ liệu học viên & Chăm sóc',
-    subtitle: 'Nguồn tổng JLPT, Nguồn tổng Kaiwa & 1.Chăm sóc',
+    subtitle: 'Nguồn tổng JLPT, nguồn tổng Kaiwa và chăm sóc Kaiwa',
     badgeColor: 'bg-violet-50 text-violet-700 border-violet-200',
     activeBorder: 'border-violet-600 bg-violet-600 text-white',
     icon: <Users className="w-4 h-4" />,
+  },
+  {
+    key: 'JLPT_CARE',
+    title: 'Nội dung chăm sóc JLPT',
+    subtitle: 'Vùng Y–AZ của Data JLPT_Inhouse',
+    badgeColor: 'bg-violet-50 text-violet-700 border-violet-200',
+    activeBorder: 'border-violet-600 bg-violet-600 text-white',
+    icon: <FileText className="w-4 h-4" />,
   },
   {
     key: 'CSKH_ATTENDANCE',
@@ -108,6 +118,7 @@ const FLOW_CARDS: Array<{
 
 const resolveFlowType = (cfg: GoogleSheetSyncConfig): SyncFlowType => {
   if (cfg.flow_type) return cfg.flow_type;
+  if (cfg.code === 'JLPT_CARE') return 'JLPT_CARE';
   const codeUpper = (cfg.code || '').toUpperCase();
   if (codeUpper.includes('CSKH') || codeUpper.includes('CHAM_BUOI')) {
     return 'CSKH_ATTENDANCE';
@@ -121,11 +132,26 @@ const resolveFlowType = (cfg: GoogleSheetSyncConfig): SyncFlowType => {
   return 'STUDENT_MASTER';
 };
 
+const getConfiguredSourceTabs = (cfg: GoogleSheetSyncConfig, flowType = resolveFlowType(cfg)) =>
+  getSyncSourceTabs({
+    flowType,
+    programType: cfg.program_type || cfg.code,
+    sheetName: cfg.sheet_name,
+    settingSheetName: cfg.setting_sheet_name,
+    syncYear: cfg.sync_year,
+  });
+
+const canAutoSync = (cfg: GoogleSheetSyncConfig) =>
+  (cfg.source_type || (cfg.spreadsheet_url?.trim() ? 'GOOGLE_SHEET' : 'LOCAL_FILE')) === 'GOOGLE_SHEET' &&
+  isValidGoogleSheetUrl(cfg.spreadsheet_url || '') &&
+  isAutomaticSyncSource({ code: cfg.code, flowType: resolveFlowType(cfg), programType: cfg.program_type, sheetName: cfg.sheet_name });
+
 const isSystemMasterConfig = (cfg: GoogleSheetSyncConfig): boolean => {
   return Boolean(
     cfg.is_system_default ||
       cfg.code === 'JLPT' ||
       cfg.code === 'KAIWA' ||
+      cfg.code === 'JLPT_CARE' ||
       cfg.code === 'KAIWA_CARE'
   );
 };
@@ -134,6 +160,10 @@ const renderColumnScopeBadge = (cfg: GoogleSheetSyncConfig): React.ReactNode => 
   const codeUpper = (cfg.code || '').toUpperCase();
   const sheetTrimmed = (cfg.sheet_name || '').trim();
   const flow = resolveFlowType(cfg);
+
+  if (flow === 'JLPT_CARE' || (flow === 'STUDENT_MASTER' && cfg.program_type === 'JLPT')) {
+    return <span className="text-xs text-text-secondary">{flow === 'JLPT_CARE' ? 'Cột Y–AZ' : 'Cột A–X'}</span>;
+  }
 
   if (
     codeUpper === 'KAIWA_CARE' ||
@@ -266,6 +296,20 @@ const DEFAULT_CONFIGS: GoogleSheetSyncConfig[] = [
     last_status: null,
     last_synced_at: null,
     last_summary: null,
+  },
+  {
+    id: 10,
+    code: 'JLPT_CARE',
+    name: 'Nội dung chăm sóc JLPT',
+    flow_type: 'JLPT_CARE',
+    program_type: 'JLPT',
+    source_type: 'LOCAL_FILE',
+    local_file_path: 'docs/data/import_data/File nguồn tổng JLPT.xlsx',
+    sheet_name: 'Data JLPT_Inhouse',
+    header_row: 2,
+    is_system_default: true,
+    sync_interval_minutes: 30,
+    enabled: false,
   },
   {
     id: 4,
@@ -524,9 +568,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   // Filters on configs tab (4 Flows + Multi-filter)
   const [flowFilter, setFlowFilter] = useState<FlowFilterKey>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [programFilter, setProgramFilter] = useState<'ALL' | 'JLPT' | 'KAIWA'>(
-    'ALL'
-  );
+  const [programFilter, setProgramFilter] = useState<ProgramFilter>(DEFAULT_PROGRAM_FILTER);
   const [sourceTypeFilter, setSourceTypeFilter] = useState<
     'ALL' | 'GOOGLE_SHEET' | 'LOCAL_FILE'
   >('ALL');
@@ -557,8 +599,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     null
   );
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyProgramFilter, setHistoryProgramFilter] =
-    useState<string>('ALL');
+  const [historyProgramFilter, setHistoryProgramFilter] = useState<ProgramFilter>(DEFAULT_PROGRAM_FILTER);
   const [historyStatusFilter, setHistoryStatusFilter] = useState<string>('ALL');
   const [historyFromDate, setHistoryFromDate] = useState('');
   const [historyToDate, setHistoryToDate] = useState('');
@@ -649,8 +690,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       setHistoryLoading(true);
       setHistoryError(false);
       const res = await importsApi.getSheetSyncHistory({
-        programType:
-          historyProgramFilter === 'ALL' ? undefined : historyProgramFilter,
+        programType: historyProgramFilter,
         status: historyStatusFilter === 'ALL' ? undefined : historyStatusFilter,
         fromDate: historyFromDate || undefined,
         toDate: historyToDate || undefined,
@@ -689,6 +729,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     const counts: SyncFlowCounts = {
       ALL: configs.length,
       STUDENT_MASTER: 0,
+      JLPT_CARE: 0,
       CSKH_ATTENDANCE: 0,
       TEACHER_ATTENDANCE: 0,
       STUDY_REPORT: 0,
@@ -711,7 +752,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       if (flowFilter !== 'ALL' && ft !== flowFilter) return false;
 
       const pType = (cfg.program_type || cfg.code).toUpperCase();
-      if (programFilter !== 'ALL' && pType !== programFilter) return false;
+      if (pType !== programFilter) return false;
 
       const hasSheetUrl = Boolean(cfg.spreadsheet_url && cfg.spreadsheet_url.trim());
       const effectiveSource: SyncSourceType =
@@ -720,7 +761,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
         return false;
       }
 
-      const isAutoOn = effectiveSource === 'GOOGLE_SHEET' && hasSheetUrl && Boolean(cfg.enabled);
+      const isAutoOn = canAutoSync(cfg) && cfg.enabled;
       if (autoModeFilter === 'AUTO_ON' && !isAutoOn) return false;
       if (autoModeFilter === 'AUTO_OFF' && isAutoOn) return false;
 
@@ -752,7 +793,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
         const haystacks = [
           cfg.code,
           cfg.name,
-          cfg.sheet_name,
+          ...getConfiguredSourceTabs(cfg, ft),
           cfg.spreadsheet_url,
           cfg.local_file_path,
           cfg.target_student_external_id,
@@ -799,32 +840,20 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   }, [filteredConfigs, page, pageSize]);
 
   const handleToggleAutoOnRow = async (cfg: GoogleSheetSyncConfig) => {
-    const hasValidSheet = Boolean(cfg.spreadsheet_url && cfg.spreadsheet_url.trim());
-    if (!hasValidSheet || cfg.source_type === 'LOCAL_FILE') {
-      toast.info(
-        'File tải từ máy tính chỉ hỗ trợ chạy thủ công có Preview. Hãy gắn Link Google Sheet nếu muốn chạy tự động định kỳ.'
-      );
-      return;
-    }
+    if (!canAutoSync(cfg)) return;
 
     const nextEnabled = !cfg.enabled;
-    setConfigs((prev) =>
-      prev.map((c) => (c.code === cfg.code ? { ...c, enabled: nextEnabled } : c))
-    );
-
     try {
       setTogglingCode(cfg.code);
-      await importsApi.updateSheetSyncConfig(cfg.code, {
+      const updated = await importsApi.updateSheetSyncConfig(cfg.code, {
         enabled: nextEnabled,
       });
+      setConfigs(prev => prev.map(c => c.code === cfg.code ? { ...c, ...updated } : c));
       toast.success(
         `${nextEnabled ? 'Đã BẬT' : 'Đã TẮT'} đồng bộ tự động cho "${cfg.name}"`
       );
     } catch {
-      // Keep local state updated gracefully
-      toast.success(
-        `${nextEnabled ? 'Đã BẬT' : 'Đã TẮT'} đồng bộ tự động cho "${cfg.name}"`
-      );
+      toast.error(`Không thể cập nhật đồng bộ tự động cho "${cfg.name}"`);
     } finally {
       setTogglingCode(null);
     }
@@ -950,12 +979,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const effectiveHistory = useMemo(() => {
     const base = historyData || synthesizeSyncHistory(configs);
     const filteredItems = base.items.filter((item) => {
-      if (
-        historyProgramFilter !== 'ALL' &&
-        item.programType.toUpperCase() !== historyProgramFilter
-      ) {
-        return false;
-      }
+      if (item.programType.toUpperCase() !== historyProgramFilter) return false;
       if (historyStatusFilter !== 'ALL' && item.status !== historyStatusFilter) {
         return false;
       }
@@ -1020,6 +1044,8 @@ export const GoogleSheetSyncPanel: React.FC = () => {
             Học viên tổng
           </span>
         );
+      case 'JLPT_CARE':
+        return <Badge variant="neutral" size="sm">Chăm sóc JLPT</Badge>;
       case 'CSKH_ATTENDANCE':
         return (
           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
@@ -1044,6 +1070,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const renderFilterSummaryCell = (cfg: GoogleSheetSyncConfig) => {
     const flowType = resolveFlowType(cfg);
     const fc = cfg.filter_config;
+    if (flowType === 'JLPT_CARE') return <span>Ghi danh JLPT đã có</span>;
 
     if (flowType === 'STUDENT_MASTER') {
       const isCareOnly =
@@ -1233,19 +1260,22 @@ export const GoogleSheetSyncPanel: React.FC = () => {
           {/* 1. Thanh 5 Thẻ Lọc Nhanh Theo 4 Luồng (Flow Filter Cards / Pills) */}
           <div className="data-summary" aria-label="Tổng quan nguồn đồng bộ">
             <span className="data-summary-card is-total"><i><Database /></i><span>Tổng nguồn<strong>{configs.length}</strong></span></span>
-            <span className="data-summary-card is-auto"><i><Sparkles /></i><span>Tự động bật<strong>{configs.filter(c => c.enabled).length}</strong></span></span>
+            <span className="data-summary-card is-auto"><i><Sparkles /></i><span>Tự động bật<strong>{configs.filter(c => canAutoSync(c) && c.enabled).length}</strong></span></span>
             <span className="data-summary-card is-success"><i><CheckCircle2 /></i><span>Thành công<strong>{configs.filter(c => ['SUCCESS', 'COMPLETED'].includes(c.last_status || '')).length}</strong></span></span>
             <span className="data-summary-card is-warning"><i><AlertTriangle /></i><span>Lỗi / Cảnh báo<strong>{configs.filter(c => ['FAILED', 'PARTIAL_FAILED'].includes(c.last_status || '')).length}</strong></span></span>
           </div>
-          <DataGroups label="Lọc luồng đồng bộ" value={flowFilter} onChange={setFlowFilter}
+          <DataGroups label="Lọc luồng đồng bộ" value={flowFilter} onChange={flow => {
+            setFlowFilter(flow);
+            if (flow === 'JLPT_CARE') setProgramFilter('JLPT');
+          }}
             items={FLOW_CARDS.map(card => ({ value: card.key, label: card.title.replace(/^\d+\. /, ''), icon: card.icon, count: flowCounts[card.key] ?? 0, tone: card.key.toLowerCase().replace(/_/g, '-') }))} />
 
           {/* 2. Thanh Tìm Kiếm & Bộ Lọc Đa Năng */}
-          <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, mã học viên, lớp hoặc liên kết..."
+          <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, tab, mã học viên, lớp hoặc liên kết..."
             program={programFilter} onProgram={v => setProgramFilter(v as typeof programFilter)}
             status={statusFilter} onStatus={v => setStatusFilter(v as typeof statusFilter)}
             activeCount={Number(sourceTypeFilter !== 'ALL') + Number(autoModeFilter !== 'ALL')}
-            onReset={() => { setSearchQuery(''); setProgramFilter('ALL'); setStatusFilter('ALL'); setSourceTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>
+            onReset={() => { setSearchQuery(''); setStatusFilter('ALL'); setSourceTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>
             <label className="text-xs text-text-secondary">Loại nguồn
               <select aria-label="Loại nguồn" value={sourceTypeFilter} onChange={e => setSourceTypeFilter(e.target.value as typeof sourceTypeFilter)}>
                 <option value="ALL">Tất cả</option><option value="GOOGLE_SHEET">Google Sheet</option><option value="LOCAL_FILE">File tải từ máy</option>
@@ -1310,12 +1340,15 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                         cfg.program_type?.toUpperCase() === 'JLPT' ||
                         cfg.code === 'JLPT';
                       const sheetUrl = (cfg.spreadsheet_url || '').trim();
-                      const isGoogleSheet =
-                        cfg.source_type === 'GOOGLE_SHEET' ||
-                        Boolean(sheetUrl);
-                      const localFileName = (cfg.local_file_path || '')
+                      const isGoogleSheet = cfg.source_type
+                        ? cfg.source_type === 'GOOGLE_SHEET'
+                        : Boolean(sheetUrl);
+                      const spreadsheetId = cfg.spreadsheet_id || sheetUrl.match(/\/spreadsheets\/d\/([\w-]+)/i)?.[1];
+                      const localFilePath = (cfg.local_file_path || '').trim().replace(/^["']|["']$/g, '');
+                      const localFileName = localFilePath
                         .split(/[/\\]/)
                         .pop();
+                      const sourceTabs = getConfiguredSourceTabs(cfg, flowType);
                       const isSystemMaster = isSystemMasterConfig(cfg);
                       const isChecked = selectedCodes.has(cfg.code);
 
@@ -1362,24 +1395,40 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                             </span>
                           </div></td>
                             <td data-align="left" data-wrap="normal"><div className="data-table-cell">
-                              <div className="data-cell-primary">{isGoogleSheet && sheetUrl ? `Tab: ${cfg.sheet_name || 'Chưa chọn'}` : localFileName || 'Chưa chọn file'}</div>
+                              {isGoogleSheet ? (
+                                sheetUrl ? (
+                                  <div className="data-cell-actions">
+                                    <a href={sheetUrl} target="_blank" rel="noreferrer" title={spreadsheetId}>
+                                      Mở file Google Sheets <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  </div>
+                                ) : <div className="data-cell-primary">Chưa có link Google Sheets</div>
+                              ) : (
+                                <div className="data-cell-primary" title={localFilePath}>{localFileName || 'Chưa chọn file Excel'}</div>
+                              )}
+                              {sourceTabs.length > 0 ? (
+                                <div className="data-cell-primary">
+                                  <span className="font-normal text-text-secondary">Tab đọc</span>{' '}
+                                  {sourceTabs.join(' · ')}
+                                </div>
+                              ) : <div className="data-cell-secondary">Luồng lịch GV JLPT đã ngừng đồng bộ</div>}
                               <div className="data-cell-actions">
                                 {renderColumnScopeBadge(cfg)}
-                                {isGoogleSheet && sheetUrl ? <a href={sheetUrl} target="_blank" rel="noreferrer">Mở Sheet <ExternalLink className="w-3 h-3" /></a> : (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? <button type="button" onClick={() => handleTriggerInlineFileUpload(cfg.code)}>Thay file</button> : null}
+                                {(!isGoogleSheet || !sheetUrl) && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) && <button type="button" onClick={() => handleTriggerInlineFileUpload(cfg.code)}>Thay file</button>}
                               </div>
                             </div></td>
                             <td data-align="left" data-wrap="normal">{renderFilterSummaryCell(cfg)}</td>
                             <td data-align="center" data-wrap="nowrap" className="data-auto-cell">
-                            <button
+                            {canAutoSync(cfg) ? <button
                               type="button"
                               role="switch"
                               aria-label={`Tự động: ${cfg.name}`}
                               aria-checked={Boolean(isGoogleSheet && sheetUrl && cfg.enabled)}
-                              disabled={!isGoogleSheet || !sheetUrl || togglingCode === cfg.code || (flowType === 'JLPT_LEARNING_LOG' && !isAdmin)}
+                              disabled={togglingCode === cfg.code}
                               title={isGoogleSheet && sheetUrl ? `${cfg.enabled ? 'Đang bật' : 'Đang tắt'} · Mỗi ${cfg.sync_interval_minutes || 30} phút` : 'File tải từ máy chỉ chạy thủ công'}
                               onClick={() => handleToggleAutoOnRow(cfg)}
                               className={`data-auto-switch ${cfg.enabled && isGoogleSheet && sheetUrl ? 'is-on' : ''}`}
-                            ><span /></button>
+                            ><span /></button> : <span className="text-xs text-text-secondary">Thủ công</span>}
                           </td>
                             <td data-align="left" data-wrap="normal">
                             <div className="flex flex-col items-start gap-1">
@@ -1561,12 +1610,12 @@ export const GoogleSheetSyncPanel: React.FC = () => {
 
             <select
               value={historyProgramFilter}
-              onChange={(e) => setHistoryProgramFilter(e.target.value)}
+              onChange={(event) => setHistoryProgramFilter(event.target.value as ProgramFilter)}
+              aria-label="Chương trình"
               className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
-              <option value="ALL">Tất cả chương trình</option>
+              <option value="KAIWA">Kaiwa</option>
               <option value="JLPT">JLPT</option>
-              <option value="KAIWA">KAIWA</option>
             </select>
 
             <select
