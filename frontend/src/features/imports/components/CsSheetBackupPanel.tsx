@@ -11,7 +11,7 @@ import {
   ServiceAccountInfo,
 } from '../types/imports.types';
 import { useAuth } from '../../../contexts/AuthContext';
-import { DataGroups, DataFilters, DataRowMenu } from './DataManagementControls';
+import { DataGroups, DataFilters, DataRowMenu, type DataProgramFilter } from './DataManagementControls';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
@@ -262,7 +262,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
   const [flowFilter, setFlowFilter] = useState<BackupFlowGroup>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [programFilter, setProgramFilter] = useState<'ALL' | 'JLPT' | 'KAIWA'>('ALL');
+  const [programFilter, setProgramFilter] = useState<DataProgramFilter>('ALL');
   const [destTypeFilter, setDestTypeFilter] = useState<'ALL' | 'GOOGLE_SHEET' | 'LOCAL_ONLY'>('ALL');
   const [autoModeFilter, setAutoModeFilter] = useState<'ALL' | 'AUTO_ON' | 'AUTO_OFF'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'SUCCESS' | 'FAILED' | 'IDLE'>('ALL');
@@ -301,7 +301,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
   const [historyData, setHistoryData] = useState<BackupHistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyFlowFilter, setHistoryFlowFilter] = useState<BackupFlowGroup>('ALL');
-  const [historyProgramFilter, setHistoryProgramFilter] = useState<string>('ALL');
+  const [historyProgramFilter, setHistoryProgramFilter] = useState<DataProgramFilter>('ALL');
   const [historyStatusFilter, setHistoryStatusFilter] = useState<string>('ALL');
   const [historyFromDate, setHistoryFromDate] = useState('');
   const [historyToDate, setHistoryToDate] = useState('');
@@ -859,7 +859,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
           {/* 4. Thanh Tìm Kiếm & Bộ Lọc */}
           <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, mã học viên, lớp hoặc liên kết..."
-            program={programFilter} onProgram={v => setProgramFilter(v as typeof programFilter)} allowAllPrograms
+            program={programFilter} onProgram={setProgramFilter}
             status={statusFilter} onStatus={v => setStatusFilter(v as typeof statusFilter)}
             activeCount={Number(destTypeFilter !== 'ALL') + Number(autoModeFilter !== 'ALL')}
             onReset={() => { setSearchQuery(''); setProgramFilter('ALL'); setStatusFilter('ALL'); setDestTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>
@@ -1182,7 +1182,8 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
             <select
               value={historyProgramFilter}
-              onChange={(e) => setHistoryProgramFilter(e.target.value)}
+              onChange={(event) => setHistoryProgramFilter(event.target.value as DataProgramFilter)}
+              aria-label="Chương trình"
               className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả chương trình</option>

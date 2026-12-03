@@ -58,6 +58,12 @@ export type SyncFlowType =
 
 export type SyncSourceType = 'GOOGLE_SHEET' | 'LOCAL_FILE';
 
+export function isJlptTeacherSyncFlow(flowType: unknown, programType: unknown): boolean {
+  const flow = String(flowType || '').toUpperCase();
+  return flow === 'JLPT_LEARNING_LOG' ||
+    (flow === 'TEACHER_ATTENDANCE' && String(programType || '').toUpperCase() === 'JLPT');
+}
+
 export interface SyncFilterConfig {
   sourceStatuses?: string[];
   activeStates?: string[];
@@ -270,6 +276,7 @@ interface CachedPreviewSession {
 
 const SERVICE_ACCOUNT_SETTING_KEY = 'GOOGLE_SERVICE_ACCOUNT_JSON';
 const SYNC_SOURCE_TYPES_SETTING_KEY = 'SHEET_SYNC_SOURCE_TYPES';
+const LEGACY_KAIWA_CARE_NAME = 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)';
 const PREVIEW_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const previewCache = new Map<string, CachedPreviewSession>();
 
@@ -726,6 +733,15 @@ export class SheetSyncService {
     const existing = await prisma.googleSheetSyncConfig.findMany({
       orderBy: { id: 'asc' },
     });
+    const legacyTeacherIds = existing.filter(config => config.flow_type === 'TEACHER_ATTENDANCE' &&
+      isJlptTeacherSyncFlow(config.flow_type, config.program_type) && config.last_status !== 'SYNCING').map(config => config.id);
+    if (legacyTeacherIds.length > 0) {
+      await prisma.googleSheetSyncConfig.updateMany({
+        where: { id: { in: legacyTeacherIds }, flow_type: 'TEACHER_ATTENDANCE', program_type: 'JLPT',
+          OR: [{ last_status: null }, { last_status: { not: 'SYNCING' } }] },
+        data: { flow_type: 'JLPT_LEARNING_LOG', enabled: false },
+      });
+    }
     const byCode = new Map(existing.map((c) => [c.code.toUpperCase(), c]));
     const jlptMaster = byCode.get('JLPT');
 
@@ -790,7 +806,7 @@ export class SheetSyncService {
       },
       {
         code: 'KAIWA_CARE',
-        name: 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)',
+        name: 'Nội dung chăm sóc Kaiwa',
         flow_type: 'STUDENT_MASTER',
         source_type: 'LOCAL_FILE',
         program_type: 'KAIWA',
@@ -867,7 +883,7 @@ export class SheetSyncService {
       {
         code: 'JLPT_TEACHER_ATTENDANCE',
         name: 'Điểm danh Giáo viên - JLPT (GV505)',
-        flow_type: 'TEACHER_ATTENDANCE',
+        flow_type: 'JLPT_LEARNING_LOG',
         source_type: 'LOCAL_FILE',
         program_type: 'JLPT',
         local_file_path: 'docs/data/import_data/giao_vien_JLPT.xlsx',
@@ -943,6 +959,12 @@ export class SheetSyncService {
       if (!existingCfg) {
         await prisma.googleSheetSyncConfig.create({ data: def }).catch(() => {});
       } else {
+        if (def.code === 'KAIWA_CARE' && existingCfg.name === LEGACY_KAIWA_CARE_NAME) {
+          await prisma.googleSheetSyncConfig.updateMany({
+            where: { id: existingCfg.id, name: LEGACY_KAIWA_CARE_NAME },
+            data: { name: def.name },
+          });
+        }
         const needsLegacyJlptReportMigrate =
           def.code.toUpperCase() === 'JLPT_STUDY_REPORT_SAMPLE' &&
           existingCfg.sheet_name === 'Trang tính1';
@@ -1322,8 +1344,9 @@ export class SheetSyncService {
     await this.ensureDefaultConfigs();
     const { mapping, defaultCsId } = await this.buildDefaultCvhtMapping();
 
-    const flowType: SyncFlowType = dto.flow_type || 'STUDENT_MASTER';
     const programType: 'JLPT' | 'KAIWA' = dto.program_type?.toUpperCase() === 'JLPT' ? 'JLPT' : 'KAIWA';
+    const flowType: SyncFlowType = isJlptTeacherSyncFlow(dto.flow_type, programType)
+      ? 'JLPT_LEARNING_LOG' : dto.flow_type || 'STUDENT_MASTER';
     if ((flowType === 'JLPT_LEARNING_LOG' || flowType === 'JLPT_CARE') && programType !== 'JLPT') {
       throw new AppError(400, 'Luồng này chỉ áp dụng cho chương trình JLPT');
     }
@@ -1339,12 +1362,10 @@ export class SheetSyncService {
       defaultSheetName = programType === 'JLPT' ? 'Data JLPT_Inhouse' : 'Tổng';
     } else if (flowType === 'CSKH_ATTENDANCE') {
       defaultSheetName = programType === 'JLPT' ? 'Chấm buổi' : '3.Chấm buổi';
-    } else if (flowType === 'TEACHER_ATTENDANCE') {
+    } else if (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') {
       defaultSheetName = `${dto.sync_year || 2026} スケジュール`;
     } else if (flowType === 'STUDY_REPORT') {
       defaultSheetName = programType === 'JLPT' ? 'Chuyên cần HV' : '会話 3 - 学習レポート';
-    } else if (flowType === 'JLPT_LEARNING_LOG') {
-      defaultSheetName = 'NKHT N4';
     }
 
     const sheetName = (dto.sheet_name || defaultSheetName).trim();
@@ -1353,7 +1374,7 @@ export class SheetSyncService {
       `${flowType.slice(0, 3)}_${programType}_${Date.now().toString(36).toUpperCase()}`;
 
     const syncYear =
-      flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE'
+      flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG'
         ? dto.sync_year || 2026
         : dto.sync_year ?? null;
 
@@ -1418,9 +1439,14 @@ export class SheetSyncService {
   public async bulkPasteLinks(dto: BulkLinksDTO, userId?: number) {
     await this.ensureDefaultConfigs();
     const { mapping, defaultCsId } = await this.buildDefaultCvhtMapping();
-    const flowType: SyncFlowType = dto.flow_type || 'STUDY_REPORT';
     const programType: 'JLPT' | 'KAIWA' = dto.program_type?.toUpperCase() === 'JLPT' ? 'JLPT' : 'KAIWA';
-    if (flowType === 'JLPT_CARE' && programType !== 'JLPT') throw new AppError(400, 'Luồng chăm sóc JLPT chỉ áp dụng cho chương trình JLPT.');
+    const isJlptTeacher = isJlptTeacherSyncFlow(dto.flow_type, programType);
+    const flowType: SyncFlowType = isJlptTeacher ? 'JLPT_LEARNING_LOG' : dto.flow_type || 'STUDY_REPORT';
+    if ((flowType === 'JLPT_CARE' || isJlptTeacher) && programType !== 'JLPT') {
+      throw new AppError(400, 'Luồng này chỉ áp dụng cho chương trình JLPT.');
+    }
+    const isTeacher = flowType === 'TEACHER_ATTENDANCE' || isJlptTeacher;
+    const linkKey = (id: string, gid?: string | null) => isJlptTeacher ? id : `${id}::${gid || ''}`;
 
     interface RawCandidate {
       lineNumber: number;
@@ -1464,9 +1490,12 @@ export class SheetSyncService {
         let extId: string | undefined;
         let stuName: string | undefined;
         let clsCode: string | undefined;
+        let teacherCode: string | undefined;
 
         for (const p of parts) {
-          if (/^\d{6,15}$/.test(p) && !extId) {
+          if (isTeacher && !teacherCode && /^GV[A-Z0-9_-]{1,18}$/i.test(p)) {
+            teacherCode = p.toUpperCase();
+          } else if (/^\d{6,15}$/.test(p) && !extId) {
             extId = p;
           } else if (/^[A-Z0-9_]{4,20}$/i.test(p) && /\d/.test(p) && !clsCode) {
             clsCode = p;
@@ -1481,6 +1510,7 @@ export class SheetSyncService {
           target_student_external_id: extId,
           target_student_name: stuName,
           target_class_code: clsCode,
+          target_teacher_code: teacherCode,
         });
       });
     }
@@ -1491,7 +1521,7 @@ export class SheetSyncService {
     const existingBySheetId = new Map<string, (typeof existingConfigs)[number]>();
     for (const c of existingConfigs) {
       const sid = c.spreadsheet_id || this.extractSpreadsheetId(c.spreadsheet_url);
-      if (sid) existingBySheetId.set(`${sid}::${c.sheet_gid || ''}`, c);
+      if (sid) existingBySheetId.set(linkKey(sid, c.sheet_gid), c);
     }
 
     const students = await prisma.student.findMany({
@@ -1516,7 +1546,7 @@ export class SheetSyncService {
       const sheetId = this.extractSpreadsheetId(cand.url);
       const gid = this.extractSheetGid(cand.url);
       const invalidUrl = !sheetId;
-      const batchKey = sheetId ? `${sheetId}::${gid || ''}` : cand.url;
+      const batchKey = sheetId ? linkKey(sheetId, gid) : cand.url;
       const dupBatch = Boolean(sheetId && seenInBatch.has(batchKey));
       if (sheetId) seenInBatch.add(batchKey);
 
@@ -1612,14 +1642,14 @@ export class SheetSyncService {
         continue;
       }
 
-      const batchKey = `${item.spreadsheet_id}::${item.sheet_gid || ''}`;
+      const batchKey = linkKey(item.spreadsheet_id, item.sheet_gid);
       const existing = existingBySheetId.get(batchKey);
       const defaultSheet =
         flowType === 'STUDY_REPORT'
           ? programType === 'JLPT'
             ? 'Chuyên cần HV'
             : '会話 3 - 学習レポート'
-          : flowType === 'TEACHER_ATTENDANCE'
+          : isTeacher
             ? `${dto.sync_year || 2026} スケジュール`
             : flowType === 'CSKH_ATTENDANCE'
               ? programType === 'JLPT'
@@ -1638,6 +1668,7 @@ export class SheetSyncService {
             spreadsheet_id: item.spreadsheet_id,
             sheet_gid: item.sheet_gid,
             source_type: 'GOOGLE_SHEET',
+            ...(isJlptTeacher && dto.sync_year ? { sync_year: dto.sync_year } : {}),
             target_student_external_id: item.target_student_external_id || existing.target_student_external_id,
             target_student_name: item.target_student_name || existing.target_student_name,
             target_class_code: item.target_class_code || existing.target_class_code,
@@ -1660,9 +1691,9 @@ export class SheetSyncService {
             spreadsheet_id: item.spreadsheet_id,
             sheet_gid: item.sheet_gid,
             sheet_name: defaultSheet,
-            header_row: flowType === 'STUDY_REPORT' ? (programType === 'JLPT' ? 4 : 1) : 2,
+            header_row: isJlptTeacher ? 1 : flowType === 'STUDY_REPORT' ? (programType === 'JLPT' ? 4 : 1) : 2,
             sync_year:
-              flowType === 'CSKH_ATTENDANCE' || flowType === 'TEACHER_ATTENDANCE'
+              flowType === 'CSKH_ATTENDANCE' || isTeacher
                 ? dto.sync_year || 2026
                 : null,
             target_student_external_id: item.target_student_external_id,
@@ -1703,8 +1734,9 @@ export class SheetSyncService {
   public async updateConfig(idOrCode: string, dto: UpdateSyncConfigDTO, userId?: number) {
     const existing = await this.findConfigByIdOrCode(idOrCode);
     if (existing.last_status === 'SYNCING') throw new AppError(409, 'Không sửa cấu hình khi đang đồng bộ');
-    const nextFlow = dto.flow_type ?? existing.flow_type;
     const nextProgram = dto.program_type ?? existing.program_type;
+    const requestedFlow = dto.flow_type ?? existing.flow_type;
+    const nextFlow = isJlptTeacherSyncFlow(requestedFlow, nextProgram) ? 'JLPT_LEARNING_LOG' : requestedFlow;
     if ((nextFlow === 'JLPT_LEARNING_LOG' || nextFlow === 'JLPT_CARE') && nextProgram !== 'JLPT') {
       throw new AppError(400, 'Luồng này chỉ áp dụng cho chương trình JLPT');
     }
@@ -1771,7 +1803,7 @@ export class SheetSyncService {
       where: { id: existing.id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.flow_type !== undefined ? { flow_type: dto.flow_type } : {}),
+        ...(nextFlow !== existing.flow_type ? { flow_type: nextFlow } : {}),
         ...(dto.program_type !== undefined ? { program_type: dto.program_type } : {}),
         source_type: effectiveSourceType,
         ...(dto.spreadsheet_url !== undefined
@@ -2072,6 +2104,7 @@ export class SheetSyncService {
     }
   ): Promise<SheetSyncPreviewResponse> {
     const config = await this.findConfigByIdOrCode(idOrCode);
+    this.assertLegacyTeacherFlow(config);
     const sourceTypeMap = await this.getSourceTypeMap();
     const effectiveSourceType = this.resolveConfigSourceType(config, sourceTypeMap);
 
@@ -2083,8 +2116,6 @@ export class SheetSyncService {
 
     const flowType = (config.flow_type || 'STUDENT_MASTER').toUpperCase() as SyncFlowType;
     const programType = (config.program_type?.toUpperCase() === 'JLPT' ? 'JLPT' : 'KAIWA') as 'JLPT' | 'KAIWA';
-    this.assertLegacyTeacherFlow(config);
-
     const effectiveSyncYear =
       options?.sync_year !== undefined
         ? options.sync_year
@@ -6141,8 +6172,8 @@ export class SheetSyncService {
   }
 
   private assertLegacyTeacherFlow(config: any) {
-    if (config.program_type === 'JLPT' && config.flow_type === 'TEACHER_ATTENDANCE') {
-      throw new AppError(409, 'Điểm danh GV JLPT phải đọc NKHT cá nhân, không suy ra từ lịch lớp. ADMIN cần đổi loại cấu hình sang Nhật ký học tập JLPT và xem trước lại.');
+    if (config.flow_type === 'TEACHER_ATTENDANCE' && isJlptTeacherSyncFlow(config.flow_type, config.program_type)) {
+      throw new AppError(409, 'Cấu hình điểm danh GV JLPT đang được cập nhật. Vui lòng thử lại sau khi phiên hiện tại kết thúc.');
     }
   }
 

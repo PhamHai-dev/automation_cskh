@@ -198,6 +198,8 @@ Ngoại lệ quyền có phạm vi: chỉ `ADMIN` được gọi import NKHT; kh
 
 ### 2.15. Google Sheet NKHT và normalization
 
+- Trong cấu hình, **Điểm danh Giáo viên** + chương trình **JLPT** dùng cùng workbook để lấy điểm danh cá nhân và các tiêu chí `NKHT N2–N5`, đối chiếu `Info` và tab lịch theo năm. API tạo, sửa và dán link nhận cả `TEACHER_ATTENDANCE` + `JLPT` và mã `JLPT_LEARNING_LOG`, lưu theo mã `JLPT_LEARNING_LOG`. Nguồn GV JLPT đã lưu chuyển sang mã này khi nạp cấu hình, cùng ID, file, năm và bộ lọc. Nguồn JLPT vẫn dành cho ADMIN và chạy qua xem trước rồi xác nhận.
+
 #### Đồng bộ legacy — contract bổ sung 2026-11-30
 
 - `POST /api/v1/imports/sheet-sync/configs/{code}/preview`: ADMIN với JLPT_LEARNING_LOG; body `sync_year`, `filter_config` (months), `limit` như luồng chung. Trả previewToken và items chung, bổ sung `sourceContext` (sheet, row, column, class, student, session_number, date, start_time, raw_attendance, source_note, conversion). Không ghi DB.
@@ -211,7 +213,7 @@ Ngoại lệ quyền có phạm vi: chỉ `ADMIN` được gọi import NKHT; kh
 
 - Flow type chuẩn: `JLPT_LEARNING_LOG`; chỉ ADMIN tạo/cập nhật/chạy config.
 - Một config đại diện một workbook/giáo viên, đọc đồng thời các sheet hỗ trợ và NKHT.
-- Sync tự động coi Sheet là nguồn tuyệt đối: nonblank overwrite; blank clear đúng field. Blank chuyên cần chỉ clear `teacher_status` qua lifecycle/reconciliation/audit hiện có.
+- Khi xác nhận các mục đã chọn, giá trị có dữ liệu ghi đè và ô trống xóa trường tương ứng. Ô trống chuyên cần chỉ xóa `teacher_status` qua lifecycle/reconciliation/audit hiện có.
 - `X` có note tự do không thay teacher status hiện tại nhưng vẫn sync tiêu chí khác và tạo task `AMBIGUOUS_ABSENCE`; header lệch tạo `SESSION_HEADER_MISMATCH`.
 
 Endpoints:

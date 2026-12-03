@@ -1,5 +1,18 @@
 # Project Changelog
 
+## 2026-12-03 — Đồng bộ điểm danh và nhật ký từ file giáo viên JLPT
+
+- Nguồn Điểm danh giáo viên JLPT đã lưu dùng file hiện tại để đọc `Info`, lịch năm và `NKHT N2–N5`. Xem trước và xác nhận điểm danh, ghi chú và tiêu chí học tập trong cùng phiên.
+
+## 2026-12-03 — Phân loại nguồn đồng bộ
+
+- Xếp hai nguồn chăm sóc Kaiwa và JLPT vào **Nội dung chăm sóc**. Các tab dùng cùng tên với cột Phân loại, số lượng theo bộ lọc chương trình.
+- Ẩn tab của phân loại có 0 nguồn trong chương trình đang xem.
+
+## 2026-12-01 — Tên nguồn chăm sóc Kaiwa
+
+- Đổi tên nguồn mặc định đọc tab `1.Chăm sóc` thành **Nội dung chăm sóc Kaiwa**.
+
 ## 2026-12-01 — Tách hồ sơ và nội dung chăm sóc JLPT
 
 - Hồ sơ JLPT đồng bộ `A:X` và tra số buổi trong `Setting`. Luồng Nội dung chăm sóc JLPT cập nhật `Y:AZ` cho ghi danh JLPT đã khớp qua xem trước và xác nhận. Nguồn chăm sóc Kaiwa tiếp tục dùng `1.Chăm sóc`.
@@ -7,7 +20,8 @@
 
 ## 2026-12-01 — Lọc bảng theo một chương trình
 
-- Học viên, Lớp học/Điểm danh, Học viên của tôi, Đối soát điểm danh, Nhiệm vụ chăm sóc, Liên kết học viên và Đồng bộ dữ liệu chọn Kaiwa hoặc JLPT. Kaiwa là mặc định. Xóa bộ lọc giữ chương trình đang chọn.
+- Học viên, Lớp học/Điểm danh, Học viên của tôi, Đối soát điểm danh, Nhiệm vụ chăm sóc và Liên kết học viên chọn Kaiwa hoặc JLPT. Kaiwa là mặc định. Xóa bộ lọc giữ chương trình đang chọn.
+- Đồng bộ và Backup dữ liệu mặc định hiển thị Tất cả chương trình trong danh sách cấu hình và lịch sử.
 - Danh sách lớp lọc theo chương trình đã gán trên lớp trước phân trang.
 
 ## 2026-12-01 — Hiển thị tab trong nguồn đồng bộ

@@ -1,5 +1,6 @@
 jest.mock('../../../prisma/client', () => ({ prisma: { user: { findUnique: jest.fn(), findFirst: jest.fn() }, googleSheetSyncConfig: { updateMany: jest.fn(), update: jest.fn() }, googleSheetSyncRun: { create: jest.fn(), update: jest.fn() } } }));
 jest.mock('../jlpt-workbook.service', () => ({ JlptWorkbookService: jest.fn() }));
+import ExcelJS from 'exceljs';
 import { SheetSyncService } from '../sheet-sync.service';
 import { prisma } from '../../../prisma/client';
 const db = prisma as any;
@@ -130,4 +131,62 @@ describe('NKHT remote workbook loading', () => {
     global.fetch = jest.fn().mockRejectedValue(new Error('offline')) as any;
     await expect(service.loadWorkbookBuffer({ flow_type: 'JLPT_LEARNING_LOG', source_type: 'GOOGLE_SHEET', spreadsheet_id: 'id', local_file_path: 'old.xlsx' })).rejects.toMatchObject({ status: 502 });
   });
+});
+
+test('updates the old Kaiwa care default name and preserves custom names', async () => {
+  const service = new SheetSyncService() as any;
+  service.ensureSchema = jest.fn().mockResolvedValue(undefined);
+  service.buildDefaultCvhtMapping = jest.fn().mockResolvedValue({ mapping: {}, defaultCsId: 1 });
+  service.doesLocalFileExist = jest.fn().mockReturnValue(true);
+  const config = { id: 3, code: 'KAIWA_CARE', name: 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)', local_file_path: 'care.xlsx' };
+  db.googleSheetSyncConfig.create = jest.fn().mockResolvedValue({});
+  db.googleSheetSyncConfig.findMany = jest.fn()
+    .mockResolvedValueOnce([config])
+    .mockResolvedValueOnce([{ ...config, name: 'Chăm sóc nhóm thử nghiệm' }])
+    .mockResolvedValueOnce([]);
+
+  await service.ensureDefaultConfigs();
+  await service.ensureDefaultConfigs();
+  await service.ensureDefaultConfigs();
+
+  expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledTimes(1);
+  expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledWith({
+    where: { id: config.id, name: config.name }, data: { name: 'Nội dung chăm sóc Kaiwa' },
+  });
+  expect(db.googleSheetSyncConfig.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+    code: 'KAIWA_CARE', name: 'Nội dung chăm sóc Kaiwa', sheet_name: '1.Chăm sóc', enabled: false,
+  }) });
+});
+
+test('existing JLPT teacher sources are upgraded in place and preview with the full NKHT workbook', async () => {
+  jest.clearAllMocks();
+  const service = new SheetSyncService() as any;
+  const teacher = { id: 505, code: 'JLPT_TEACHER_ATTENDANCE', name: 'GV505', program_type: 'JLPT',
+    flow_type: 'TEACHER_ATTENDANCE', local_file_path: 'teacher.xlsx', source_type: 'LOCAL_FILE',
+    target_teacher_code: 'GV505', sync_year: 2026, last_status: 'IDLE' };
+  service.ensureSchema = jest.fn().mockResolvedValue(undefined);
+  service.buildDefaultCvhtMapping = jest.fn().mockResolvedValue({ mapping: {}, defaultCsId: 1 });
+  service.doesLocalFileExist = jest.fn().mockReturnValue(true);
+  service.getSourceTypeMap = jest.fn().mockResolvedValue({});
+  db.googleSheetSyncConfig.create = jest.fn().mockResolvedValue({});
+  db.googleSheetSyncConfig.findMany = jest.fn().mockResolvedValue([teacher,
+    { ...teacher, id: 2, code: 'KAIWA_TEACHER_ATTENDANCE', program_type: 'KAIWA' }]);
+  db.googleSheetSyncConfig.findUnique = jest.fn().mockResolvedValue({ ...teacher, flow_type: 'JLPT_LEARNING_LOG' });
+  db.googleSheetSyncConfig.updateMany.mockResolvedValue({ count: 1 });
+
+  const workbook = new ExcelJS.Workbook();
+  for (const title of ['Info', '2026 スケジュール', 'NKHT N4']) workbook.addWorksheet(title);
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+  service.loadWorkbookBuffer = jest.fn().mockResolvedValue({ buffer, sourceLabel: 'teacher.xlsx' });
+  const previewLegacySync = jest.fn().mockResolvedValue({ ...data, warnings: [], filteredOutCount: 0 });
+  require('../jlpt-workbook.service').JlptWorkbookService.mockImplementation(() => ({ previewLegacySync }));
+
+  const result = await service.previewConfig(teacher.code, { actorId: 1 });
+  expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: expect.objectContaining({ id: { in: [505] }, flow_type: 'TEACHER_ATTENDANCE' }),
+    data: { flow_type: 'JLPT_LEARNING_LOG', enabled: false },
+  }));
+  expect(service.loadWorkbookBuffer).toHaveBeenCalledWith(expect.objectContaining({ id: 505, local_file_path: 'teacher.xlsx' }));
+  expect(previewLegacySync).toHaveBeenCalledWith(buffer, 2026, expect.objectContaining({ targetTeacherCode: 'GV505' }));
+  expect(result).toMatchObject({ config: { id: 505, flow_type: 'JLPT_LEARNING_LOG' }, previewToken: expect.any(String) });
 });

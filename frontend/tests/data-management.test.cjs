@@ -15,7 +15,7 @@ require.extensions['.tsx'] = (module, filename) => {
 require.extensions['.ts'] = require.extensions['.tsx'];
 require.extensions['.css'] = () => {};
 const { DataGroups, DataFilters, DataRowMenu } = require('../src/features/imports/components/DataManagementControls.tsx');
-const { getSyncSourceTabs, isAutomaticSyncSource } = require('../src/features/imports/utils/sync-source-tabs.ts');
+const { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource } = require('../src/features/imports/utils/sync-source-tabs.ts');
 const source = name => fs.readFileSync(path.join(__dirname, '../src/features/imports/components', name), 'utf8');
 
 test('group selector exposes selected state, counts, tones and all groups', () => {
@@ -27,15 +27,24 @@ test('group selector exposes selected state, counts, tones and all groups', () =
   assert.match(html, /Reports/);
 });
 test('secondary filters remain mounted but hidden until expanded', () => {
-  const html = renderToStaticMarkup(React.createElement(DataFilters, { search: '', onSearch() {}, placeholder: 'Search', program: 'KAIWA', onProgram() {}, status: 'ALL', onStatus() {}, activeCount: 2, onReset() {}, children: React.createElement('select', { 'aria-label': 'Source type' }) }));
+  const html = renderToStaticMarkup(React.createElement(DataFilters, { search: '', onSearch() {}, placeholder: 'Search', program: 'ALL', onProgram() {}, status: 'ALL', onStatus() {}, activeCount: 2, onReset() {}, children: React.createElement('select', { 'aria-label': 'Source type' }) }));
   const programs = html.match(/<select[^>]*aria-label="Chương trình"[^]*?<\/select>/)[0];
-  assert.match(programs, /value="KAIWA" selected=""/);
+  assert.match(programs, /value="ALL" selected=""/);
+  assert.match(programs, /value="KAIWA"/);
   assert.match(programs, /value="JLPT"/);
-  assert.doesNotMatch(programs, /value="ALL"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /class="hidden"/);
   assert.match(html, /Source type/);
   assert.match(html, /\(2\)/);
+});
+test('sync and backup default to all programs for configurations and history', () => {
+  for (const panel of ['GoogleSheetSyncPanel.tsx', 'CsSheetBackupPanel.tsx']) {
+    const code = source(panel);
+    assert.match(code, /\[programFilter, setProgramFilter\] = useState<DataProgramFilter>\('ALL'\)/, panel);
+    assert.match(code, /\[historyProgramFilter, setHistoryProgramFilter\] = useState<DataProgramFilter>\('ALL'\)/, panel);
+    assert.match(code, /programType: historyProgramFilter === 'ALL' \? undefined : historyProgramFilter/, panel);
+    assert.match(code, /value=\{historyProgramFilter\}[^]*?<option value="ALL">Tất cả chương trình<\/option>/, panel);
+  }
 });
 test('closed row menu is accessible and does not expose destructive actions', () => {
   const html = renderToStaticMarkup(React.createElement(DataRowMenu, { label: 'Source A', actions: [{ label: 'Delete', danger: true, onClick() {} }] }));
@@ -55,6 +64,30 @@ test('source tabs include the default and custom JLPT settings tab', () => {
   assert.deepEqual(getSyncSourceTabs({ ...config, sheetName: 'Hồ sơ', settingSheetName: 'Khóa học' }), ['Hồ sơ', 'Khóa học']);
 });
 
+test('Kaiwa and JLPT care sources use the same category for filtering and badges', () => {
+  const kaiwa = { code: 'KAIWA_CARE', program_type: 'KAIWA', sheet_name: '1.Chăm sóc' };
+  const jlpt = { code: 'JLPT_CARE', program_type: 'JLPT', sheet_name: 'Data JLPT_Inhouse' };
+  assert.equal(getSyncSourceCategory(kaiwa, 'STUDENT_MASTER'), 'CARE');
+  assert.equal(getSyncSourceCategory(jlpt, 'JLPT_CARE'), 'CARE');
+  assert.equal(getSyncSourceCategory({ ...kaiwa, code: 'CUSTOM' }, 'STUDENT_MASTER'), 'CARE');
+  assert.equal(getSyncSourceCategory({ ...kaiwa, code: 'KAIWA', sheet_name: 'Tổng' }, 'STUDENT_MASTER'), 'STUDENT_MASTER');
+  assert.equal(getSyncSourceCategory({ ...jlpt, code: 'JLPT' }, 'STUDENT_MASTER'), 'STUDENT_MASTER');
+  assert.equal(getSyncSourceCategory(kaiwa, 'STUDY_REPORT'), 'STUDY_REPORT');
+  assert.equal(getSyncSourceCategory(jlpt, 'JLPT_LEARNING_LOG'), 'TEACHER_ATTENDANCE');
+  const panel = source('GoogleSheetSyncPanel.tsx');
+  assert.match(panel, /CARE: \{ label: 'Nội dung chăm sóc'/);
+  assert.match(panel, /\.\.\.SOURCE_CATEGORIES\[value\]/);
+  assert.match(panel, /SOURCE_CATEGORIES\[category\]\.label/);
+});
+
+test('sync tabs hide categories without sources and reset unavailable selections', () => {
+  const panel = source('GoogleSheetSyncPanel.tsx');
+  assert.match(panel, /CATEGORY_FILTERS\.filter\(value => value === 'ALL' \|\| \(categoryCounts\[value\] \?\? 0\) > 0\)/);
+  assert.match(panel, /visibleCategories\.includes\(categoryFilter\) \? categoryFilter : 'ALL'/);
+  assert.match(panel, /value=\{activeCategory\}[^]*?items=\{visibleCategories\.map/);
+  assert.match(panel, /if \(categoryFilter !== activeCategory\) setCategoryFilter\(activeCategory\)/);
+});
+
 test('source tabs follow the selected flow and use the year for the multi-tab JLPT workbook', () => {
   const getTabs = (flowType, programType, config) => getSyncSourceTabs({ flowType, programType, ...config });
   assert.deepEqual(getTabs('STUDENT_MASTER', 'KAIWA', { sheetName: '1.Chăm sóc' }), ['1.Chăm sóc']);
@@ -64,7 +97,9 @@ test('source tabs follow the selected flow and use the year for the multi-tab JL
   assert.deepEqual(getTabs('STUDY_REPORT', 'JLPT'), ['Chuyên cần HV']);
   assert.deepEqual(getTabs('STUDY_REPORT', 'KAIWA', { sheetName: 'Báo cáo lớp' }), ['Báo cáo lớp']);
   assert.deepEqual(getTabs('TEACHER_ATTENDANCE', 'KAIWA', { sheetName: 'Lịch Kaiwa' }), ['Lịch Kaiwa', 'Info hoặc Infoー情報']);
-  assert.deepEqual(getTabs('TEACHER_ATTENDANCE', 'JLPT'), []);
+  assert.deepEqual(getTabs('TEACHER_ATTENDANCE', 'JLPT', { syncYear: 2027 }), [
+    'NKHT N2', 'NKHT N3', 'NKHT N4', 'NKHT N5', 'Info', '2027 スケジュール',
+  ]);
   assert.deepEqual(getTabs('JLPT_LEARNING_LOG', 'JLPT', { sheetName: 'NKHT N4', syncYear: 2027 }), [
     'NKHT N2', 'NKHT N3', 'NKHT N4', 'NKHT N5', 'Info', '2027 スケジュール',
   ]);

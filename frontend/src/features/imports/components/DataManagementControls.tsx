@@ -16,18 +16,20 @@ export function DataGroups<T extends string>({ items, value, onChange, label }: 
   </div>;
 }
 
-export function DataFilters({ search, onSearch, placeholder, program, onProgram, allowAllPrograms = false, status, onStatus, children, activeCount, onReset }: {
+export type DataProgramFilter = 'ALL' | 'KAIWA' | 'JLPT';
+
+export function DataFilters({ search, onSearch, placeholder, program, onProgram, status, onStatus, children, activeCount, onReset }: {
   search: string; onSearch: (value: string) => void; placeholder: string;
-  program: string; onProgram: (value: string) => void; status: string; onStatus: (value: string) => void;
-  allowAllPrograms?: boolean;
+  program: DataProgramFilter; onProgram: (value: DataProgramFilter) => void;
+  status: string; onStatus: (value: string) => void;
   children: ReactNode; activeCount: number; onReset: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return <div className="data-toolbar">
     <input id={`${id}-search`} className="data-search" type="search" aria-label="Tìm kiếm nguồn dữ liệu" value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} />
-    <select id={`${id}-program`} aria-label="Chương trình" value={program} onChange={e => onProgram(e.target.value)}>
-      {allowAllPrograms && <option value="ALL">Chương trình: Tất cả</option>}
+    <select id={`${id}-program`} aria-label="Chương trình" value={program} onChange={event => onProgram(event.target.value as DataProgramFilter)}>
+      <option value="ALL">Chương trình: Tất cả</option>
       <option value="KAIWA">Kaiwa</option>
       <option value="JLPT">JLPT</option>
     </select>
@@ -35,7 +37,7 @@ export function DataFilters({ search, onSearch, placeholder, program, onProgram,
       <option value="ALL">Trạng thái: Tất cả</option><option value="SUCCESS">Thành công</option><option value="FAILED">Có lỗi / Cảnh báo</option><option value="IDLE">Chưa chạy</option>
     </select>
     <Button id={`${id}-toggle`} size="sm" variant="outline" aria-expanded={open} aria-controls={`${id}-extra`} onClick={() => setOpen(!open)} leftIcon={<SlidersHorizontal className="w-4 h-4" />}>Bộ lọc{activeCount > 0 ? ` (${activeCount})` : ''}</Button>
-    {(search || (allowAllPrograms && program !== 'ALL') || status !== 'ALL' || activeCount > 0) && <Button id={`${id}-reset`} size="sm" variant="ghost" onClick={onReset}>Xóa bộ lọc</Button>}
+    {(search || program !== 'ALL' || status !== 'ALL' || activeCount > 0) && <Button id={`${id}-reset`} size="sm" variant="ghost" onClick={onReset}>Xóa bộ lọc</Button>}
     <div id={`${id}-extra`} className={open ? 'data-more-filters' : 'hidden'}>{children}</div>
   </div>;
 }

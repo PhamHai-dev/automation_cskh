@@ -21,6 +21,7 @@ import {
 export interface BulkPasteLinksModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isAdmin: boolean;
   existingConfigs: GoogleSheetSyncConfig[];
   onSavedBulk: (newConfigs: GoogleSheetSyncConfig[]) => void;
 }
@@ -124,6 +125,7 @@ const parseRawBulkTextLocally = (
 export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
   isOpen,
   onClose,
+  isAdmin,
   existingConfigs,
   onSavedBulk,
 }) => {
@@ -131,6 +133,7 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
 
   const [flowType, setFlowType] = useState<SyncFlowType>('STUDY_REPORT');
   const [programType, setProgramType] = useState<'KAIWA' | 'JLPT'>('KAIWA');
+  const isJlptTeacher = flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT';
   const [syncIntervalMinutes] = useState<number>(30);
   const [syncYear, setSyncYear] = useState<number>(2026);
   const [rawText, setRawText] = useState('');
@@ -163,9 +166,15 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
           setValidationResult(res);
           return;
         }
-      } catch {
+      } catch (err: any) {
+        if (isJlptTeacher) {
+          setValidationResult(null);
+          toast.error(err.response?.data?.error?.message || 'Không kiểm tra được link điểm danh giáo viên JLPT');
+          return;
+        }
         // Fallback local validation
       }
+      if (isJlptTeacher) return;
       const localRes = parseRawBulkTextLocally(rawText, existingConfigs);
       setValidationResult(localRes);
     } finally {
@@ -197,11 +206,16 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
         if (res?.createdConfigs && res.createdConfigs.length > 0) {
           createdConfigs = res.createdConfigs;
         }
-      } catch {
+      } catch (err) {
+        if (isJlptTeacher) throw err;
         // Fallback create locally for immediate UI update
       }
 
       if (createdConfigs.length === 0) {
+        if (isJlptTeacher) {
+          toast.error('Chưa lưu được nguồn điểm danh giáo viên JLPT');
+          return;
+        }
         const validItems = validationResult.items.filter(
           (i) => i.status === 'VALID'
         );
@@ -320,7 +334,9 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
             <select
               value={flowType}
               onChange={(e) => {
-                setFlowType(e.target.value as SyncFlowType);
+                const nextFlow = e.target.value as SyncFlowType;
+                setFlowType(nextFlow);
+                if (nextFlow === 'TEACHER_ATTENDANCE' && !isAdmin) setProgramType('KAIWA');
                 setValidationResult(null);
               }}
               className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text-primary"
@@ -329,7 +345,7 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
                 4. Báo cáo học tập (JLPT &amp; Kaiwa)
               </option>
               <option value="TEACHER_ATTENDANCE">
-                3. Điểm danh Giáo viên (Lịch dạy GV)
+                3. Điểm danh Giáo viên
               </option>
               <option value="CSKH_ATTENDANCE">
                 2. Điểm danh CVHT (Chấm buổi)
@@ -353,7 +369,7 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
               className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-xs font-bold text-text-primary"
             >
               <option value="KAIWA">KAIWA</option>
-              <option value="JLPT">JLPT</option>
+              <option value="JLPT" disabled={flowType === 'TEACHER_ATTENDANCE' && !isAdmin}>JLPT</option>
             </select>
           </div>
 

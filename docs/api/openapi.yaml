@@ -1014,7 +1014,7 @@ paths:
         '403': { description: Role denied }
     post:
       summary: Create a manual data sync source
-      description: ADMIN or MANAGE. JLPT_CARE is available only for program JLPT. NKHT remains ADMIN-only.
+      description: ADMIN or MANAGE. JLPT_CARE requires program JLPT. TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow, which reads attendance and study criteria from the same workbook.
       tags: [Imports]
       requestBody:
         content:
@@ -1032,7 +1032,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/bulk-links:
     post:
       summary: Validate or save multiple source links
-      description: New links create manual sources. Existing eligible master sources retain their automatic sync setting.
+      description: New links create manual sources. Existing eligible master sources retain their automatic sync setting. TEACHER_ATTENDANCE with program JLPT is accepted only for ADMIN and uses the full NKHT workbook.
       tags: [Imports]
       responses:
         '200': { description: Validation or saved source results }
@@ -1041,6 +1041,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}:
     put:
       summary: Update a data sync source
+      description: TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1059,7 +1060,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/preview:
     post:
       summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
-      description: JLPT student master reads columns A through X and looks up course session counts in Setting. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
+      description: JLPT teacher sources preview attendance and learning criteria together from the NKHT tabs, Info and the configured year schedule. JLPT student master reads columns A through X and looks up course session counts in Setting. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }

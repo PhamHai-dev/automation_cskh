@@ -1,13 +1,23 @@
 # Project Status
 
+## Đồng bộ file giáo viên JLPT — 2026-12-03
+
+- Nguồn điểm danh GV JLPT đọc cả điểm danh cá nhân và nhật ký học tập từ một workbook. Nguồn xuất hiện trong tab **Điểm danh GV** cùng các nguồn GV Kaiwa.
+
+## Phân loại nguồn đồng bộ — 2026-12-03
+
+- Tab **Nội dung chăm sóc** chứa nguồn Kaiwa và JLPT. Tên các tab trên danh sách đồng bộ khớp với nhãn trong cột Phân loại.
+- Thanh tab chỉ hiện phân loại có nguồn trong chương trình đang xem và luôn có **Tất cả nguồn**.
+
 ## Tách luồng hồ sơ và chăm sóc JLPT — 2026-12-01
 
-- Hồ sơ JLPT đọc `A:X`. Nguồn Nội dung chăm sóc JLPT đọc `Y:AZ` và cập nhật ghi danh đã có sau khi xác nhận. Luồng chăm sóc Kaiwa vẫn dùng `1.Chăm sóc`.
+- Hồ sơ JLPT đọc `A:X`. Nguồn Nội dung chăm sóc JLPT đọc `Y:AZ` và cập nhật ghi danh đã có sau khi xác nhận. Nguồn **Nội dung chăm sóc Kaiwa** đọc tab `1.Chăm sóc`.
 - Hai cấu hình nguồn tổng học viên kết nối Google Sheets hỗ trợ chạy tự động. Xem [phase đồng bộ JLPT](phases/enhancement-jlpt-legacy-sync-backup.md).
 
 ## Bộ lọc chương trình — 2026-12-01
 
 - Các bảng nghiệp vụ Kaiwa/JLPT chọn một chương trình, mặc định Kaiwa. Liên kết Học viên, Lớp học và Đối soát điểm danh giữ chương trình khi chia sẻ. Xem [phase điểm danh](phases/phase-04-attendance.md).
+- Danh sách cấu hình và lịch sử của Đồng bộ và Backup dữ liệu có bộ lọc Tất cả, Kaiwa và JLPT. Tất cả là mặc định.
 
 ## Cấu hình nguồn đồng bộ — 2026-12-01
 

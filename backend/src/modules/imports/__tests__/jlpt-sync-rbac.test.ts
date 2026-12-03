@@ -18,6 +18,8 @@ function sheetSyncService() {
   return {
     findConfigByIdOrCode: jest.fn(),
     createConfig: jest.fn(),
+    bulkPasteLinks: jest.fn(),
+    updateConfig: jest.fn(),
     previewConfig: jest.fn(),
     syncAll: jest.fn(),
   } as any;
@@ -53,6 +55,21 @@ describe('JLPT learning-log sync controller RBAC', () => {
     expect(service.createConfig).toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(201);
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'createSheetSyncConfig', 'bulkPasteSheetSyncLinks', 'updateSheetSyncConfig', 'previewSheetSyncByCode',
+  ] as const)('keeps %s ADMIN-only for the JLPT teacher source', async handler => {
+    const service = sheetSyncService();
+    service.findConfigByIdOrCode.mockResolvedValue({ code: 'GV', program_type: 'JLPT', flow_type: 'TEACHER_ATTENDANCE' });
+    const controller = new ImportsController(undefined, service);
+    const next = jest.fn();
+    await controller[handler]({ user: manageUser, params: { code: 'GV' },
+      body: { flow_type: 'TEACHER_ATTENDANCE', program_type: 'JLPT' } } as any, response(), next);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ status: 403 }));
+    for (const action of ['createConfig', 'bulkPasteLinks', 'updateConfig', 'previewConfig']) {
+      expect(service[action]).not.toHaveBeenCalled();
+    }
   });
 
   it('denies MANAGE preview for an existing JLPT learning-log config', async () => {

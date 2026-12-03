@@ -5,6 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
+import { getSyncSourceTabs } from '../utils/sync-source-tabs';
 import {
   SyncFilterConfig,
   SyncFlowType,
@@ -49,8 +50,8 @@ const FLOW_LABELS: Record<SyncFlowType, { label: string; colorClass: string }> =
     colorClass: 'bg-teal-100 text-teal-800 border-teal-200',
   },
   JLPT_LEARNING_LOG: {
-    label: 'Nhật ký học tập JLPT',
-    colorClass: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
+    label: 'Điểm danh GV',
+    colorClass: 'bg-amber-100 text-amber-800 border-amber-200',
   },
 };
 
@@ -361,7 +362,12 @@ export const SyncPreviewPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
                 <span className="inline-flex items-center gap-1 font-medium text-text-secondary">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                  Tab đọc: <strong>{cfg.sheet_name}</strong> (Tiêu đề dòng {cfg.header_row || 2})
+                  Tab đọc:{' '}
+                  {flowType === 'JLPT_LEARNING_LOG' ? (
+                    <strong>{getSyncSourceTabs({ flowType, programType: cfg.program_type, syncYear }).join(' · ')}</strong>
+                  ) : (
+                    <><strong>{cfg.sheet_name}</strong> (Tiêu đề dòng {cfg.header_row || 2})</>
+                  )}
                 </span>
                 <span>·</span>
                 <span>

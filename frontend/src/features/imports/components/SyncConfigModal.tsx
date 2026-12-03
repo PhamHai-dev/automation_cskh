@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
-import { DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncSourceTabs, isAutomaticSyncSource } from '../utils/sync-source-tabs';
+import { DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType } from '../utils/sync-source-tabs';
 import {
   CreateGoogleSheetSyncConfigDTO,
   GoogleSheetSyncConfig,
@@ -53,19 +53,14 @@ const FLOW_OPTIONS: Array<{
   },
   {
     value: 'TEACHER_ATTENDANCE',
-    label: '3. Điểm danh Giáo viên (Lịch dạy GV)',
-    subtitle: 'Đồng bộ file lịch dạy và điểm danh của từng Giáo viên JLPT / Kaiwa',
+    label: '3. Điểm danh Giáo viên',
+    subtitle: 'Đồng bộ từ file theo dõi của từng giáo viên',
   },
   {
     value: 'STUDY_REPORT',
     label: '4. Báo cáo học tập (Theo HV / Lớp)',
     subtitle:
       'Đồng bộ Chuyên cần HV JLPT (khớp hàng loạt Lớp + Tên) hoặc Báo cáo học tập Kaiwa',
-  },
-  {
-    value: 'JLPT_LEARNING_LOG',
-    label: '5. Nhật ký học tập JLPT (NKHT nhiều sheet)',
-    subtitle: 'Đối chiếu nhật ký với lịch năm để đồng bộ điểm danh và kết quả học tập',
   },
 ];
 
@@ -168,7 +163,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         editingConfig.source_type ||
         (editingConfig.spreadsheet_url?.trim() ? 'GOOGLE_SHEET' : 'LOCAL_FILE');
 
-      setFlowType(resolvedFlow);
+      setFlowType(resolveSyncFlowType(resolvedFlow, resolvedProgram));
       setProgramType(resolvedProgram);
       setName(editingConfig.name || '');
       setSourceType(resolvedSource);
@@ -235,16 +230,18 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   }, [isOpen, editingConfig]);
 
   const handleFlowOrProgramChange = (
-    nextFlow: SyncFlowType,
+    selectedFlow: SyncFlowType,
     selectedProgram: 'JLPT' | 'KAIWA'
   ) => {
-    const nextProgram = nextFlow === 'JLPT_CARE' ? 'JLPT' : selectedProgram;
+    const nextProgram = selectedFlow === 'JLPT_CARE' ? 'JLPT'
+      : selectedFlow === 'TEACHER_ATTENDANCE' && !isAdmin ? 'KAIWA' : selectedProgram;
+    const nextFlow = resolveSyncFlowType(selectedFlow, nextProgram);
     setFlowType(nextFlow);
     setProgramType(nextProgram);
     if (nextFlow === 'STUDY_REPORT' && nextProgram === 'JLPT') {
       setSheetName('Chuyên cần HV');
       setHeaderRow(4);
-    } else if (!editingConfig || nextFlow === 'JLPT_CARE') {
+    } else if (!editingConfig || nextFlow !== flowType) {
       setSheetName(getDefaultSheetName(nextFlow, nextProgram));
       setHeaderRow(getDefaultHeaderRow(nextFlow, nextProgram));
     }
@@ -277,8 +274,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     }
   };
 
-  const isLegacyJlptTeacher = editingConfig?.flow_type === 'TEACHER_ATTENDANCE' && editingConfig?.program_type === 'JLPT';
-  const isSystemMaster = !isLegacyJlptTeacher && (
+  const isSystemMaster = (
     editingConfig?.is_system_default ||
     editingConfig?.code === 'JLPT' ||
     editingConfig?.code === 'KAIWA' ||
@@ -287,25 +283,19 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
   const urlValid =
     sourceType !== 'GOOGLE_SHEET' || isValidGoogleSheetUrl(spreadsheetUrl);
-  const availableFlowOptions = isAdmin
-    ? FLOW_OPTIONS
-    : FLOW_OPTIONS.filter((option) => option.value !== 'JLPT_LEARNING_LOG');
+  const displayedFlowType = flowType === 'JLPT_LEARNING_LOG' ? 'TEACHER_ATTENDANCE' : flowType;
   const isJlptStudentMaster = flowType === 'STUDENT_MASTER' && programType === 'JLPT';
   const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
     sheetName: sheetName.trim() || getDefaultSheetName(flowType, programType) });
   const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName, settingSheetName, syncYear });
 
   const handleSubmit = async () => {
-    if (flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT') {
-      toast.error('Với GV JLPT, chọn Nhật ký học tập JLPT để đọc NKHT cá nhân và lịch năm.');
-      return;
-    }
     if (flowType === 'JLPT_LEARNING_LOG' && programType !== 'JLPT') {
       toast.error('NKHT chỉ áp dụng cho JLPT');
       return;
     }
     if (flowType === 'JLPT_LEARNING_LOG' && !isAdmin) {
-      toast.error('Chỉ ADMIN được cấu hình Nhật ký học tập JLPT');
+      toast.error('Chỉ ADMIN được cấu hình điểm danh giáo viên JLPT');
       return;
     }
     if (sourceType === 'GOOGLE_SHEET') {
@@ -377,7 +367,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         sourceType === 'GOOGLE_SHEET' ? spreadsheetUrl.trim() : null,
       local_file_path:
         sourceType === 'LOCAL_FILE' ? localFilePath.trim() : null,
-      sheet_name: sheetName.trim() || getDefaultSheetName(flowType, programType),
+      sheet_name: flowType === 'JLPT_LEARNING_LOG' ? `${syncYear} スケジュール`
+        : sheetName.trim() || getDefaultSheetName(flowType, programType),
       setting_sheet_name: isJlptStudentMaster
         ? settingSheetName.trim() || DEFAULT_JLPT_SETTING_TAB
         : null,
@@ -472,7 +463,6 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       }
     >
       <div className="data-form space-y-5">
-        {flowType === 'TEACHER_ATTENDANCE' && programType === 'JLPT' && <div role="alert" className="rounded-xl border border-border bg-surface-subtle p-4 text-sm text-text-secondary">Cấu hình lịch GV JLPT cũ không được dùng để suy ra điểm danh cá nhân. ADMIN hãy chọn loại “Nhật ký học tập JLPT”, kiểm tra năm/tháng và lưu; sau đó xem trước để đối chiếu NKHT với lịch năm.</div>}
         {/* 1. Chọn Loại luồng & Chương trình */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
@@ -480,7 +470,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
               Loại luồng dữ liệu <span className="text-rose-500">*</span>
             </label>
             <select
-              value={flowType}
+              value={displayedFlowType}
               disabled={Boolean(isSystemMaster)}
               onChange={(e) =>
                 handleFlowOrProgramChange(
@@ -490,14 +480,16 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
               }
               className="w-full h-9 rounded-xl border border-border bg-surface disabled:bg-surface-muted px-3 text-xs font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             >
-              {availableFlowOptions.map((opt) => (
+              {FLOW_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
             </select>
             <p className="text-[11px] text-slate-500 mt-1">
-              {availableFlowOptions.find((f) => f.value === flowType)?.subtitle}
+              {flowType === 'JLPT_LEARNING_LOG'
+                ? 'Đọc điểm danh và kết quả học tập từ các tab NKHT của cùng file giáo viên JLPT'
+                : FLOW_OPTIONS.find((f) => f.value === displayedFlowType)?.subtitle}
             </p>
           </div>
 
@@ -512,8 +504,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   <button
                     key={prog}
                     type="button"
-                    disabled={Boolean(isSystemMaster) || (flowType === 'JLPT_CARE' && prog === 'KAIWA')}
-                    onClick={() => handleFlowOrProgramChange(flowType, prog)}
+                    disabled={Boolean(isSystemMaster) || (flowType === 'JLPT_CARE' && prog === 'KAIWA') ||
+                      (displayedFlowType === 'TEACHER_ATTENDANCE' && prog === 'JLPT' && !isAdmin)}
+                    onClick={() => handleFlowOrProgramChange(displayedFlowType, prog)}
                     className={`h-9 rounded-xl border font-bold text-xs transition-all cursor-pointer disabled:opacity-60 ${
                       active
                         ? prog === 'JLPT'

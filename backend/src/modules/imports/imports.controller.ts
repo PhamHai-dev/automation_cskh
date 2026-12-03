@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ImportsService } from './imports.service';
-import { SheetSyncService } from './sheet-sync.service';
+import { isJlptTeacherSyncFlow, SheetSyncService } from './sheet-sync.service';
 import { SheetBackupService } from './sheet-backup.service';
 import { ImportType } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
@@ -29,15 +29,15 @@ export class ImportsController {
     return Boolean(req.user?.roles.includes('ADMIN'));
   }
 
-  private assertJlptSyncAdmin(req: Request, flowType?: unknown) {
-    if (String(flowType || '').toUpperCase() === 'JLPT_LEARNING_LOG' && !this.isAdmin(req)) {
-      throw new AppError(403, 'Chỉ ADMIN được cấu hình hoặc chạy đồng bộ nhật ký học tập JLPT');
+  private assertJlptSyncAdmin(req: Request, flowType?: unknown, programType?: unknown) {
+    if (isJlptTeacherSyncFlow(flowType, programType) && !this.isAdmin(req)) {
+      throw new AppError(403, 'Chỉ ADMIN được cấu hình hoặc chạy đồng bộ điểm danh GV JLPT');
     }
   }
 
   private async assertJlptConfigAdmin(req: Request, idOrCode: string) {
     const config = await this.sheetSyncService.findConfigByIdOrCode(idOrCode);
-    this.assertJlptSyncAdmin(req, config.flow_type);
+    this.assertJlptSyncAdmin(req, config.flow_type, config.program_type);
     return config;
   }
 
@@ -329,7 +329,7 @@ export class ImportsController {
 
   createSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      this.assertJlptSyncAdmin(req, req.body?.flow_type);
+      this.assertJlptSyncAdmin(req, req.body?.flow_type, req.body?.program_type);
       const user = (req as any).user;
       const data = await this.sheetSyncService.createConfig(req.body || {}, user?.id);
       res.status(201).json({ data, meta: null });
@@ -340,7 +340,7 @@ export class ImportsController {
 
   bulkPasteSheetSyncLinks = async (req: Request, res: Response, next: NextFunction) => {
     try {
-      this.assertJlptSyncAdmin(req, req.body?.flow_type);
+      this.assertJlptSyncAdmin(req, req.body?.flow_type, req.body?.program_type);
       const user = (req as any).user;
       const data = await this.sheetSyncService.bulkPasteLinks(req.body || {}, user?.id);
       res.status(200).json({ data, meta: null });
@@ -413,7 +413,7 @@ export class ImportsController {
     try {
       const code = req.params.code;
       const existing = await this.assertJlptConfigAdmin(req, code);
-      this.assertJlptSyncAdmin(req, req.body?.flow_type || existing.flow_type);
+      this.assertJlptSyncAdmin(req, req.body?.flow_type ?? existing.flow_type, req.body?.program_type ?? existing.program_type);
       const user = (req as any).user;
       const updated = await this.sheetSyncService.updateConfig(code, req.body || {}, user?.id);
       res.status(200).json({ data: updated, meta: null });

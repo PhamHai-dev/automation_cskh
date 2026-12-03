@@ -54,8 +54,8 @@ const FLOW_LABELS: Record<SyncFlowType, { label: string; colorClass: string }> =
     colorClass: 'bg-teal-100 text-teal-800 border-teal-200',
   },
   JLPT_LEARNING_LOG: {
-    label: 'Nhật ký học tập JLPT',
-    colorClass: 'bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200',
+    label: 'Điểm danh GV',
+    colorClass: 'bg-amber-100 text-amber-800 border-amber-200',
   },
 };
 

@@ -1,4 +1,24 @@
-import type { SyncFlowType } from '../types/imports.types';
+import type { GoogleSheetSyncConfig, SyncFlowType } from '../types/imports.types';
+
+export type SyncSourceCategory = Exclude<SyncFlowType, 'JLPT_CARE' | 'JLPT_LEARNING_LOG'> | 'CARE';
+
+export function resolveSyncFlowType(flowType: SyncFlowType, programType: string): SyncFlowType {
+  return flowType === 'TEACHER_ATTENDANCE' && programType?.toUpperCase() === 'JLPT'
+    ? 'JLPT_LEARNING_LOG' : flowType;
+}
+
+export function getSyncSourceCategory(
+  config: Pick<GoogleSheetSyncConfig, 'code' | 'program_type' | 'sheet_name'>,
+  flowType: SyncFlowType,
+): SyncSourceCategory {
+  if (flowType === 'JLPT_CARE') return 'CARE';
+  if (flowType === 'JLPT_LEARNING_LOG') return 'TEACHER_ATTENDANCE';
+  if (flowType === 'STUDENT_MASTER' && (config.code.toUpperCase() === 'KAIWA_CARE' ||
+    (config.program_type?.toUpperCase() === 'KAIWA' && config.sheet_name?.trim() === '1.Chăm sóc'))) {
+    return 'CARE';
+  }
+  return flowType;
+}
 
 export const DEFAULT_JLPT_SETTING_TAB = 'Setting';
 
@@ -40,14 +60,12 @@ export function getSyncSourceTabs({ flowType, programType, sheetName, settingShe
   const isJlpt = programType.toUpperCase() === 'JLPT';
   const configuredTab = sheetName?.trim();
 
-  if (flowType === 'JLPT_LEARNING_LOG') {
+  if (resolveSyncFlowType(flowType, programType) === 'JLPT_LEARNING_LOG') {
     const schedule = syncYear ? `${syncYear} スケジュール` : 'Lịch theo năm đồng bộ';
     return ['NKHT N2', 'NKHT N3', 'NKHT N4', 'NKHT N5', 'Info', schedule];
   }
 
   if (flowType === 'TEACHER_ATTENDANCE') {
-    // The legacy JLPT teacher flow is blocked by the sync service.
-    if (isJlpt) return [];
     return [configuredTab || `${syncYear || 2026} スケジュール`, 'Info hoặc Infoー情報'];
   }
 

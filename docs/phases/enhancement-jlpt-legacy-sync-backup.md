@@ -1,10 +1,24 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Đồng bộ file giáo viên JLPT — 2026-12-03
+
+- Gộp cấu hình và phân loại hiển thị vào **Điểm danh GV**. Nguồn GV JLPT đã lưu được chuyển sang bộ đọc NKHT khi nạp cấu hình, giữ file, mã nguồn, năm và phạm vi. Điểm danh GV Kaiwa dùng parser lịch dạy hiện tại.
+- ADMIN xem trước và xác nhận điểm danh, ghi chú và bốn tiêu chí học tập trong một phiên đồng bộ. Các quy tắc ghép ca, ghi lịch sử và duyệt trường hợp vắng còn áp dụng.
+- 74 kiểm thử backend, 83 kiểm thử frontend và parse OpenAPI đạt. Trình duyệt giả lập xác nhận nguồn, form và quyền tại 390, 768 và 1440 px. Đọc file mẫu nhận 11 khối học viên và cảnh báo riêng cho `NKHT N3&N4 NC`. Lint backend thiếu ESLint, lint frontend thiếu cấu hình.
+
+## Phân loại nguồn đồng bộ — 2026-12-03
+
+- Danh sách dùng cùng phân loại cho tab, số lượng và cột Phân loại. Hai nguồn chăm sóc của Kaiwa và JLPT thuộc **Nội dung chăm sóc**. Bộ lọc Chương trình tiếp tục chọn Tất cả, Kaiwa hoặc JLPT.
+- Ẩn phân loại có 0 nguồn theo chương trình. Nếu tab đang chọn bị ẩn, danh sách chuyển về **Tất cả nguồn**.
+- Build và 82 kiểm thử frontend đạt. Trình duyệt với dữ liệu giả lập xác nhận tên tab, số lượng, bộ lọc chương trình và bố cục ở 390, 768 và 1440 px. Lint dừng vì thiếu cấu hình ESLint.
+
 ## Tách đồng bộ hồ sơ và chăm sóc JLPT — 2026-12-01
 
 - `STUDENT_MASTER` JLPT lấy `Data JLPT_Inhouse!A:X` và dùng `Setting` để tra tổng số buổi. Luồng này giữ các trường chăm sóc trên Web.
 - Nguồn riêng `JLPT_CARE` lấy `Data JLPT_Inhouse!Y:AZ`, dùng cột định danh trong `A:X` để khớp một ghi danh JLPT trong phạm vi của người thực hiện. Luồng cập nhật các giá trị đã chọn sau preview, bỏ dòng không khớp hoặc trùng và ghi lịch sử. Hoàn tác phục hồi các trường và mốc chăm sóc được ghi trong phiên.
-- Giữ nguồn chăm sóc Kaiwa `1.Chăm sóc`. Chỉ nguồn tổng học viên JLPT/Kaiwa có Google Sheets được bật tự động. Scheduler loại nguồn cũ còn bật cờ. NKHT chạy thủ công qua xem trước và xác nhận.
+- Danh sách cấu hình và lịch sử của Đồng bộ và Backup cho phép chọn Tất cả, Kaiwa hoặc JLPT. Tất cả là mặc định.
+- Nguồn **Nội dung chăm sóc Kaiwa** đọc tab `1.Chăm sóc`. Tên mặc định cũ được cập nhật khi nạp cấu hình. Chỉ nguồn tổng học viên JLPT/Kaiwa có Google Sheets được bật tự động. Scheduler loại nguồn cũ còn bật cờ. NKHT chạy thủ công qua xem trước và xác nhận.
+- Build backend/frontend, OpenAPI và `git diff --check` đạt. Backend 37 kiểm thử ở 4 suite, gồm API với MySQL cô lập. Frontend 80 kiểm thử và kiểm tra bảng/hộp cấu hình bằng dữ liệu giả lập ở 390, 768 và 1440 px. Ca API chạy hàng loạt dùng file nhỏ để kiểm tra điều phối. Các bài đọc file mẫu thật vẫn chạy riêng trong suite. Chưa xác minh Google Sheets thật. Lint thiếu ESLint ở backend và thiếu cấu hình ESLint ở frontend. Jest còn cảnh báo tác vụ chưa đóng.
 
 ## Hiển thị nguồn đồng bộ — 2026-12-01
 
