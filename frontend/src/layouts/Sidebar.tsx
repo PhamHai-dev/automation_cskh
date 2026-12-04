@@ -348,12 +348,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           allowedRoles: ['TEACHER'],
         },
         {
-          name: 'Lịch dạy',
-          path: '/teacher/schedule',
-          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['TEACHER'],
-        },
-        {
           name: 'Việc cần xử lý',
           path: '/teacher/tasks',
           icon: <HeartHandshake className="w-5 h-5 shrink-0" />,

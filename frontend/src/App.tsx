@@ -189,16 +189,7 @@ function App() {
               <Route element={<ProtectedRoute allowedRoles={['TEACHER']} />}>
                 <Route path="/teacher/dashboard" element={<TeacherDashboardPage />} />
                 <Route path="/teacher/attendance" element={<ClassesPage initialDisplayMode="classes" />} />
-                <Route
-                  path="/teacher/schedule"
-                  element={
-                    <MyTeachingSessionsPage
-                      initialMainTab="schedule"
-                      pageTitle="Lịch dạy"
-                      showMainTabs={false}
-                    />
-                  }
-                />
+                <Route path="/teacher/schedule" element={<Navigate to="/teacher/attendance" replace />} />
                 <Route path="/teacher/tasks" element={<TeacherAttendanceTrackingPage />} />
                 <Route path="/teacher/students" element={<TeacherStudentInfoPage />} />
                 <Route path="/teacher/notifications" element={<CarePage />} />
