@@ -10,6 +10,7 @@ import {
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { AppError } from '../../middlewares/error.middleware';
 import { getAccessibleClassIds } from '../classes/classes.scope';
+import { createKaiwaStudyReportSource } from '../imports/kaiwa-study-report-source';
 import {
   buildJlptAttendanceReportRow,
   computeJlptReportSummary,
@@ -1031,6 +1032,10 @@ export class StudentsRepository {
             : undefined,
         },
       });
+
+      if (enrollment.program_type === 'KAIWA') {
+        await createKaiwaStudyReportSource(tx, student, csId);
+      }
 
       // 4. Create or link Class & Schedules
       if (data.class_name || data.schedule_pattern) {

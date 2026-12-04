@@ -7,7 +7,7 @@ Base: `/api/v1/students`
 ## Endpoints dự kiến
 
 - `GET /api/v1/students` — list/search theo data scope; không trả học viên đã lưu trữ.
-- `POST /api/v1/students` — tạo Student.
+- `POST /api/v1/students` — tạo Student. Học viên mới có ghi danh Kaiwa được tạo sẵn một nguồn Báo cáo học tập ở trạng thái chờ cấu hình trong cùng transaction.
 - `GET /api/v1/students/{studentId}` — chi tiết; học viên đã lưu trữ được xem như không tồn tại trên giao diện.
 - `PATCH /api/v1/students/{studentId}` — sửa thông tin cá nhân và Enrollment được chọn.
 - `DELETE /api/v1/students/{studentId}` — chỉ `ADMIN`; xóa mềm toàn bộ hồ sơ khỏi giao diện bằng `Student.deleted_at/deleted_by_id`, giữ nguyên Student và mọi Enrollment/lớp/điểm danh/chăm sóc/liên kết trong DB; thành công trả `204`.

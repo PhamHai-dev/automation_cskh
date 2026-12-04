@@ -79,6 +79,9 @@ describe('Imports API Integration', () => {
         student: { external_id: { in: ['HV_TEST_001', 'HV_TEST_002', 'HV_DUP_001', 'HV_NONAME'] } },
       },
     });
+    await prisma.googleSheetSyncConfig.deleteMany({
+      where: { flow_type: 'STUDY_REPORT', target_student_external_id: { in: ['HV_TEST_001', 'HV_TEST_002'] } },
+    });
     await prisma.student.deleteMany({
       where: { external_id: { in: ['HV_TEST_001', 'HV_TEST_002', 'HV_DUP_001', 'HV_NONAME'] } },
     });
@@ -207,6 +210,11 @@ describe('Imports API Integration', () => {
       const student2 = await prisma.student.findUnique({ where: { external_id: 'HV_TEST_002' } });
       expect(student2).toBeDefined();
       expect(student2?.full_name).toBe('Trần Thị Test 2');
+      const reportSources = await prisma.googleSheetSyncConfig.findMany({
+        where: { flow_type: 'STUDY_REPORT', target_student_external_id: { in: ['HV_TEST_001', 'HV_TEST_002'] } },
+      });
+      expect(reportSources).toHaveLength(2);
+      expect(reportSources.every(source => source.program_type === 'KAIWA' && !source.enabled && !source.spreadsheet_url)).toBe(true);
     });
 
     it('should detect errors when validating invalid_sheet1.xlsx', async () => {

@@ -68,6 +68,7 @@ export interface JlptImportIssue {
   class_code: string;
   student_name: string;
   session_number: number;
+  raw_attendance?: string | null;
   source_note?: string | null;
   source_header?: string;
   proposed_metadata?: { session_type: 'LESSON' | 'TEST'; session_title: string | null };
@@ -109,6 +110,7 @@ const CACHE_TTL_MS = 30 * 60 * 1000;
 const previewCache = new Map<string, CachedPreview>();
 const jsonValue = (value: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const sameValue = (left: unknown, right: unknown) => (left ?? null) === (right ?? null);
+const reviewAttendanceLabel = (raw: unknown) => String(raw ?? '').toUpperCase().replace(/\s+/g, '') === '0.5X' ? '0.5X' : 'X có ghi chú';
 
 export class JlptWorkbookService {
   private assertAdmin(actor: AuthUser) {
@@ -154,7 +156,7 @@ export class JlptWorkbookService {
     const unresolvedIssues = ambiguousIssues.filter((item) => !normalizationResolutions[item.issue_id]);
     const headerIssues = cached.issues.filter((item) => item.issue_type === 'SESSION_HEADER_MISMATCH');
     if (unresolvedConflicts.length || unresolvedIssues.length || headerIssues.length) {
-      throw new AppError(409, 'Phải xử lý toàn bộ conflict, X có ghi chú và header lệch trước khi confirm');
+      throw new AppError(409, 'Phải xử lý toàn bộ xung đột, mục điểm danh chờ duyệt và tiêu đề buổi bị lệch trước khi xác nhận');
     }
 
     if (Object.values(conflictActions).some(value => !['OVERWRITE', 'KEEP_DATABASE'].includes(value))
@@ -231,8 +233,8 @@ export class JlptWorkbookService {
   }
 
   private async buildPreview(buffer: Buffer, targetYear: number, legacySync = false, db: Prisma.TransactionClient = prisma): Promise<CachedPreview> {
-    const parsed = await parseJlptWorkbook(buffer);
     const trusted = !legacySync ? await findTrustedJlptBackup(buffer, targetYear, db) : null;
+    const parsed = await parseJlptWorkbook(buffer, { readBackupStatusMarkers: Boolean(trusted) });
     const workbook = new ExcelJS.Workbook();
     if (legacySync || trusted) await workbook.xlsx.load(buffer as any);
     const schedule = legacySync || trusted ? parseJlptSchedule(workbook, targetYear) : null;
@@ -360,7 +362,7 @@ export class JlptWorkbookService {
             endTime: session.end_time, type: session.session_type, title: session.session_title },
           currentAttendance: attendance.get(session.id) || null, currentLearningRecord: records.get(session.id) || null, value, mapping };
         cells.push(cell);
-        if (value.ambiguousAbsence) issues.push({ issue_id: `absence:${cls.id}:${ec.id}:${session.id}`, issue_type: 'AMBIGUOUS_ABSENCE', class_id: cls.id, enrollment_class_id: ec.id, class_session_id: session.id, class_code: block.classCode, student_name: block.studentName, session_number: session.session_number, source_note: value.sourceNote, blocking: true });
+        if (value.ambiguousAbsence) issues.push({ issue_id: `absence:${cls.id}:${ec.id}:${session.id}`, issue_type: 'AMBIGUOUS_ABSENCE', class_id: cls.id, enrollment_class_id: ec.id, class_session_id: session.id, class_code: block.classCode, student_name: block.studentName, session_number: session.session_number, raw_attendance: value.rawAttendance, source_note: value.sourceNote, blocking: true });
         for (const field of this.sourceFields(cell, 'MANUAL')) {
           if (!field.populated || (field.field === 'teacher_status' && value.ambiguousAbsence)) continue;
           const itemId = `${cls.id}:${ec.id}:${session.id}:${field.field}`;
@@ -416,21 +418,31 @@ export class JlptWorkbookService {
         enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId,
         date: cell.mapping?.schedule?.date, start_time: cell.mapping?.schedule?.startTime, end_time: cell.mapping?.schedule?.endTime,
         schedule_address: cell.mapping?.schedule?.address, raw_attendance: cell.value.rawAttendance,
+        raw_note: cell.value.sourceCells?.teacher_note?.value ?? cell.value.sourceNote,
         source_note: cell.value.sourceNote,
-        conversion: cell.value.ambiguousAbsence ? 'X + ghi chú → Chờ duyệt'
+        conversion: cell.value.ambiguousAbsence ? `${reviewAttendanceLabel(cell.value.rawAttendance)} → Chờ duyệt`
           : `${cell.value.rawAttendance || '(Trống)'} → ${statusLabel(cell.value.teacherStatus)}`,
       };
       for (const field of this.sourceFields(cell, 'ABSOLUTE_SYNC')) {
         const pending = field.field === 'teacher_status' && cell.value.ambiguousAbsence;
         const unchanged = !pending && sameValue(field.before, field.after);
         const action = pending ? 'CONFLICT' : unchanged ? 'UNCHANGED' : field.before == null ? 'CREATE' : 'UPDATE';
+        const csStatus = cell.currentAttendance?.cs_status;
+        const differsFromCs = field.field === 'teacher_status' && field.after != null && csStatus != null && field.after !== csStatus;
+        const previewStatus = pending ? 'PENDING_REVIEW' : differsFromCs ? 'CONFLICT' : undefined;
+        const sourceCell = cell.value.sourceCells?.[field.field];
         items.push({ itemKey: `${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}:${field.field}`,
           rowNumber: cell.block.rowNumber, externalId: cell.externalId || '', studentName: cell.block.studentName,
           classCode: cell.block.classCode, programType: 'JLPT', entityType: 'JlptLearningLog', action,
-          defaultSelected: !unchanged, sourceContext,
+          defaultSelected: !unchanged, sourceContext: { ...sourceContext, value_row: sourceCell?.row },
+          previewStatus,
           summaryText: `${cell.block.classCode} · ${cell.mapping?.schedule?.date} ${cell.mapping?.schedule?.startTime} · ${labels[field.field]}${field.field === 'teacher_status' ? ` · ${sourceContext.conversion}` : ''}`,
-          fieldDiffs: [{ field: field.field, label: labels[field.field], before: field.before, after: pending ? 'Chờ duyệt' : field.after }],
-          warnings: pending ? ['Chưa thay trạng thái Web; cần ADMIN/MANAGE duyệt A/C.'] : [], errors: [],
+          fieldDiffs: [{ field: field.field, label: labels[field.field],
+            sourceValue: sourceCell ? sourceCell.value : field.field === 'teacher_status' ? cell.value.rawAttendance : field.after,
+            before: field.before, after: pending ? field.before : field.after }],
+          warnings: pending ? ['Giữ trạng thái Web trong lúc chờ ADMIN/MANAGE duyệt A/C.']
+            : differsFromCs ? [`Điểm danh giáo viên từ Sheet là ${statusLabel(field.after)}, khác điểm danh CVHT trên Web là ${statusLabel(csStatus)}.`] : [],
+          errors: [],
           _payload: { cell, field, pending },
         });
       }
@@ -451,7 +463,7 @@ export class JlptWorkbookService {
       if ((keyCounts.get(item.itemKey) || 0) > 1) {
         const error = 'Nhiều ô nguồn cùng trỏ tới một học viên/buổi/trường; loại toàn bộ đích trùng.';
         item.itemKey = `error:duplicate:${items.indexOf(item)}`;
-        item.action = 'INVALID'; item.defaultSelected = false; item.errors = [error]; item.summaryText = error;
+        item.action = 'INVALID'; item.previewStatus = 'INVALID'; item.defaultSelected = false; item.errors = [error]; item.summaryText = error;
         item.sourceContext = { ...item.sourceContext, blocking: false }; delete item._payload;
       }
     }
@@ -505,7 +517,9 @@ export class JlptWorkbookService {
             : await tx.jlptLearningRecord.findUnique({ where: { enrollment_class_id_class_session_id: { enrollment_class_id: cell.enrollmentClassId, class_session_id: cell.sessionId } } });
           if (!sameValue((current as any)?.[field.field], field.before)) throw new AppError(409, 'Dữ liệu Web đã thay đổi; vui lòng xem trước lại.');
         }
-        const sourceFingerprint = crypto.createHash('sha256').update(JSON.stringify({ raw: cell.value.rawAttendance, note: cell.value.sourceNote,
+        const rawNote = item.sourceContext.raw_note;
+        const reviewNote = typeof rawNote === 'string' && /\[STATUS:/i.test(rawNote) ? rawNote : cell.value.sourceNote;
+        const sourceFingerprint = crypto.createHash('sha256').update(JSON.stringify({ raw: cell.value.rawAttendance, note: reviewNote,
           classId: cell.classId, enrollmentClassId: cell.enrollmentClassId, sessionId: cell.sessionId })).digest('hex');
         let alreadyReviewed = false;
         if (chosen && pending) {
@@ -543,7 +557,7 @@ export class JlptWorkbookService {
           const obsolete = await tx.jlptNormalizationTask.findUnique({ where: { pending_key: `GOOGLE_SHEET_SYNC:AMBIGUOUS_ABSENCE:${cell.classId}:${cell.enrollmentClassId}:${cell.sessionId}` } });
           if (obsolete) {
             await tx.jlptNormalizationTask.update({ where: { id: obsolete.id }, data: { status: 'REJECTED', pending_key: null,
-              resolution: jsonValue({ reason: 'Nguồn mới đã thay thế X có ghi chú', superseded: true }), resolved_by_id: actorId, resolved_at: new Date() } });
+              resolution: jsonValue({ reason: 'Nguồn mới đã xác định trạng thái điểm danh', superseded: true }), resolved_by_id: actorId, resolved_at: new Date() } });
             await this.audit(tx, actorId, 'JLPT_NORMALIZATION_SUPERSEDED', 'JlptNormalizationTask', String(obsolete.id), obsolete, null);
           }
         }
@@ -787,7 +801,7 @@ export class JlptWorkbookService {
       const updated = await tx.jlptNormalizationTask.update({ where: { id: taskId }, data: { status: 'RESOLVED', pending_key: null, resolution: jsonValue(input), resolved_by_id: actor.id, resolved_at: new Date() } });
       if (task.issue_type === 'AMBIGUOUS_ABSENCE' && task.sync_run_item_id) {
         await tx.googleSheetSyncRunItem.update({ where: { id: task.sync_run_item_id }, data: {
-          status: 'APPLIED', summary_text: `X + ghi chú → Chờ duyệt → ${input.resolution_status === 'ABSENT_APPROVED_A' ? 'A' : 'C'} · Duyệt bởi #${actor.id}`,
+          status: 'APPLIED', summary_text: `${reviewAttendanceLabel((task.raw_payload as any)?.raw_attendance)} → Chờ duyệt → ${input.resolution_status === 'ABSENT_APPROVED_A' ? 'A' : 'C'} · Duyệt bởi #${actor.id}`,
           field_diffs: jsonValue([{ field: 'teacher_status', label: 'Điểm danh GV', before: (task.raw_payload as any)?.expected_teacher_status ?? null, after: input.resolution_status }]),
           after_snapshot: jsonValue({ ...(task.raw_payload as object || {}), resolved_status: input.resolution_status, resolved_by: actor.id, resolved_at: new Date().toISOString() }),
         } });
@@ -810,7 +824,7 @@ export class JlptWorkbookService {
       const updated = await tx.jlptNormalizationTask.update({ where: { id: taskId }, data: { status: 'REJECTED', pending_key: null, resolution: jsonValue({ reason: reason.trim() }), resolved_by_id: actor.id, resolved_at: new Date() } });
       if (task.sync_run_item_id && (task.raw_payload as any)?.source_fingerprint) {
         await tx.googleSheetSyncRunItem.update({ where: { id: task.sync_run_item_id }, data: {
-          summary_text: `X + ghi chú → Từ chối bởi #${actor.id}: ${reason.trim()}`,
+          summary_text: `${reviewAttendanceLabel((task.raw_payload as any)?.raw_attendance)} → Từ chối bởi #${actor.id}: ${reason.trim()}`,
           after_snapshot: jsonValue({ ...(task.raw_payload as object), rejected_by: actor.id, rejection_reason: reason.trim() }),
         } });
       }

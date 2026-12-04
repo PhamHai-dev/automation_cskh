@@ -138,7 +138,10 @@ Xuất file Excel dữ liệu thực tế đang có trong hệ thống để đ�
 
 ### 2.11. Lịch sử Đồng bộ Google Sheet
 
+- Khi thêm học viên mới có ghi danh Kaiwa qua Web, xác nhận import Excel hoặc đồng bộ nguồn tổng, hệ thống tạo một nguồn `STUDY_REPORT` cho học viên. Khi danh sách nguồn được nạp lần đầu sau cập nhật, hệ thống bổ sung nguồn cho hồ sơ hiện có chưa lưu trữ, có ghi danh Kaiwa và còn thiếu nguồn. Các nguồn đã có được giữ nguyên. Nguồn mới xuất hiện trong nhóm **Báo cáo học tập**, chờ người có quyền nhập link Google Sheets hoặc tải Excel và chạy đồng bộ thủ công.
+- Nguồn được tạo tự động theo phạm vi học viên Kaiwa. ADMIN có quyền toàn hệ thống, MANAGE cấu hình nguồn của học viên mình hoặc nhóm được giao, CS xem và xem trước nguồn trong phạm vi.
 - Chạy tự động chỉ áp dụng cho hai cấu hình nguồn tổng học viên `JLPT` và `KAIWA` thuộc luồng `STUDENT_MASTER`, có link Google Sheets hợp lệ. Nguồn Excel và mọi cấu hình còn lại dùng chế độ thủ công. API cập nhật trả `400` khi bật `enabled` cho nguồn chỉ chạy thủ công. API tạo nguồn mới, dán link hàng loạt và tự phát hiện báo cáo mặc định lưu các nguồn đó với `enabled=false`.
+- `PUT /api/v1/imports/sheet-sync/configs/:code` nhận `{ "enabled": false }` để tắt lịch tự động kể cả khi đang đồng bộ. Phiên đã bắt đầu có thể chạy xong. Các cập nhật cấu hình khác trong lúc đó trả `409`.
 - Nguồn tổng học viên JLPT đọc cột `A:X` của `Data JLPT_Inhouse` và tra số buổi theo mã khóa trong `Setting`. Preview và lần chạy không ghi các trường chăm sóc của học viên.
 - Nguồn tổng tạo lớp theo chương trình của dòng nguồn. Hệ thống ưu tiên khớp mã lớp rồi mới khớp tên. Với dòng đủ điều kiện ghi, nếu lớp khớp khác chương trình hoặc có nhiều lớp khớp, bản xem trước đánh dấu `INVALID`. Bước ghi kiểm tra lại trong transaction và ghi lỗi theo dòng khi gặp xung đột.
 - Nguồn Học viên tổng Kaiwa và JLPT ghi lần đầu các trường do file tổng quản lý. Hồ sơ và ghi danh đã từng đồng bộ được giữ nguyên ở các lần chạy sau, kể cả `/sync` với `forceFullSync`, xác nhận từ bản xem trước cũ và chạy theo lịch. Hồ sơ Web chưa từng đồng bộ vẫn được nhận dữ liệu lần đầu.
@@ -184,7 +187,7 @@ Ngoại lệ quyền có phạm vi: chỉ `ADMIN` được gọi import NKHT; kh
 
 - Nhận lại `file`, `target_year`, `preview_token`, `conflict_actions` và `normalization_resolutions` dạng JSON string.
 - Server parse/preview lại file, không tin dữ liệu preview từ client.
-- Mọi conflict phải chọn `OVERWRITE|KEEP_DATABASE`; mọi X có note tự do phải chọn `ABSENT_APPROVED_A|ABSENT_UNAPPROVED_C`.
+- Mọi conflict phải chọn `OVERWRITE|KEEP_DATABASE`. File giáo viên có `X` kèm ghi chú hoặc `0.5X` cần chọn `ABSENT_APPROVED_A|ABSENT_UNAPPROVED_C`. Chỉ workbook backup được xác minh bằng checksum hệ thống dùng dấu `[STATUS:…]` để khôi phục trạng thái khi import.
 - Header/session/match error hoặc issue chưa giải quyết làm `can_confirm=false` và confirm trả `409`.
 - Commit transaction theo Class/session hợp lý, ghi `ImportBatch`, `ImportRow`, AuditLog, teacher side Attendance + reconciliation và JLPT record.
 
@@ -205,11 +208,12 @@ Ngoại lệ quyền có phạm vi: chỉ `ADMIN` được gọi import NKHT; kh
 
 #### Đồng bộ legacy — contract bổ sung 2026-11-30
 
-- `POST /api/v1/imports/sheet-sync/configs/{code}/preview`: ADMIN với JLPT_LEARNING_LOG; body `sync_year`, `filter_config` (months), `limit` như luồng chung. Trả previewToken và items chung, bổ sung `sourceContext` (sheet, row, column, class, student, session_number, date, start_time, raw_attendance, source_note, conversion). Không ghi DB.
-- `POST /api/v1/imports/sheet-sync/configs/{code}/commit`: bắt buộc previewToken còn hạn, cùng actor/config/source và selectedItemKeys không rỗng cho NKHT. Token stale hoặc dữ liệu đích thay đổi trả 409; key lạ/không hợp lệ trả 400. Chỉ ghi mục đã chọn, ô trống được thể hiện before→null. X có note được chọn tạo Chờ duyệt, không ghi status suy đoán.
+- `POST /api/v1/imports/sheet-sync/configs/{code}/preview` trả `previewStatus` (`MATCHED`, `PENDING_REVIEW`, `CONFLICT`, `INVALID`), `selectable` và `summary.pendingReviewCount`. Mỗi `fieldDiff` có `sourceValue`, `before` và `after`. `sourceValue` giữ giá trị ô nguồn nếu parser cung cấp, hoặc dùng giá trị đã chuẩn hóa của luồng. `classification` tiếp tục biểu thị thao tác đồng bộ.
+- Preview `JLPT_LEARNING_LOG` dành cho ADMIN. `sourceContext` cho biết tab, ô nguồn, số buổi, giờ và dữ liệu gốc. `X` có nội dung ở dòng ghi chú, gồm cả `[STATUS:…]`, và mọi `0.5X` hiện `PENDING_REVIEW`. `X` trống ghi chú được quy đổi thành C. Điểm danh GV đã xác định mà khác CVHT hiện `CONFLICT`. Preview chỉ đọc dữ liệu.
+- `POST /api/v1/imports/sheet-sync/configs/{code}/commit`: bắt buộc previewToken còn hạn, cùng actor/config/source và selectedItemKeys không rỗng cho NKHT. Token stale hoặc dữ liệu đích thay đổi trả 409; key lạ/không hợp lệ trả 400. Chỉ ghi mục đã chọn, ô trống được thể hiện before→null. Mục cần duyệt đã chọn tạo hàng chờ và giữ điểm danh GV trên Web.
 - Partial-sync (user chốt 2026-11-30): lỗi lớp/học viên/buổi/giá trị cell đã định vị loại mục liên quan khỏi tập ghi; đích trùng loại toàn bộ bản trùng. Các mục hợp lệ đã chọn vẫn được ghi. Lỗi cấu trúc/định danh chưa định vị an toàn vẫn chặn nguồn. INVALID có `sourceContext.blocking=true` khi chặn toàn bộ; false khi chỉ loại mục. Lỗi nguồn không được biến thành blank clear. Run history ghi INVALID/FAILED, `failedCount`, `PARTIAL_FAILED`; commit trả `status=PARTIAL` khi có mục lỗi bị loại.
 - NKHT chạy thủ công qua xem trước và xác nhận, ghi item theo từng trường. Match theo lịch năm + lớp + số L → ngày/giờ ca Web; không tự tạo/đổi ca. Cột hoàn toàn trống chưa có lịch/ca được bỏ qua.
-- Không thay contract/blank-as-keep của upload NKHT độc lập. Header KT legacy không tự sửa template/session metadata trong luồng sync.
+- Upload NKHT độc lập tiếp tục giữ giá trị Web cho ô trống và yêu cầu quyết định duyệt trước khi xác nhận. Header KT legacy giữ metadata của buổi hiện có trong luồng sync.
 - Task raw_payload thêm provenance và fingerprint nguồn/giá trị Web khi tạo; list trả `review_token` snapshot. Resolve/reject task legacy phải gửi token này, trả 409 nếu task đã đổi sau khi người dùng mở trang. Resolve kiểm tra target chưa thay đổi, ghi lịch sử quyết định. Task legacy mới lưu snapshot cấu hình nguồn; trước khi duyệt A/C, server đọc lại nguồn và đối chiếu ô NKHT/lịch/bộ lọc. Nguồn mất block, đổi nội dung hoặc cấu hình đổi thì trả 409; lỗi đọc nguồn không được bỏ qua. Task cũ thiếu snapshot nguồn chỉ kiểm tra task/Web như trước. Nội dung nguồn đã duyệt không tạo task mới nếu nguồn và kết quả không thay đổi.
 - Rollback run có JlptLearningLog trả 409 cho đến khi hỗ trợ phục hồi snapshot đầy đủ.
 
@@ -217,7 +221,7 @@ Ngoại lệ quyền có phạm vi: chỉ `ADMIN` được gọi import NKHT; kh
 - Flow type chuẩn: `JLPT_LEARNING_LOG`; chỉ ADMIN tạo/cập nhật/chạy config.
 - Một config đại diện một workbook/giáo viên, đọc đồng thời các sheet hỗ trợ và NKHT.
 - Khi xác nhận các mục đã chọn, giá trị có dữ liệu ghi đè và ô trống xóa trường tương ứng. Ô trống chuyên cần chỉ xóa `teacher_status` qua lifecycle/reconciliation/audit hiện có.
-- `X` có note tự do không thay teacher status hiện tại nhưng vẫn sync tiêu chí khác và tạo task `AMBIGUOUS_ABSENCE`; header lệch tạo `SESSION_HEADER_MISMATCH`.
+- `X` có ghi chú và `0.5X` giữ trạng thái GV hiện tại, vẫn cho phép ghi các tiêu chí được chọn và tạo mục `AMBIGUOUS_ABSENCE`. Header lệch tạo `SESSION_HEADER_MISMATCH`.
 
 Endpoints:
 

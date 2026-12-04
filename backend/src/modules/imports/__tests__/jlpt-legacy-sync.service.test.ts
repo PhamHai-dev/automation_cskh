@@ -64,12 +64,22 @@ describe('Legacy NKHT selected-field synchronization', () => {
     await expect(service.applyLegacySync(data, [data.items[0].itemKey], 1, 99)).rejects.toMatchObject({ status: 409 });
     expect(service.applyField).not.toHaveBeenCalled();
   });
-  it('queues X with permitted note without changing teacher status', async () => {
-    const { service, tx } = setup(cell({ rawAttendance: 'X', ambiguousAbsence: true, sourceNote: 'co phep' })); const data = await preview(service);
-    expect(data.items[0].action).toBe('CONFLICT');
+  it.each([['X', 'co phep'], ['0.5X', null]])('queues %s without changing teacher status', async (rawAttendance, sourceNote) => {
+    const { service, tx } = setup(cell({ rawAttendance, ambiguousAbsence: true, sourceNote })); const data = await preview(service);
+    expect(data.items[0]).toMatchObject({ action: 'CONFLICT', previewStatus: 'PENDING_REVIEW', defaultSelected: true,
+      fieldDiffs: [{ field: 'teacher_status', sourceValue: rawAttendance, before: 'ATTENDED', after: 'ATTENDED' }] });
     const result = await service.applyLegacySync(data, [data.items[0].itemKey], 1, 99);
     expect(service.applyField).not.toHaveBeenCalled(); expect(result.taskCount).toBe(1);
-    expect(tx.jlptNormalizationTask.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ raw_payload: expect.objectContaining({ expected_teacher_status: 'ATTENDED', session_number: 2 }), source_note: 'co phep' }) }));
+    expect(tx.jlptNormalizationTask.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ raw_payload: expect.objectContaining({ raw_attendance: rawAttendance, expected_teacher_status: 'ATTENDED', session_number: 2 }), source_note: sourceNote }) }));
+  });
+  it('shows a teacher/CVHT difference separately from pending review', async () => {
+    const source = cell({ rawAttendance: 'X', teacherStatus: 'ABSENT_UNAPPROVED_C' });
+    Object.assign(source.currentAttendance, { cs_status: 'ATTENDED' });
+    const { service } = setup(source);
+    const data = await preview(service);
+    expect(data.items[0]).toMatchObject({ action: 'UPDATE', previewStatus: 'CONFLICT',
+      warnings: [expect.stringContaining('điểm danh CVHT trên Web là 1')],
+      fieldDiffs: [{ sourceValue: 'X', before: 'ATTENDED', after: 'ABSENT_UNAPPROVED_C' }] });
   });
   it('does not reopen resolved task for identical source and approved status', async () => {
     const source = cell({ rawAttendance: 'X', ambiguousAbsence: true, sourceNote: 'note' }); source.currentAttendance.teacher_status = 'ABSENT_APPROVED_A';
@@ -174,5 +184,35 @@ describe('Real parser partial-sync isolation', () => {
     expect(result.items.filter(item => item.action !== 'INVALID')).toHaveLength(6);
     expect(result.items.filter(item => item.action !== 'INVALID').every(item => item.sourceContext.session_number === 1)).toBe(true);
     expect(result.items.some(item => item.action === 'INVALID' && item.sourceContext.blocking === false)).toBe(true);
+
+    nkht.getCell('F2').value = 'X';
+    nkht.getCell('F7').value = 'Ghi chú tự do';
+    const pending = await new JlptWorkbookService().previewLegacySync(Buffer.from(await workbook.xlsx.writeBuffer()), 2026);
+    expect(pending.items.find(item => item.previewStatus === 'PENDING_REVIEW')).toMatchObject({
+      sourceContext: { sheet: 'NKHT N4', value_row: 2, column: 6, source_note: 'Ghi chú tự do' },
+      fieldDiffs: [{ field: 'teacher_status', before: null, sourceValue: 'X', after: null }],
+    });
+    expect(pending.items.find(item => item.fieldDiffs[0]?.field === 'homework_completed')).toMatchObject({
+      sourceContext: { value_row: 5 }, fieldDiffs: [{ sourceValue: 'Co', after: true }],
+    });
+    nkht.getCell('F7').value = '[STATUS:ABSENT_APPROVED_A] Ghi chú đã duyệt';
+    const markerInTeacherFile = await new JlptWorkbookService().previewLegacySync(Buffer.from(await workbook.xlsx.writeBuffer()), 2026);
+    expect(markerInTeacherFile.items.find(item => item.previewStatus === 'PENDING_REVIEW')).toMatchObject({
+      sourceContext: { raw_note: '[STATUS:ABSENT_APPROVED_A] Ghi chú đã duyệt', source_note: 'Ghi chú đã duyệt' },
+      fieldDiffs: [{ sourceValue: 'X', after: null }],
+    });
+
+    nkht.getCell('F7').value = null;
+    const absentWithoutNote = await new JlptWorkbookService().previewLegacySync(Buffer.from(await workbook.xlsx.writeBuffer()), 2026);
+    expect(absentWithoutNote.items.find(item => item.fieldDiffs[0]?.field === 'teacher_status')).toMatchObject({
+      action: 'CREATE', fieldDiffs: [{ sourceValue: 'X', after: 'ABSENT_UNAPPROVED_C' }],
+    });
+
+    nkht.getCell('F2').value = '0.5X';
+    const halfAbsence = await new JlptWorkbookService().previewLegacySync(Buffer.from(await workbook.xlsx.writeBuffer()), 2026);
+    expect(halfAbsence.items.find(item => item.previewStatus === 'PENDING_REVIEW')).toMatchObject({
+      sourceContext: { raw_attendance: '0.5X', source_note: null, conversion: '0.5X → Chờ duyệt' },
+      fieldDiffs: [{ sourceValue: '0.5X', after: null }],
+    });
   });
 });

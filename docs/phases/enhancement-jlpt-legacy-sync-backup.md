@@ -1,5 +1,28 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Quy đổi chuyên cần file giáo viên — 2026-12-04
+
+- `0.5X` và `X` kèm nội dung ở ô ghi chú tạo mục chờ duyệt khi xác nhận. `X` với ghi chú trống ghi C. Ghi chú có dấu `[STATUS:…]` trong file giáo viên cũng yêu cầu duyệt.
+- Upload bản sao lưu chỉ sử dụng dấu kỹ thuật sau khi hệ thống xác minh checksum và cấu hình lưu. Mục chờ duyệt có giá trị Chuyên cần và ghi chú gốc để kiểm tra khi phân loại.
+- Đọc file giáo viên mẫu nhận 20 ô `X` cần duyệt, gồm 13 ô ở NKHT N3 và 7 ô ở NKHT N4. Kiểm thử xác nhận `0.5X` được đưa vào hàng chờ và quyết định A/C mới ghi trạng thái. Build, 123 kiểm thử backend, 88 kiểm thử frontend và đọc OpenAPI đạt. Trình duyệt với API giả lập kiểm tra bước duyệt ở 390, 768 và 1440 px. Lint dừng vì backend thiếu ESLint và frontend thiếu cấu hình ESLint.
+
+## Xem trước đồng bộ Sheet và Web — 2026-12-04
+
+- Bảng xem trước hiển thị mỗi trường trên một dòng với tab/ô nguồn, giá trị Sheet, Web hiện tại, giá trị ghi và trạng thái. Bộ lọc tách Khớp, Chờ duyệt, Xung đột và Lỗi dữ liệu.
+- `X` có ghi chú tự do giữ điểm danh Web, tạo mục Chờ duyệt khi xác nhận. Điểm danh giáo viên lệch với CVHT xuất hiện trong Xung đột. File `giao_vien_JLPT.xlsx` trong `docs/data/import_test/test_diem_danh_gv` có 20 ô `X` với dấu `[STATUS:…]`. Thay dấu ở một ô bằng ghi chú tự do trên bản sao trong bộ nhớ nhận đúng một mục cần duyệt ở bước đọc file.
+- Build backend/frontend, 47 kiểm thử backend và 87 kiểm thử frontend đạt. Trình duyệt với API giả lập kiểm tra cột dữ liệu, bộ lọc và xác nhận một mục Chờ duyệt ở 390, 768 và 1440 px. OpenAPI đọc được. Backend thiếu ESLint và frontend thiếu cấu hình ESLint.
+
+## Tắt lịch đồng bộ tự động — 2026-12-04
+
+- Cập nhật riêng `enabled=false` được lưu ngay khi nguồn có phiên đang chạy. Bộ lập lịch kiểm tra `enabled=true` khi chuyển nguồn sang trạng thái đang chạy. Phiên đã bắt đầu có thể hoàn tất và người dùng vẫn có thể chạy thủ công.
+- Bảng nguồn và hộp cấu hình phản ánh trạng thái đã lưu theo quyền ADMIN/MANAGE. Công tắc trong hộp cấu hình tắt lịch ngay lúc đang đồng bộ.
+- Build backend/frontend, 15 kiểm thử tích hợp MySQL cô lập và 86 kiểm thử frontend đạt. Trình duyệt với API giả lập đã kiểm tra công tắc trong bảng và hộp cấu hình ở ba kích thước, gồm quyền chỉ xem của CS. OpenAPI đọc được. Backend thiếu ESLint và frontend thiếu cấu hình ESLint.
+
+## Lịch sử theo nguồn đồng bộ — 2026-12-04
+
+- **Xem lịch sử** trên mỗi nguồn mở danh sách đã lọc theo mã nguồn. Chọn một phiên trong danh sách để xem chi tiết. API trả danh sách trống hoặc lỗi thì giao diện hiện trạng thái tương ứng.
+- Build và 85 kiểm thử frontend đạt. Kiểm tra trình duyệt với API giả lập ở 390, 768 và 1440 px bao gồm lọc theo nguồn, mở chi tiết, quay lại, danh sách trống và thử tải lại. Lint dừng vì frontend thiếu cấu hình ESLint.
+
 ## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03
 
 - Dùng dấu vết từ ghi danh đã đồng bộ để giữ các trường nguồn tổng của hồ sơ và ghi danh Kaiwa/JLPT. Mỗi lần ghi hồ sơ, ghi danh và trạng thái dòng nằm trong cùng transaction. Bản xem trước và bước ghi cùng khớp theo mã học viên, chương trình, gói và ngày đóng phí.
@@ -39,7 +62,7 @@
 - Ghép mã lớp + số sau L trong lịch năm với vị trí cột NKHT (KT cũng chiếm một vị trí); lấy ngày/giờ từ lịch nguồn và kiểm tra ca đã có.
 - Không ghép chỉ bằng ordinal Web, không tự đổi năm, tạo ca hoặc đánh lại số buổi.
 - Thủ công có preview/duyệt. Tự động ưu tiên Sheet. Ô trống xóa trường tương ứng chỉ khi nguồn/học viên/ca đã xác định hợp lệ; thiếu sheet/block không phải lệnh xóa.
-- O/0.5X → 1; X không ghi chú → C; X có ghi chú tự do (kể cả có phép) vào tab Chờ duyệt trong Lịch sử. Người duyệt A/C theo quyền hiện có; marker backup giữ cơ chế roundtrip.
+- `O` → `1`, `X` trống ghi chú → C. Quy đổi cập nhật ngày 2026-12-04 đưa `X` có ghi chú và `0.5X` vào Chờ duyệt. Người duyệt chọn A/C. Bản sao lưu đã xác minh dùng dấu kỹ thuật để khôi phục trạng thái.
 - Backup vào file đích mới cùng mẫu GV, ban đầu chưa có dữ liệu. Không ghi ngược file nguồn cũ. Các lần sau cập nhật file đích đã cấu hình.
 
 ## Phase 1 — parser/resolver thuần đọc

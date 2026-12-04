@@ -37,7 +37,7 @@ AI không được tự quyết các mục `WAITING_USER` nếu quyết định 
 
 - Trạng thái: `RESOLVED`.
 - Chốt ngày 2026-11-23 sau khi đối chiếu sheet `NKHT N4` trong `giao_vien_JLPT.xlsx`.
-- Web tiếp tục dùng các Attendance status chuẩn; `O`, `X`, `0.5X` chỉ là ký hiệu tương thích import/sync/export. `0.5X` map `ATTENDED` và không xuất lại.
+- Web dùng trạng thái Attendance chuẩn. Quy đổi file giáo viên cập nhật ngày 2026-12-04 đưa `0.5X` và `X` có ghi chú vào Chờ duyệt. Giá trị `0.5X` chỉ thuộc file nguồn.
 - Sáu dòng NKHT được lưu bằng Attendance cho Chuyên cần, `Attendance.teacher_note` cho Ghi chú và `JlptLearningRecord` cho Chuẩn bị, Thái độ, BTVN, số câu đúng.
 - Buổi kiểm tra không hardcode: toàn bộ Class JLPT N2–N5 dùng một template toàn cục; template chỉ áp metadata loại/tên lên ClassSession cùng `session_number`, không tự tạo/xóa/đổi lịch.
 - Chỉ ADMIN import NKHT và cấu hình/chạy Google Sheet sync. ADMIN/MANAGE/CS được export trong scope; TEACHER không export. Đây là ngoại lệ hẹp của luồng NKHT, không thay quyền import/export Sheet 1/Sheet 3 ở Q-013.

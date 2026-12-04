@@ -1,5 +1,29 @@
 # Project Status
 
+## Chuyên cần trong file giáo viên JLPT — 2026-12-04
+
+- `X` có ghi chú và `0.5X` cần duyệt. Khi đồng bộ, các mục đã chọn giữ điểm danh hiện tại cho đến khi có quyết định A/C. `X` trống ghi chú ghi C.
+
+## Nguồn Báo cáo học tập Kaiwa — 2026-12-04
+
+- Khi tạo học viên Kaiwa, hệ thống thêm một nguồn Báo cáo học tập chờ cấu hình. Hồ sơ Kaiwa hiện có và còn thiếu nguồn được bổ sung một lần khi trang Đồng bộ nạp danh sách nguồn sau cập nhật. Người có quyền chọn link Google Sheets hoặc file Excel và chạy đồng bộ thủ công.
+
+## Xem trước đồng bộ Sheet và Web — 2026-12-04
+
+- Bảng xem trước tách giá trị nguồn, dữ liệu Web hiện tại và giá trị dự kiến ghi, có bộ lọc theo trạng thái. Giáo viên JLPT hiển thị riêng mục cần duyệt và mục lệch với điểm danh CVHT.
+
+## Điểm danh Theo học viên — 2026-12-04
+
+- API ghi danh trả mã ca trên từng lượt chấm để bảng Điểm danh Theo học viên ghép kết quả CVHT vào đúng ngày và ca.
+
+## Tắt lịch đồng bộ tự động — 2026-12-04
+
+- ADMIN và MANAGE có thể tắt lịch ngay từ danh sách nguồn hoặc hộp cấu hình khi phiên đồng bộ đang chạy. Bộ lập lịch kiểm tra trạng thái bật lần nữa trước khi bắt đầu phiên mới.
+
+## Lịch sử theo nguồn đồng bộ — 2026-12-04
+
+- Menu từng nguồn mở lịch sử đã lọc theo mã nguồn. Trang chi tiết dùng mã phiên thực và giữ bộ lọc nguồn khi quay lại.
+
 ## Hiển thị lớp ở Điểm danh giáo viên — 2026-12-04
 
 - Danh sách lớp trả chương trình của lớp. Đồng bộ nguồn tổng ghi đúng chương trình khi tạo lớp và báo lỗi theo dòng nếu lớp đích khác chương trình hoặc không xác định được duy nhất.

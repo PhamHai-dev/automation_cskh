@@ -98,6 +98,12 @@ describe('Legacy approval source preflight', () => {
     previewLegacySync.mockResolvedValue({ errors: [], items: [{ _payload: { field: { field: 'teacher_status' }, pending: true }, sourceContext: { ...source, source_note: 'changed' } }] });
     await expect(service.validateJlptReviewSource(snapshot)).rejects.toMatchObject({ status: 409 });
   });
+  it('blocks approval if only the raw Sheet marker has changed', async () => {
+    const { service, snapshot, previewLegacySync } = setupReview();
+    previewLegacySync.mockResolvedValue({ errors: [], items: [{ _payload: { field: { field: 'teacher_status' }, pending: true },
+      sourceContext: { ...source, source_note: null, raw_note: '[STATUS:ABSENT_UNAPPROVED_C]' } }] });
+    await expect(service.validateJlptReviewSource({ ...snapshot, source_note: null, raw_note: '[STATUS:ABSENT_APPROVED_A]' })).rejects.toMatchObject({ status: 409 });
+  });
   it('blocks missing source block instead of approving a stale task', async () => {
     const { service, snapshot, previewLegacySync } = setupReview();
     previewLegacySync.mockResolvedValue({ errors: [], items: [] });
@@ -178,7 +184,12 @@ test('existing JLPT teacher sources are upgraded in place and preview with the f
   for (const title of ['Info', '2026 スケジュール', 'NKHT N4']) workbook.addWorksheet(title);
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
   service.loadWorkbookBuffer = jest.fn().mockResolvedValue({ buffer, sourceLabel: 'teacher.xlsx' });
-  const previewLegacySync = jest.fn().mockResolvedValue({ ...data, warnings: [], filteredOutCount: 0 });
+  const pending = { itemKey: 'pending', action: 'CONFLICT', previewStatus: 'PENDING_REVIEW', defaultSelected: true,
+    fieldDiffs: [{ field: 'teacher_status', label: 'Chuyên cần', sourceValue: 'X', before: 'ATTENDED', after: 'ATTENDED' }],
+    _payload: { pending: true } };
+  const conflict = { itemKey: 'conflict', action: 'CONFLICT', fieldDiffs: [], defaultSelected: false };
+  const unchanged = { itemKey: 'unchanged', action: 'UNCHANGED', fieldDiffs: [], defaultSelected: false };
+  const previewLegacySync = jest.fn().mockResolvedValue({ ...data, items: [pending, conflict, unchanged], warnings: [], filteredOutCount: 0 });
   require('../jlpt-workbook.service').JlptWorkbookService.mockImplementation(() => ({ previewLegacySync }));
 
   const result = await service.previewConfig(teacher.code, { actorId: 1 });
@@ -189,4 +200,11 @@ test('existing JLPT teacher sources are upgraded in place and preview with the f
   expect(service.loadWorkbookBuffer).toHaveBeenCalledWith(expect.objectContaining({ id: 505, local_file_path: 'teacher.xlsx' }));
   expect(previewLegacySync).toHaveBeenCalledWith(buffer, 2026, expect.objectContaining({ targetTeacherCode: 'GV505' }));
   expect(result).toMatchObject({ config: { id: 505, flow_type: 'JLPT_LEARNING_LOG' }, previewToken: expect.any(String) });
+  expect(result.summary).toMatchObject({ pendingReviewCount: 1, conflictCount: 1 });
+  expect(result.items).toMatchObject([
+    { classification: 'CONFLICT', previewStatus: 'PENDING_REVIEW', selectable: true, fieldDiffs: [{ sourceValue: 'X', after: 'ATTENDED' }] },
+    { previewStatus: 'CONFLICT', selectable: true },
+    { previewStatus: 'MATCHED', selectable: false },
+  ]);
+  expect(result.items[0]).not.toHaveProperty('_payload');
 });

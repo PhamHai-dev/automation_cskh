@@ -86,6 +86,7 @@ function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date
           },
           select: {
             id: true,
+            class_session_id: true,
             status: true,
             teacher_status: true,
             cs_status: true,

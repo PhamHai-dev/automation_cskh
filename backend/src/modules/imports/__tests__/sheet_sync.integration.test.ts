@@ -9,6 +9,7 @@ import { app } from '../../../app';
 import { prisma } from '../../../prisma/client';
 import { signTestToken } from '../../../shared/utils/test-helper';
 import { SheetSyncService } from '../sheet-sync.service';
+import { kaiwaStudyReportSourceCode, KAIWA_STUDY_REPORT_SHEET } from '../kaiwa-study-report-source';
 import {
   extractCellValue,
   extractCvhtCode,
@@ -227,6 +228,104 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
   });
 
   describe('3. Sheet Sync API, SHA-256 Row Hash Diffing & CVHT Data Scope', () => {
+    it('adds missing report sources for existing Kaiwa students once and preserves configured sources', async () => {
+      const prefix = `Kaiwa backfill ${randomUUID()}`;
+      const guardian = { cs_id: cvht01Id, total_sessions: 30, program_type: 'KAIWA' };
+      const [missing, configured, byName, archived, jlpt] = await Promise.all([
+        prisma.student.create({ data: { full_name: `${prefix} Missing`, enrollments: { create: [guardian, { ...guardian, cs_id: cvht02Id }] } } }),
+        prisma.student.create({ data: { external_id: `${prefix}-ext`, full_name: `${prefix} Configured`, enrollments: { create: guardian } } }),
+        prisma.student.create({ data: { full_name: `${prefix} By name`, enrollments: { create: guardian } } }),
+        prisma.student.create({ data: { full_name: `${prefix} Archived`, deleted_at: new Date(), enrollments: { create: guardian } } }),
+        prisma.student.create({ data: { full_name: `${prefix} JLPT`, enrollments: { create: { ...guardian, program_type: 'JLPT' } } } }),
+      ]);
+      const existingSource = {
+        flow_type: 'STUDY_REPORT', program_type: 'KAIWA', source_type: 'GOOGLE_SHEET',
+        sheet_name: 'Configured tab', enabled: false,
+      };
+      const configuredSource = await prisma.googleSheetSyncConfig.create({ data: {
+        ...existingSource, code: `${prefix}-existing`, name: configured.full_name,
+        target_student_external_id: configured.external_id, spreadsheet_url: 'https://docs.google.com/spreadsheets/d/existing-configuration/edit',
+      } });
+      const namedSource = await prisma.googleSheetSyncConfig.create({ data: {
+        ...existingSource, code: `${prefix}-named`, name: byName.full_name, target_student_name: byName.full_name,
+      } });
+
+      const configPath = '/api/v1/imports/sheet-sync/configs';
+      const auth = `Bearer ${adminToken}`;
+      const code = kaiwaStudyReportSourceCode(missing.id);
+      const list = await request(app).get(configPath).query({ search: prefix }).set('Authorization', auth);
+      expect(list.status).toBe(200);
+      expect(list.body.data.configs.map((source: { code: string }) => source.code).sort())
+        .toEqual([configuredSource.code, namedSource.code, code].sort());
+      expect(list.body.data.configs.find((source: { code: string }) => source.code === code)).toMatchObject({
+        flow_type: 'STUDY_REPORT', program_type: 'KAIWA', default_cs_id: cvht02Id,
+        target_student_name: missing.full_name, spreadsheet_url: null, local_file_path: null, enabled: false,
+      });
+      expect(await prisma.googleSheetSyncConfig.findUnique({ where: { id: configuredSource.id } }))
+        .toMatchObject({ spreadsheet_url: configuredSource.spreadsheet_url, sheet_name: 'Configured tab' });
+      expect(await prisma.googleSheetSyncConfig.count({ where: { code: { in: [
+        kaiwaStudyReportSourceCode(archived.id), kaiwaStudyReportSourceCode(jlpt.id),
+      ] } } })).toBe(0);
+
+      const removed = await request(app).delete(`${configPath}/${code}`).set('Authorization', auth);
+      expect(removed.status).toBe(200);
+      const reloaded = await request(app).get(configPath).query({ search: prefix }).set('Authorization', auth);
+      expect(reloaded.body.data.configs.map((source: { code: string }) => source.code).sort())
+        .toEqual([configuredSource.code, namedSource.code].sort());
+    });
+
+    it('creates a scoped manual report source for a new Kaiwa student and imports to that student', async () => {
+      const fullName = `Báo cáo Kaiwa ${randomUUID()}`;
+      const otherId = `KAIWA-SOURCE-${randomUUID()}`;
+      const adminAuth = `Bearer ${adminToken}`;
+      const sourcePath = '/api/v1/imports/sheet-sync/configs';
+      const createStudent = (body: object) => request(app).post('/api/v1/students').set('Authorization', adminAuth).send(body);
+
+      const other = await createStudent({ full_name: fullName, external_id: otherId, program_type: 'JLPT', cs_id: cvht02Id });
+      expect(other.status).toBe(201);
+      const created = await createStudent({
+        full_name: fullName, program_type: 'KAIWA', cs_id: cvht01Id,
+        study_report_url: 'https://docs.google.com/spreadsheets/d/existing-student-field/edit',
+      });
+      expect(created.status).toBe(201);
+      const code = kaiwaStudyReportSourceCode(created.body.data.id);
+      const ownList = await request(app).get(sourcePath).query({ search: fullName }).set('Authorization', `Bearer ${cvht01Token}`);
+      expect(ownList.status).toBe(200);
+      expect(ownList.body.data.configs).toHaveLength(1);
+      expect(ownList.body.data.configs[0]).toMatchObject({
+        code, flow_type: 'STUDY_REPORT', program_type: 'KAIWA', source_type: 'GOOGLE_SHEET',
+        default_cs_id: cvht01Id, enabled: false, last_status: 'IDLE', spreadsheet_url: null, local_file_path: null,
+      });
+      const otherList = await request(app).get(sourcePath).query({ search: fullName }).set('Authorization', `Bearer ${cvht02Token}`);
+      expect(otherList.body.data.configs).toEqual([]);
+      const deniedPreview = await request(app).post(`${sourcePath}/${code}/preview`).set('Authorization', `Bearer ${cvht02Token}`);
+      expect(deniedPreview.status).toBe(403);
+
+      const report = new ExcelJS.Workbook();
+      const sheet = report.addWorksheet(KAIWA_STUDY_REPORT_SHEET);
+      sheet.getCell('A4').value = `Tên: ${fullName}`;
+      sheet.getCell('B8').value = 'Trao đổi trong báo cáo';
+      const file = path.join(fixtureDir, `${code}.xlsx`);
+      await report.xlsx.writeFile(file);
+      try {
+        const configure = await request(app).put(`${sourcePath}/${code}`).set('Authorization', adminAuth)
+          .send({ source_type: 'LOCAL_FILE', local_file_path: file });
+        expect(configure.status).toBe(200);
+        const preview = await request(app).post(`${sourcePath}/${code}/preview`).set('Authorization', adminAuth);
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.items).toHaveLength(1);
+        const commit = await request(app).post(`${sourcePath}/${code}/commit`).set('Authorization', adminAuth)
+          .send({ previewToken: preview.body.data.previewToken, selectedItemKeys: [preview.body.data.items[0].itemKey] });
+        expect(commit.status).toBe(200);
+        const saved = await prisma.enrollment.findFirstOrThrow({ where: { student_id: created.body.data.id } });
+        expect(saved.exchange_info).toBe('Trao đổi trong báo cáo');
+        const untouched = await prisma.enrollment.findFirstOrThrow({ where: { student_id: other.body.data.id } });
+        expect(untouched.exchange_info).toBeNull();
+      } finally {
+        fs.unlinkSync(file);
+      }
+    });
+
     it('should return configs and CS users via GET /api/v1/imports/sheet-sync/configs', async () => {
       const res = await request(app)
         .get('/api/v1/imports/sheet-sync/configs')
@@ -326,6 +425,20 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
         expect(syncAllRes.body.data.results.map((result: { code: string }) => result.code).sort()).toEqual(['JLPT', 'KAIWA']);
         expect(syncAllRes.body.data.results.find((result: { code: string }) => result.code === 'KAIWA'))
           .toMatchObject({ totalRows: 10, failedCount: 0 });
+        const repeatedKaiwa = await request(app).post('/api/v1/imports/sheet-sync/configs/KAIWA/sync')
+          .set('Authorization', `Bearer ${adminToken}`).send({ forceFullSync: true, limit: 10 });
+        expect(repeatedKaiwa.body.data.unchangedRows).toBe(10);
+        const reportSources = await prisma.googleSheetSyncConfig.findMany({
+          where: { flow_type: 'STUDY_REPORT', target_student_external_id: { startsWith: 'SYNC-KAIWA-' } },
+        });
+        expect(reportSources).toHaveLength(10);
+        expect(reportSources.every(source => !source.enabled && !source.spreadsheet_url && !source.local_file_path)).toBe(true);
+        const source = reportSources[0];
+        await new SheetSyncService().autoUpsertStudyReportConfig({
+          programType: 'KAIWA', externalId: source.target_student_external_id!, studentName: source.target_student_name || '',
+          classCode: null, packageCode: null, studyReportUrl: 'https://docs.google.com/spreadsheets/d/discovered-report-link/edit',
+        });
+        expect(await prisma.googleSheetSyncConfig.findUnique({ where: { id: source.id } })).toMatchObject({ spreadsheet_url: null });
       } finally {
         for (const file of files) fs.unlinkSync(file);
         fs.rmdirSync(fixtureDir);
@@ -686,6 +799,66 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
       await service.processDueSyncConfigs();
       expect(scheduled).toHaveBeenCalledTimes(1);
       expect(scheduled).toHaveBeenCalledWith('KAIWA', { forceFullSync: false, triggerType: 'AUTO' });
+    }, 60000);
+
+    it('stops the schedule during an active run and leaves the current run and manual sync available', async () => {
+      const code = 'KAIWA';
+      const endpoint = `/api/v1/imports/sheet-sync/configs/${code}`;
+      const auth = `Bearer ${adminToken}`;
+      const spreadsheet_url = 'https://docs.google.com/spreadsheets/d/qa-toggle-schedule/edit';
+      const configured = await request(app).put(endpoint).set('Authorization', auth).send({
+        source_type: 'GOOGLE_SHEET', spreadsheet_url, enabled: true,
+      });
+      expect(configured.status).toBe(200);
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.addWorksheet('Tổng').getCell('A2').value = 'ID';
+      const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+      let markStarted!: () => void;
+      let finishRun!: () => void;
+      const enteredSourceRead = new Promise<void>(resolve => { markStarted = resolve; });
+      const waitForDisable = new Promise<void>(resolve => { finishRun = resolve; });
+      const service = new SheetSyncService();
+      const load = jest.spyOn(service as any, 'loadWorkbookBuffer').mockImplementation(async () => {
+        markStarted();
+        await waitForDisable;
+        return { buffer, sourceLabel: 'qa-toggle-schedule' };
+      });
+      const running = service.syncConfigByCode(code, { triggerType: 'AUTO' });
+
+      try {
+        await Promise.race([enteredSourceRead, running.then(() => { throw new Error('Run ended before the schedule was disabled'); })]);
+        const forbidden = await request(app).put(endpoint).set('Authorization', `Bearer ${cvht01Token}`).send({ enabled: false });
+        expect(forbidden.status).toBe(403);
+        const mixedUpdate = await request(app).put(endpoint).set('Authorization', auth).send({ enabled: false, sync_interval_minutes: 60 });
+        expect(mixedUpdate.status).toBe(409);
+
+        const disabled = await request(app).put(endpoint).set('Authorization', auth).send({ enabled: false });
+        expect(disabled.status).toBe(200);
+        expect(disabled.body.data).toMatchObject({ enabled: false, last_status: 'SYNCING', spreadsheet_url,
+          sync_interval_minutes: configured.body.data.sync_interval_minutes });
+        await expect(service.syncConfigByCode(code, { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 409 });
+
+        finishRun();
+        await expect(running).resolves.toMatchObject({ triggerType: 'AUTO', failedCount: 0 });
+        expect(await prisma.googleSheetSyncConfig.findUnique({ where: { code } })).toMatchObject({ enabled: false, last_status: 'SUCCESS' });
+        await expect(service.syncConfigByCode(code)).resolves.toMatchObject({ triggerType: 'MANUAL', failedCount: 0 });
+
+        const reenabled = await request(app).put(endpoint).set('Authorization', auth).send({ enabled: true });
+        expect(reenabled.status).toBe(200);
+        const readSourceTypes = service.getSourceTypeMap.bind(service);
+        jest.spyOn(service, 'getSourceTypeMap').mockImplementationOnce(async () => {
+          const types = await readSourceTypes();
+          await prisma.googleSheetSyncConfig.update({ where: { code }, data: { enabled: false } });
+          return types;
+        });
+        await expect(service.syncConfigByCode(code, { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 409 });
+        expect(load).toHaveBeenCalledTimes(2);
+      } finally {
+        finishRun();
+        await running.catch(() => {});
+        load.mockRestore();
+      }
     }, 60000);
   });
 });

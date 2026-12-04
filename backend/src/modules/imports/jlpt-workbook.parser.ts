@@ -33,6 +33,7 @@ export interface ParsedJlptStudentBlock {
     homeworkPopulated: boolean;
     testCorrectAnswers: number | null;
     testPopulated: boolean;
+    sourceCells?: Record<string, { row: number; value: string | null }>;
   }>;
 }
 
@@ -90,7 +91,11 @@ export function valueToText(value: unknown): string | null {
   return text === '' ? null : text;
 }
 
-export function parseAttendanceValue(rawValue: unknown, rawNote: unknown): {
+interface JlptWorkbookParseOptions {
+  readBackupStatusMarkers?: boolean;
+}
+
+export function parseAttendanceValue(rawValue: unknown, rawNote: unknown, options: JlptWorkbookParseOptions = {}): {
   raw: string | null;
   status: AttendanceStatus | null;
   ambiguous: boolean;
@@ -103,16 +108,16 @@ export function parseAttendanceValue(rawValue: unknown, rawNote: unknown): {
   const cleanNote = note ? note.replace(STATUS_MARKER, '').replace(/^\s*[-–—:]\s*/, '').trim() || null : null;
   if (!raw) return { raw: null, status: null, ambiguous: false, cleanNote, populated: false };
   const normalized = raw.toUpperCase().replace(/\s+/g, '');
-  if (normalized === 'O' || normalized === '0.5X') {
+  if (normalized === 'O') {
     return { raw, status: AttendanceStatus.ATTENDED, ambiguous: false, cleanNote, populated: true };
   }
-  if (normalized === 'X') {
-    if (marker) {
-      return { raw, status: marker[1].toUpperCase() as AttendanceStatus, ambiguous: false, cleanNote, populated: true };
-    }
-    if (cleanNote) return { raw, status: null, ambiguous: true, cleanNote, populated: true };
-    return { raw, status: AttendanceStatus.ABSENT_UNAPPROVED_C, ambiguous: false, cleanNote: null, populated: true };
+  if (normalized === 'X' && options.readBackupStatusMarkers && marker) {
+    return { raw, status: marker[1].toUpperCase() as AttendanceStatus, ambiguous: false, cleanNote, populated: true };
   }
+  if (normalized === '0.5X' || (normalized === 'X' && note !== null)) {
+    return { raw, status: null, ambiguous: true, cleanNote, populated: true };
+  }
+  if (normalized === 'X') return { raw, status: AttendanceStatus.ABSENT_UNAPPROVED_C, ambiguous: false, cleanNote: null, populated: true };
   return { raw, status: null, ambiguous: false, cleanNote, populated: true };
 }
 
@@ -201,7 +206,7 @@ function parseInfoExternalIds(workbook: ExcelJS.Workbook, errors: string[]): Map
   return result;
 }
 
-export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkbook> {
+export async function parseJlptWorkbook(buffer: Buffer, options: JlptWorkbookParseOptions = {}): Promise<ParsedJlptWorkbook> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as any);
   const blocks: ParsedJlptStudentBlock[] = [];
@@ -262,10 +267,8 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
             errors.push(`${sheet.name} dòng ${criterionRow}, ${session.sourceHeader}: ô nguồn lỗi Excel hoặc thiếu kết quả công thức (${raw}).`);
           }
         }
-        const attendance = parseAttendanceValue(
-          sheet.getCell(criteriaRows.get('attendance')!, session.column).value,
-          sheet.getCell(noteRow, session.column).value,
-        );
+        const noteRaw = sheet.getCell(noteRow, session.column).value;
+        const attendance = parseAttendanceValue(sheet.getCell(row, session.column).value, noteRaw, options);
         const preparationRaw = sheet.getCell(criteriaRows.get('preparation')!, session.column).value;
         const attitudeRaw = sheet.getCell(criteriaRows.get('attitude')!, session.column).value;
         const homeworkRaw = sheet.getCell(criteriaRows.get('homework')!, session.column).value;
@@ -306,6 +309,14 @@ export async function parseJlptWorkbook(buffer: Buffer): Promise<ParsedJlptWorkb
           homeworkPopulated: valueToText(homeworkRaw) !== null,
           testCorrectAnswers,
           testPopulated: valueToText(testRaw) !== null,
+          sourceCells: {
+            teacher_status: { row, value: attendance.raw },
+            teacher_note: { row: noteRow, value: valueToText(noteRaw) },
+            preparation_rating: { row: criteriaRows.get('preparation')!, value: valueToText(preparationRaw) },
+            attitude_rating: { row: criteriaRows.get('attitude')!, value: valueToText(attitudeRaw) },
+            homework_completed: { row: criteriaRows.get('homework')!, value: valueToText(homeworkRaw) },
+            test_correct_answers: { row: criteriaRows.get('test')!, value: valueToText(testRaw) },
+          },
         };
       });
       blocks.push({ sheetName: sheet.name, level, rowNumber: row, teacherCode, classCode, studentName, values });

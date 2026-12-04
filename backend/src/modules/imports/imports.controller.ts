@@ -6,6 +6,7 @@ import { ImportType } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
 import { JlptWorkbookService } from './jlpt-workbook.service';
 import { JlptBackupService } from './jlpt-backup.service';
+import { kaiwaStudyReportStudentId } from './kaiwa-study-report-source';
 
 export class ImportsController {
   private service: ImportsService;
@@ -35,9 +36,12 @@ export class ImportsController {
     }
   }
 
-  private async assertJlptConfigAdmin(req: Request, idOrCode: string) {
+  private async assertSheetSyncConfigAccess(req: Request, idOrCode: string, write = true) {
     const config = await this.sheetSyncService.findConfigByIdOrCode(idOrCode);
     this.assertJlptSyncAdmin(req, config.flow_type, config.program_type);
+    if (req.user && kaiwaStudyReportStudentId(config.code)) {
+      await this.sheetSyncService.assertKaiwaStudyReportSourceScope(config, req.user, write);
+    }
     return config;
   }
 
@@ -320,7 +324,7 @@ export class ImportsController {
         status: req.query.status ? String(req.query.status) : undefined,
         page: req.query.page ? parseInt(String(req.query.page), 10) : undefined,
         pageSize: req.query.pageSize ? parseInt(String(req.query.pageSize), 10) : undefined,
-      });
+      }, req.user);
       res.status(200).json({ data, meta: null });
     } catch (err) {
       next(err);
@@ -342,7 +346,7 @@ export class ImportsController {
     try {
       this.assertJlptSyncAdmin(req, req.body?.flow_type, req.body?.program_type);
       const user = (req as any).user;
-      const data = await this.sheetSyncService.bulkPasteLinks(req.body || {}, user?.id);
+      const data = await this.sheetSyncService.bulkPasteLinks(req.body || {}, user?.id, req.user);
       res.status(200).json({ data, meta: null });
     } catch (err) {
       next(err);
@@ -352,7 +356,7 @@ export class ImportsController {
   deleteSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      await this.assertJlptConfigAdmin(req, code);
+      await this.assertSheetSyncConfigAccess(req, code);
       const data = await this.sheetSyncService.deleteConfig(code);
       res.status(200).json({ data, meta: null });
     } catch (err) {
@@ -363,7 +367,7 @@ export class ImportsController {
   previewSheetSyncByCode = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      await this.assertJlptConfigAdmin(req, code);
+      await this.assertSheetSyncConfigAccess(req, code, false);
       const data = await this.sheetSyncService.previewConfig(code, {
         sync_year: req.body?.sync_year !== undefined ? (req.body.sync_year ? Number(req.body.sync_year) : null) : undefined,
         filter_config: req.body?.filter_config,
@@ -379,7 +383,7 @@ export class ImportsController {
   commitSheetSyncByCode = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      await this.assertJlptConfigAdmin(req, code);
+      await this.assertSheetSyncConfigAccess(req, code);
       const user = (req as any).user;
       const data = await this.sheetSyncService.commitConfigSync(code, {
         previewToken: req.body?.previewToken,
@@ -412,7 +416,7 @@ export class ImportsController {
   updateSheetSyncConfig = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      const existing = await this.assertJlptConfigAdmin(req, code);
+      const existing = await this.assertSheetSyncConfigAccess(req, code);
       this.assertJlptSyncAdmin(req, req.body?.flow_type ?? existing.flow_type, req.body?.program_type ?? existing.program_type);
       const user = (req as any).user;
       const updated = await this.sheetSyncService.updateConfig(code, req.body || {}, user?.id);
@@ -428,7 +432,7 @@ export class ImportsController {
         throw new AppError(400, 'Vui lòng chọn file Excel (.xlsx) từ máy tính');
       }
       const code = req.params.code;
-      await this.assertJlptConfigAdmin(req, code);
+      await this.assertSheetSyncConfigAccess(req, code);
       const user = (req as any).user;
       const data = await this.sheetSyncService.saveUploadedLocalFile(code, req.file, user?.id);
       res.status(200).json({ data, meta: null });
@@ -440,7 +444,7 @@ export class ImportsController {
   syncSheetByCode = async (req: Request, res: Response, next: NextFunction) => {
     try {
       const code = req.params.code;
-      await this.assertJlptConfigAdmin(req, code);
+      await this.assertSheetSyncConfigAccess(req, code);
       const user = (req as any).user;
       const forceFullSync = Boolean(req.body?.forceFullSync);
       const limit = req.body?.limit ? Number(req.body.limit) : undefined;

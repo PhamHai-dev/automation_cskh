@@ -2,11 +2,16 @@
 
 ## 8. Quyết định đã chốt
 
+### Quy đổi chuyên cần trong file giáo viên JLPT — 2026-12-04
+
+- `X` có nội dung ở ô ghi chú và `0.5X` chuyển sang Chờ duyệt. `X` trống ghi chú ghi C. Dấu `[STATUS:…]` trong file giáo viên được tính là nội dung ghi chú.
+- Dấu kỹ thuật tiếp tục khôi phục trạng thái khi import đúng bản sao lưu đã được hệ thống xác minh. Kết quả duyệt vẫn dùng A/C.
+
 ### Đồng bộ JLPT cũ và Backup — người dùng chốt 2026-11-30
 
 - Lịch năm: số sau L là thứ tự buổi, ghép với vị trí cột NKHT (bao gồm KT). Ngày/giờ lấy từ lịch, đối chiếu ca Web đã có; không tự tạo/đổi lịch hoặc suy ra cả lớp có mặt.
 - Trang Đồng bộ: thủ công preview/duyệt; tự động ưu tiên Sheet; ô trống xóa trường tương ứng khi nguồn/ca hợp lệ. Không tự đổi semantics của upload/import độc lập.
-- X có ghi chú tự do (kể cả “có phép”) vào tab Chờ duyệt trong Lịch sử; chỉ áp A/C sau duyệt. Giữ O/0.5X → 1, X không note → C và marker kỹ thuật roundtrip hiện có.
+- X có ghi chú tự do được đưa vào Chờ duyệt trong Lịch sử và xử lý theo A/C. Xem quy đổi cập nhật ngày 2026-12-04 cho `0.5X` và dấu kỹ thuật trong file giáo viên.
 - Backup dùng file đích mới cùng mẫu nguồn GV, ban đầu trống dữ liệu, không ghi đè file nguồn cũ. Giữ đúng vùng đã cấu hình và công thức ngoài vùng ghi.
 - Triển khai theo checkpoint: [phase legacy sync/backup](../phases/enhancement-jlpt-legacy-sync-backup.md). Phase 1 chỉ parser/resolver đọc, chưa nối đường ghi sync.
 
@@ -66,7 +71,7 @@ Nhóm Lớp Đa kênh chỉ liệt kê nhóm Zalo/LINE có liên kết GROUP đ�
 38. **Riêng tư lịch sử điểm danh Giáo viên (2026-11-23):** Tài khoản thuần `TEACHER` chỉ nhận và hiển thị `teacher_status`, bài học, ghi chú GV và `cs_note`; backend không trả trạng thái CSKH, kết quả final/reconciliation hay admin resolution. Lịch sử là chỉ đọc; mọi thao tác ghi nằm ở `Nhập điểm danh`. Tài khoản đa vai trò tiếp tục theo union-role và giữ giao diện/response đặc quyền.
 39. **Nhật ký học tập JLPT (2026-11-23):** Không tạo hệ thống điểm danh thứ hai. Chuyên cần và ghi chú tiếp tục dùng `Attendance`; bốn tiêu chí Chuẩn bị/Thái độ/BTVN/Số câu đúng lưu trong `JlptLearningRecord` theo đúng `EnrollmentClass + ClassSession`. Dữ liệu tiêu chí không bị xóa khi học viên chuyển sang trạng thái vắng.
 40. **Chương trình cấp lớp và template JLPT động (2026-11-23):** `Class.program_type` là nguồn tường minh `KAIWA|JLPT`; toàn bộ Class JLPT N2–N5 dùng một `JlptSessionTemplate` singleton toàn cục, không gắn template vào Class và không chọn template theo level/course code. TEST là metadata động của vị trí buổi, không hardcode và không thay ngày/giờ hoặc tự tạo/xóa ClassSession.
-41. **Tương thích NKHT legacy (2026-11-23):** `O→ATTENDED`, `0.5X→ATTENDED`, `X` không ghi chú → `ABSENT_UNAPPROVED_C`; `X` có ghi chú tự do phải chuẩn hóa. Web không hiển thị `O/X/0.5X`. Marker `[STATUS:...]` chỉ tồn tại trong file export và bị loại trước khi lưu note.
+41. **Tương thích NKHT legacy (2026-11-23, cập nhật 2026-12-04):** `O` → `ATTENDED`, `X` trống ghi chú → `ABSENT_UNAPPROVED_C`. `X` có ghi chú và `0.5X` cần duyệt. Dấu `[STATUS:…]` khôi phục trạng thái khi import bản sao lưu đã xác minh và được loại trước khi lưu ghi chú.
 42. **Quyền và đồng bộ NKHT (2026-11-23):** Chỉ ADMIN import NKHT và cấu hình/chạy sync; ADMIN/MANAGE/CS export trong scope, TEACHER không export. Import thủ công dùng blank-as-keep và conflict per-field; sync tự động dùng Sheet là nguồn tuyệt đối, blank-as-clear nhưng chỉ ghi teacher side của Attendance rồi reconciliation. ADMIN/MANAGE xử lý hàng chờ chuẩn hóa theo scope.
 43. **Backfill Class JLPT legacy (2026-11-23):** Course code chỉ xét EnrollmentClass JLPT `ACTIVE`, bỏ qua lịch sử; zero/multiple active course code chuyển ADMIN xử lý. Level chỉ tự đề xuất khi class code và mọi active course code cùng chỉ về đúng một N2–N5; Combo/thiếu/xung đột xử lý thủ công. Dry-run không ghi DB và phải được ADMIN duyệt trước backfill.
 

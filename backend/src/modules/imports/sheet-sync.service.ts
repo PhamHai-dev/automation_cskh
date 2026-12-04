@@ -54,6 +54,13 @@ import {
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
 import type { AuthUser } from '../../middlewares/auth.middleware';
 import { resolveActivityDateRange, vietnamTodayBounds } from '../activity-logs/activity-time';
+import {
+  backfillKaiwaStudyReportSources,
+  createKaiwaStudyReportSource,
+  kaiwaStudyReportSourceCode,
+  kaiwaStudyReportStudentId,
+  KAIWA_STUDY_REPORT_SHEET,
+} from './kaiwa-study-report-source';
 
 const log = createLogger('SheetSyncService');
 
@@ -86,6 +93,7 @@ export interface SheetSyncFieldDiff {
   fieldLabel?: string;
   before: any;
   after: any;
+  sourceValue?: unknown;
 }
 
 export interface SheetSyncPreviewItem {
@@ -100,6 +108,8 @@ export interface SheetSyncPreviewItem {
   sourceContext?: Record<string, unknown>;
   action: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID' | 'UNCHANGED';
   classification?: 'CREATE' | 'UPDATE' | 'CONFLICT' | 'INVALID' | 'UNCHANGED';
+  previewStatus?: 'MATCHED' | 'PENDING_REVIEW' | 'CONFLICT' | 'INVALID';
+  selectable?: boolean;
   defaultSelected: boolean;
   summaryText: string;
   fieldDiffs: SheetSyncFieldDiff[];
@@ -127,6 +137,7 @@ export interface SheetSyncPreviewResponse {
     createCount: number;
     updateCount: number;
     conflictCount: number;
+    pendingReviewCount: number;
     invalidCount: number;
     unchangedCount: number;
   };
@@ -950,7 +961,7 @@ export class SheetSyncService {
         source_type: 'LOCAL_FILE',
         program_type: 'KAIWA',
         local_file_path: 'docs/data/import_data/Format báo cáo học tập kaiwa.xlsx',
-        sheet_name: '会話 3 - 学習レポート',
+        sheet_name: KAIWA_STUDY_REPORT_SHEET,
         header_row: 1,
         target_student_external_id: '427901798',
         target_student_name: 'Đỗ Phú Sĩ',
@@ -1149,6 +1160,42 @@ export class SheetSyncService {
     throw new AppError(404, `Không tìm thấy cấu hình đồng bộ cho mã [${str}]`);
   }
 
+  private async filterKaiwaStudyReportSources<T extends { code: string }>(configs: T[], actor: AuthUser, write = false) {
+    const studentIds = configs.flatMap(config => kaiwaStudyReportStudentId(config.code) ?? []);
+    if (!studentIds.length) return configs;
+
+    const scope = await this.kaiwaStudyReportEnrollmentScope(actor, write);
+    const students = await prisma.student.findMany({
+      where: { id: { in: studentIds }, deleted_at: null, enrollments: { some: scope } },
+      select: { id: true },
+    });
+    const accessibleCodes = new Set(students.map(student => kaiwaStudyReportSourceCode(student.id)));
+    return configs.filter(config => !kaiwaStudyReportStudentId(config.code) || accessibleCodes.has(config.code));
+  }
+
+  private async kaiwaStudyReportEnrollmentScope(actor: AuthUser, write = false): Promise<Prisma.EnrollmentWhereInput> {
+    const allowedCsIds = await this.getAllowedCsIds(actor);
+    if (!allowedCsIds) return { program_type: 'KAIWA' };
+
+    const owner = { cs_id: { in: [...allowedCsIds] } };
+    return {
+      program_type: 'KAIWA',
+      ...(write ? owner : { OR: [owner, { cs_viewers: { some: owner } }] }),
+    };
+  }
+
+  public async assertKaiwaStudyReportSourceScope(config: { code: string }, actor: AuthUser, write = false) {
+    if (!(await this.filterKaiwaStudyReportSources([config], actor, write)).length) {
+      throw new AppError(403, 'Nguồn Báo cáo học tập nằm ngoài phạm vi học viên được phân công');
+    }
+  }
+
+  private async getKaiwaStudyReportActor(actorId?: number): Promise<AuthUser> {
+    const user = actorId ? await prisma.user.findUnique({ where: { id: actorId }, select: { roles: true, active: true } }) : null;
+    if (!actorId || !user?.active) throw new AppError(401, 'Không xác định được người thực hiện');
+    return { id: actorId, roles: Array.isArray(user.roles) ? user.roles.map(String) : [] };
+  }
+
   /**
    * Auto-upsert a STUDY_REPORT config when a student's studyReportUrl is discovered from STUDENT_MASTER or TEACHER_ATTENDANCE
    */
@@ -1159,11 +1206,23 @@ export class SheetSyncService {
     const gid = this.extractSheetGid(link.studyReportUrl);
 
     const code = `SR_${link.programType}_${link.externalId}`.toUpperCase();
-    const defaultSheetName = link.programType === 'JLPT' ? 'Chuyên cần HV' : '会話 3 - 学習レポート';
+    const defaultSheetName = link.programType === 'JLPT' ? 'Chuyên cần HV' : KAIWA_STUDY_REPORT_SHEET;
     const defaultHeaderRow = link.programType === 'JLPT' ? 4 : 1;
     const name = `Báo cáo học tập ${link.programType} - ${link.studentName || link.externalId}`;
 
     try {
+      if (link.programType === 'KAIWA') {
+        const student = await prisma.student.findFirst({
+          where: { external_id: link.externalId, deleted_at: null, enrollments: { some: { program_type: 'KAIWA' } } },
+          select: { id: true },
+        });
+        // New Kaiwa students get an empty source when their profile is committed.
+        if (!student || await prisma.googleSheetSyncConfig.findUnique({
+          where: { code: kaiwaStudyReportSourceCode(student.id) },
+          select: { id: true },
+        })) return;
+      }
+
       const existing = await prisma.googleSheetSyncConfig.findFirst({
         where: {
           OR: [
@@ -1178,6 +1237,7 @@ export class SheetSyncService {
       });
 
       if (existing) {
+        if (kaiwaStudyReportStudentId(existing.code)) return;
         await prisma.googleSheetSyncConfig.update({
           where: { id: existing.id },
           data: {
@@ -1231,14 +1291,16 @@ export class SheetSyncService {
     status?: string;
     page?: number;
     pageSize?: number;
-  }) {
+  }, actor?: AuthUser) {
     await this.ensureDefaultConfigs();
+    await backfillKaiwaStudyReportSources(prisma);
     const { csUsers, mapping, defaultCsId } = await this.buildDefaultCvhtMapping();
     const { info: serviceAccount } = await this.getServiceAccountKey();
     const sourceTypeMap = await this.getSourceTypeMap();
-    const allConfigs = await prisma.googleSheetSyncConfig.findMany({
+    const configs = await prisma.googleSheetSyncConfig.findMany({
       orderBy: { id: 'asc' },
     });
+    const allConfigs = actor ? await this.filterKaiwaStudyReportSources(configs, actor) : configs;
 
     const enrichedAll = [];
     const flowCounts = {
@@ -1254,7 +1316,7 @@ export class SheetSyncService {
     for (const cfg of allConfigs) {
       const effectiveSourceType = this.resolveConfigSourceType(cfg, sourceTypeMap);
       const isReady = this.isConfigReady(cfg, sourceTypeMap);
-      const needsMappingInit = !cfg.cvht_mapping || Object.keys(cfg.cvht_mapping as object).length === 0;
+      const needsMappingInit = !kaiwaStudyReportStudentId(cfg.code) && (!cfg.cvht_mapping || Object.keys(cfg.cvht_mapping as object).length === 0);
       const needsDisable = (!isReady || !this.canAutoSync(cfg, effectiveSourceType)) && cfg.enabled;
 
       if (needsMappingInit || needsDisable || cfg.source_type !== effectiveSourceType) {
@@ -1445,7 +1507,7 @@ export class SheetSyncService {
    * POST /api/v1/imports/sheet-sync/configs/bulk-links
    * Bulk paste & validate multiple Google Sheet links
    */
-  public async bulkPasteLinks(dto: BulkLinksDTO, userId?: number) {
+  public async bulkPasteLinks(dto: BulkLinksDTO, userId?: number, actor?: AuthUser) {
     await this.ensureDefaultConfigs();
     const { mapping, defaultCsId } = await this.buildDefaultCvhtMapping();
     const programType: 'JLPT' | 'KAIWA' = dto.program_type?.toUpperCase() === 'JLPT' ? 'JLPT' : 'KAIWA';
@@ -1524,9 +1586,10 @@ export class SheetSyncService {
       });
     }
 
-    const existingConfigs = await prisma.googleSheetSyncConfig.findMany({
+    const configs = await prisma.googleSheetSyncConfig.findMany({
       where: { flow_type: flowType, program_type: programType },
     });
+    const existingConfigs = actor ? await this.filterKaiwaStudyReportSources(configs, actor, true) : configs;
     const existingBySheetId = new Map<string, (typeof existingConfigs)[number]>();
     for (const c of existingConfigs) {
       const sid = c.spreadsheet_id || this.extractSpreadsheetId(c.spreadsheet_url);
@@ -1742,10 +1805,19 @@ export class SheetSyncService {
    */
   public async updateConfig(idOrCode: string, dto: UpdateSyncConfigDTO, userId?: number) {
     const existing = await this.findConfigByIdOrCode(idOrCode);
+    if (dto.enabled !== undefined && typeof dto.enabled !== 'boolean') {
+      throw new AppError(400, 'Trạng thái đồng bộ tự động phải là true hoặc false');
+    }
+    if (dto.enabled === false && Object.keys(dto).length === 1) {
+      return prisma.googleSheetSyncConfig.update({ where: { id: existing.id }, data: { enabled: false } });
+    }
     if (existing.last_status === 'SYNCING') throw new AppError(409, 'Không sửa cấu hình khi đang đồng bộ');
     const nextProgram = dto.program_type ?? existing.program_type;
     const requestedFlow = dto.flow_type ?? existing.flow_type;
     const nextFlow = isJlptTeacherSyncFlow(requestedFlow, nextProgram) ? 'JLPT_LEARNING_LOG' : requestedFlow;
+    if (kaiwaStudyReportStudentId(existing.code) && (nextFlow !== 'STUDY_REPORT' || nextProgram !== 'KAIWA')) {
+      throw new AppError(400, 'Nguồn của học viên phải dùng luồng Báo cáo học tập Kaiwa');
+    }
     if ((nextFlow === 'JLPT_LEARNING_LOG' || nextFlow === 'JLPT_CARE') && nextProgram !== 'JLPT') {
       throw new AppError(400, 'Luồng này chỉ áp dụng cho chương trình JLPT');
     }
@@ -1801,12 +1873,7 @@ export class SheetSyncService {
       sourceTypeMap
     );
 
-    const nextEnabled =
-      isReadyAfterUpdate && canEnableAutoSync
-        ? dto.enabled !== undefined
-          ? dto.enabled
-          : existing.enabled
-        : false;
+    const nextEnabled = isReadyAfterUpdate && canEnableAutoSync ? dto.enabled : false;
 
     const updated = await prisma.googleSheetSyncConfig.update({
       where: { id: existing.id },
@@ -1833,7 +1900,7 @@ export class SheetSyncService {
         ...(dto.cvht_mapping !== undefined ? { cvht_mapping: dto.cvht_mapping as Prisma.InputJsonValue } : {}),
         ...(dto.default_cs_id !== undefined ? { default_cs_id: dto.default_cs_id } : {}),
         ...(dto.sync_interval_minutes !== undefined ? { sync_interval_minutes: dto.sync_interval_minutes } : {}),
-        enabled: nextEnabled,
+        ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
       },
     });
     if (dto.source_type === 'GOOGLE_SHEET' || dto.source_type === 'LOCAL_FILE') {
@@ -2201,7 +2268,8 @@ export class SheetSyncService {
         programType,
         effectiveFilter,
         fileHash,
-        sourceLabel
+        sourceLabel,
+        options?.actorId,
       );
     }
 
@@ -2216,7 +2284,8 @@ export class SheetSyncService {
 
     const createCount = session.items.filter((i) => i.action === 'CREATE').length;
     const updateCount = session.items.filter((i) => i.action === 'UPDATE').length;
-    const conflictCount = session.items.filter((i) => i.action === 'CONFLICT').length;
+    const conflictCount = session.items.filter((i) => (i.previewStatus ?? i.action) === 'CONFLICT').length;
+    const pendingReviewCount = session.items.filter((i) => i.previewStatus === 'PENDING_REVIEW').length;
     const invalidCount = session.items.filter((i) => i.action === 'INVALID').length;
 
     // Strip internal _payload before returning to HTTP response and include FE-friendly field aliases
@@ -2224,9 +2293,12 @@ export class SheetSyncService {
       ...rest,
       fullName: rest.studentName,
       classification: rest.action,
+      previewStatus: rest.previewStatus ?? (rest.action === 'INVALID' || rest.action === 'CONFLICT' ? rest.action : 'MATCHED' as const),
+      selectable: rest.action !== 'INVALID' && rest.action !== 'UNCHANGED' && !_payload?.reconciliationOnly,
       fieldDiffs: (rest.fieldDiffs || []).map((fd) => ({
         ...fd,
         fieldLabel: fd.label,
+        sourceValue: fd.sourceValue === undefined ? fd.after : fd.sourceValue,
       })),
     }));
 
@@ -2251,6 +2323,7 @@ export class SheetSyncService {
         createCount,
         updateCount,
         conflictCount,
+        pendingReviewCount,
         invalidCount,
         unchangedCount: session.unchangedCount,
       },
@@ -3114,6 +3187,7 @@ export class SheetSyncService {
             field: entry.date,
             label: `Ngày ${entry.date}`,
             before: null,
+            sourceValue: entry.rawValue,
             after: `${attendanceStatusLabel(entry.status)}${entry.lessonTopic ? ` (${entry.lessonTopic})` : ''}`,
           });
         } else if (sideStatus !== entry.status || (flowType === 'TEACHER_ATTENDANCE' && entry.lessonTopic && sideTopic !== entry.lessonTopic)) {
@@ -3122,6 +3196,7 @@ export class SheetSyncService {
             field: entry.date,
             label: `Ngày ${entry.date}`,
             before: sideStatus ? attendanceStatusLabel(sideStatus) : 'Chưa chấm',
+            sourceValue: entry.rawValue,
             after: `${attendanceStatusLabel(entry.status)}${entry.lessonTopic ? ` (${entry.lessonTopic})` : ''}`,
           });
         }
@@ -3257,7 +3332,8 @@ export class SheetSyncService {
     programType: 'JLPT' | 'KAIWA',
     filterConfig: SyncFilterConfig,
     fileHash: string,
-    sourceLabel: string
+    sourceLabel: string,
+    actorId?: number,
   ): Promise<CachedPreviewSession> {
     const parsed =
       programType === 'KAIWA'
@@ -3531,35 +3607,25 @@ export class SheetSyncService {
     const items: SheetSyncPreviewItem[] = [];
     let unchangedCount = 0;
 
-    // Locate target student & enrollment in DB
-    let student = extId
-      ? await prisma.student.findFirst({
-          where: { external_id: extId, deleted_at: null },
-          include: {
-            enrollments: {
-              include: {
-                package: true,
-                enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } },
-              },
-              orderBy: { created_at: 'desc' },
-            },
-          },
-        })
-      : null;
-
-    if (!student && stuName) {
-      student = await prisma.student.findFirst({
-        where: { full_name: stuName, deleted_at: null },
+    const studentId = kaiwaStudyReportStudentId(config.code);
+    const enrollmentScope = studentId
+      ? await this.kaiwaStudyReportEnrollmentScope(await this.getKaiwaStudyReportActor(actorId))
+      : undefined;
+    const include = {
+      enrollments: {
+        where: enrollmentScope,
         include: {
-          enrollments: {
-            include: {
-              package: true,
-              enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } },
-            },
-            orderBy: { created_at: 'desc' },
-          },
+          package: true,
+          enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } },
         },
-      });
+        orderBy: { created_at: 'desc' as const },
+      },
+    };
+    let student = studentId || extId
+      ? await prisma.student.findFirst({ where: { deleted_at: null, ...(studentId ? { id: studentId } : { external_id: extId }) }, include })
+      : null;
+    if (!studentId && !student && stuName) {
+      student = await prisma.student.findFirst({ where: { full_name: stuName, deleted_at: null }, include });
     }
 
     const itemKey = `STUDY_REPORT::${programType}::${extId || config.code}`;
@@ -3713,6 +3779,7 @@ export class SheetSyncService {
         sync_year: options?.sync_year,
         filter_config: options?.filter_config,
         limit: options?.limit,
+        actorId: options?.actorId,
       });
       // Find latest session for this config
       for (const s of previewCache.values()) {
@@ -3918,7 +3985,7 @@ export class SheetSyncService {
             },
           });
         } else if (item.entityType === 'StudyReport') {
-          const applied = await this.applyStudyReportItem(config, item);
+          const applied = await this.applyStudyReportItem(config, item, options?.actorId);
           if (item.action === 'CREATE') createdCount++;
           else updatedCount++;
 
@@ -4602,6 +4669,10 @@ export class SheetSyncService {
           include: { enrollment_classes: true, care_logs: true },
         });
 
+    if (!existingStudent && row.programType === 'KAIWA') {
+      await createKaiwaStudyReportSource(tx, student, savedEnrollment.cs_id);
+    }
+
     // 5. Class, Schedule, Teacher & EnrollmentClass
     if (row.className || row.classCode || row.schedulePattern) {
       // JLPT W (code) and X (name) are independent. A generated internal name may
@@ -5029,17 +5100,24 @@ export class SheetSyncService {
    * Apply a single StudyReport item and return before/after snapshots for Rollback
    */
   private async applyStudyReportItem(
-    _config: any,
-    item: SheetSyncPreviewItem
+    config: GoogleSheetSyncConfig,
+    item: SheetSyncPreviewItem,
+    actorId?: number,
   ): Promise<{ enrollmentId: number; beforeSnapshot: any; afterSnapshot: any }> {
     const payload = item._payload;
     const enrollmentId: number = payload.enrollmentId;
     const parsed = payload.parsed;
     const jlptChuyenCanRow: JlptChuyenCanReportRow | undefined = payload.jlptChuyenCanRow;
 
-    const enrollment = await prisma.enrollment.findUnique({
-      where: { id: enrollmentId },
-    });
+    const studentId = kaiwaStudyReportStudentId(config.code);
+    const where: Prisma.EnrollmentWhereUniqueInput = { id: enrollmentId };
+    if (studentId) {
+      Object.assign(where, await this.kaiwaStudyReportEnrollmentScope(await this.getKaiwaStudyReportActor(actorId), true), {
+        student_id: studentId,
+        student: { deleted_at: null },
+      });
+    }
+    const enrollment = await prisma.enrollment.findUnique({ where });
     if (!enrollment) {
       throw new AppError(404, `Không tìm thấy gói học #${enrollmentId}`);
     }
@@ -5131,7 +5209,7 @@ export class SheetSyncService {
     };
 
     await prisma.enrollment.update({
-      where: { id: enrollmentId },
+      where,
       data: {
         program_metadata: nextMeta as Prisma.InputJsonValue,
         exchange_info: nextExchangeInfo,
@@ -5188,10 +5266,16 @@ export class SheetSyncService {
       return committed.summary;
     }
 
-    await prisma.googleSheetSyncConfig.update({
-      where: { id: config.id },
-      data: { last_status: 'SYNCING', last_error: null },
-    });
+    const runningState = { last_status: 'SYNCING', last_error: null };
+    if (triggerType === 'AUTO') {
+      const started = await prisma.googleSheetSyncConfig.updateMany({
+        where: { id: config.id, enabled: true, OR: [{ last_status: null }, { last_status: { not: 'SYNCING' } }] },
+        data: runningState,
+      });
+      if (!started.count) throw new AppError(409, 'Nguồn đã tắt lịch tự động hoặc đang đồng bộ.');
+    } else {
+      await prisma.googleSheetSyncConfig.update({ where: { id: config.id }, data: runningState });
+    }
 
     try {
       const { buffer, sourceLabel } = await this.loadWorkbookBuffer({
@@ -5555,14 +5639,16 @@ export class SheetSyncService {
    * HISTORY, RUN DETAILS & ROLLBACK
    * ========================================================================== */
 
-  private async getAllowedHistoryConfigIds(actor: AuthUser): Promise<number[] | null> {
+  private async getAllowedHistoryConfigIds(actor: AuthUser, write = false): Promise<number[] | null> {
     const allowedCsIds = await this.getAllowedCsIds(actor);
     if (!allowedCsIds) return null;
     const configs = await prisma.googleSheetSyncConfig.findMany({
-      select: { id: true, default_cs_id: true, cvht_mapping: true },
+      select: { id: true, code: true, default_cs_id: true, cvht_mapping: true },
     });
-    return configs
+    const scopedConfigs = await this.filterKaiwaStudyReportSources(configs, actor, write);
+    return scopedConfigs
       .filter((config) => {
+        if (kaiwaStudyReportStudentId(config.code)) return true;
         if (config.default_cs_id && allowedCsIds.has(config.default_cs_id)) return true;
         const mapping = config.cvht_mapping && typeof config.cvht_mapping === 'object'
           ? (config.cvht_mapping as Record<string, unknown>)
@@ -5608,8 +5694,8 @@ export class SheetSyncService {
     return items.filter(item => item.entity_id !== null && allowedEnrollmentIds.has(item.entity_id));
   }
 
-  private async assertHistoryRunScope(actor: AuthUser, configId: number): Promise<void> {
-    const allowed = await this.getAllowedHistoryConfigIds(actor);
+  private async assertHistoryRunScope(actor: AuthUser, configId: number, write = false): Promise<void> {
+    const allowed = await this.getAllowedHistoryConfigIds(actor, write);
     if (allowed && !allowed.includes(configId)) {
       throw new AppError(403, 'Bạn không có quyền xem phiên đồng bộ này');
     }
@@ -5966,13 +6052,13 @@ export class SheetSyncService {
       select: { id: true, roles: true },
     });
     if (!rollbackActor) throw new AppError(401, 'Người thực hiện không còn tồn tại');
-    await this.assertHistoryRunScope(
-      {
-        id: rollbackActor.id,
-        roles: Array.isArray(rollbackActor.roles) ? rollbackActor.roles.map(String) : [],
-      },
-      run.config_id,
-    );
+    const actor = {
+      id: rollbackActor.id,
+      roles: Array.isArray(rollbackActor.roles) ? rollbackActor.roles.map(String) : [],
+    };
+    await this.assertHistoryRunScope(actor, run.config_id, true);
+    const reportStudentId = kaiwaStudyReportStudentId(run.config_code);
+    const reportScope = reportStudentId ? await this.kaiwaStudyReportEnrollmentScope(actor, true) : undefined;
     if (run.flow_type === 'JLPT_LEARNING_LOG' || run.items.some((item) => item.entity_type === 'JlptLearningLog')) {
       throw new AppError(409, 'Chưa hỗ trợ hoàn tác NKHT an toàn; không có dữ liệu nào được hoàn tác.');
     }
@@ -6166,9 +6252,10 @@ export class SheetSyncService {
           }
         }
       } else if (it.entity_type === 'StudyReport' && before.enrollmentId) {
-        const enr = await prisma.enrollment.findUnique({
-          where: { id: Number(before.enrollmentId) },
-        });
+        const where: Prisma.EnrollmentWhereUniqueInput = { id: Number(before.enrollmentId) };
+        if (reportScope) Object.assign(where, reportScope, { student_id: reportStudentId, student: { deleted_at: null } });
+        const enr = await prisma.enrollment.findUnique({ where });
+        if (reportScope && !enr) throw new AppError(403, 'Ghi danh đã nằm ngoài phạm vi hoàn tác');
         if (enr) {
           const curMeta =
             enr.program_metadata && typeof enr.program_metadata === 'object'
@@ -6201,7 +6288,7 @@ export class SheetSyncService {
             }
           }
           await prisma.enrollment.update({
-            where: { id: enr.id },
+            where,
             data: {
               program_metadata: curMeta as Prisma.InputJsonValue,
               exchange_info: before.exchange_info ?? null,
@@ -6285,6 +6372,7 @@ export class SheetSyncService {
       && item.sourceContext?.class_session_id === source.class_session_id);
     if (preview.errors.length || !current?._payload?.pending
       || current.sourceContext?.raw_attendance !== source.raw_attendance
+      || (Object.hasOwn(source, 'raw_note') && current.sourceContext?.raw_note !== source.raw_note)
       || current.sourceContext?.source_note !== source.source_note
       || current.sourceContext?.date !== source.date || current.sourceContext?.start_time !== source.start_time
       || current.sourceContext?.session_number !== source.session_number) {
@@ -6314,6 +6402,7 @@ export class SheetSyncService {
     const result = await this.executeJlptSync({ ...config, filter_config: cached.filterConfig }, fresh, options.selectedItemKeys, options.actorId, 'MANUAL', buffer, cached.syncYear!, cached.configFingerprint);
     previewCache.delete(cached.previewToken);
     return { ...result, status: result.failedCount ? 'PARTIAL' : 'SUCCESS', appliedCount: result.updatedCount,
+      pendingReviewCount: result.conflictCount ?? 0,
       skippedCount: Math.max(0, fresh.items.length - result.updatedCount), summary: result };
   }
 

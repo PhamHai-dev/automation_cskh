@@ -37,7 +37,7 @@ describe('Teacher JLPT original-template adapter', () => {
   it.each(['ATTENDED', 'ABSENT_APPROVED_A', 'LEAVE_B', 'ABSENT_UNAPPROVED_C', 'TEACHER_ABSENT_D', 'TECH_ERROR_E'])('roundtrips %s/note/false/zero/null in real layout', async status => {
     const w = await fixture(), formula = w.getWorksheet('NKHT N4')!.getCell('A2').value, setting = JSON.stringify(w.getWorksheet('Setting')!.getSheetValues());
     apply(w, planJlptTeacherBackup(w, [cls(status)], 2026, ranges).changes);
-    const parsed = await parseJlptWorkbook(Buffer.from(await w.xlsx.writeBuffer()));
+    const parsed = await parseJlptWorkbook(Buffer.from(await w.xlsx.writeBuffer()), { readBackupStatusMarkers: true });
     const block = parsed.blocks.find(b => b.classCode === 'N4TEST')!;
     expect(parsed.externalIds.get('n4test::test student')).toBe('HV01');
     expect(block.values.find(v => v.session.sessionNumber === 2)).toMatchObject({ teacherStatus: status, sourceNote: 'note', ambiguousAbsence: false, homeworkCompleted: false, testCorrectAnswers: 0, attitudeRating: null });

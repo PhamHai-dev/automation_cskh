@@ -119,6 +119,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const [settingSheetName, setSettingSheetName] = useState(DEFAULT_JLPT_SETTING_TAB);
   const [headerRow, setHeaderRow] = useState<number>(2);
   const [enabled, setEnabled] = useState<boolean>(true);
+  const [savedAutoEnabled, setSavedAutoEnabled] = useState(false);
+  const [syncInProgress, setSyncInProgress] = useState(false);
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState<number>(30);
 
   // Dynamic filters
@@ -147,6 +149,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    setSavedAutoEnabled(Boolean(editingConfig?.enabled));
+    setSyncInProgress(editingConfig?.last_status === 'SYNCING');
     if (editingConfig) {
       const resolvedFlow: SyncFlowType =
         editingConfig.flow_type ||
@@ -289,6 +293,30 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
     sheetName: effectiveSheetName });
   const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName: effectiveSheetName, settingSheetName, syncYear });
+  const canStopScheduleNow = syncInProgress && savedAutoEnabled;
+  const autoSwitchOn = canStopScheduleNow || enabled;
+
+  const toggleAutoSync = async () => {
+    if (!canStopScheduleNow) {
+      setEnabled(prev => !prev);
+      return;
+    }
+    if (!editingConfig || saving) return;
+
+    try {
+      setSaving(true);
+      const saved = await importsApi.updateSheetSyncConfig(editingConfig.code, { enabled: false });
+      setSavedAutoEnabled(saved.enabled);
+      setEnabled(saved.enabled);
+      setSyncInProgress(saved.last_status === 'SYNCING');
+      onSaved(saved);
+      toast.success('Đã tắt lịch tự động. Phiên đang chạy có thể tiếp tục đến khi hoàn tất.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.error?.message || 'Không thể tắt lịch đồng bộ tự động');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (isStudentMaster && programType === 'KAIWA' && effectiveSheetName === '1.Chăm sóc') {
@@ -363,6 +391,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         ? `Điểm danh CVHT ${programType} (${syncYear})`
         : `Dữ liệu học viên ${programType}`);
 
+    const requestedAutoEnabled = supportsAutoSync && sourceType === 'GOOGLE_SHEET' && enabled;
     const payload: CreateGoogleSheetSyncConfigDTO = {
       name: resolvedName,
       flow_type: flowType,
@@ -396,7 +425,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           ? targetTeacherCode.trim().toUpperCase() || null
           : null,
       sync_interval_minutes: syncIntervalMinutes || 30,
-      enabled: supportsAutoSync && sourceType === 'GOOGLE_SHEET' && enabled,
+      ...(!editingConfig || requestedAutoEnabled !== savedAutoEnabled ? { enabled: requestedAutoEnabled } : {}),
     };
 
     try {
@@ -427,6 +456,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       onSaved(savedConfig);
       onClose();
     } catch (err: any) {
+      if (editingConfig && err.response?.status === 409) setSyncInProgress(true);
       toast.error(
         err.response?.data?.error?.message ||
           err.response?.data?.message ||
@@ -625,13 +655,14 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                     Đồng bộ tự động định kỳ (Auto Sync)
                   </div>
                   <div className="text-[11px] text-text-muted">
-                    Chạy tự động ngầm theo chu kỳ (không qua màn hình Preview)
+                    {syncInProgress ? (savedAutoEnabled ? 'Tắt công tắc để dừng lịch ngay. Phiên hiện tại vẫn chạy đến khi hoàn tất.'
+                      : 'Lịch đang tắt. Có thể bật lại sau khi phiên hiện tại kết thúc.') : 'Chạy tự động theo chu kỳ'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5">
                   <select
                     value={syncIntervalMinutes}
-                    disabled={!enabled}
+                    disabled={!enabled || canStopScheduleNow}
                     onChange={(e) => setSyncIntervalMinutes(Number(e.target.value))}
                     className="h-8 rounded-lg border border-border bg-surface-subtle px-2 text-xs font-semibold text-text-secondary"
                   >
@@ -643,15 +674,17 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={enabled}
-                    onClick={() => setEnabled((prev) => !prev)}
-                    className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      enabled ? 'bg-emerald-600' : 'bg-slate-300'
+                    aria-label="Đồng bộ tự động định kỳ"
+                    aria-checked={autoSwitchOn}
+                    disabled={saving}
+                    onClick={() => { void toggleAutoSync(); }}
+                    className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                      autoSwitchOn ? 'bg-emerald-600' : 'bg-slate-300'
                     }`}
                   >
                     <span
                       className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
-                        enabled ? 'translate-x-5' : 'translate-x-0'
+                        autoSwitchOn ? 'translate-x-5' : 'translate-x-0'
                       }`}
                     />
                   </button>

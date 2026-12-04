@@ -230,10 +230,11 @@ Bổ sung đã duyệt 2026-11-30 cho **trang Đồng bộ dữ liệu cũ**: l�
 | Nguồn NKHT | Giá trị chuẩn |
 | --- | --- |
 | `O` | `ATTENDED` |
-| `0.5X` | `ATTENDED`, tiêu thụ đủ một buổi; không xuất lại `0.5X` |
-| `X` không note | `ABSENT_UNAPPROVED_C` |
-| `X` + marker `[STATUS:...]` hợp lệ | Status trong marker; loại marker trước khi lưu/hiển thị note |
-| `X` + note tự do | Giữ teacher status hiện tại cho tới khi chuẩn hóa |
+| `0.5X` | Chờ duyệt, kể cả khi ô ghi chú trống |
+| `X` trống ghi chú | `ABSENT_UNAPPROVED_C` |
+| `X` có ghi chú | Chờ duyệt, gồm cả dấu `[STATUS:…]` trong file giáo viên |
+
+Import đúng bản sao lưu đã được hệ thống xác minh có thể dùng dấu `[STATUS:…]` hợp lệ để khôi phục trạng thái. Dấu kỹ thuật được loại khỏi ghi chú khi lưu lên Web. Kết quả duyệt sử dụng hai lựa chọn hiện có là A hoặc C.
 
 Mọi cập nhật chuyên cần NKHT chỉ ghi phía giáo viên và chạy reconciliation hiện có; không ghi thẳng final.
 
