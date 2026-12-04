@@ -286,9 +286,10 @@ export const MonthlyAttendanceCell: React.FC<MonthlyAttendanceCellProps> = ({
       marked: teacherOnlyView ? Boolean(att?.teacher_status) : classified.category !== 'UNKNOWN',
     };
   });
-  const marked = entries.filter((entry) => entry.marked);
-  const noteEntry = marked.length === 0 ? entries.find((entry) => entry.hasNote) : undefined;
-  const displayed = noteEntry ? [noteEntry] : marked;
+  // Every existing session gets a tile. The tile itself communicates whether
+  // the session has a valid opinion, is pending, conflicted, or resolved.
+  // Only dates without sessions render the quiet empty marker.
+  const displayed = entries;
 
   return (
     <div id={id} className="flex min-h-9 w-full min-w-[64px] flex-wrap items-center justify-center gap-1 px-1 py-1">
@@ -300,7 +301,7 @@ export const MonthlyAttendanceCell: React.FC<MonthlyAttendanceCellProps> = ({
           id={id ? `${id}-ca-${sessionNumber}` : undefined}
           session={session}
           sessionNumber={sessionNumber}
-          totalSessionsInDay={noteEntry ? 1 : sessions.length}
+          totalSessionsInDay={sessions.length}
           att={att}
           studentName={studentName}
           dateLabel={dateLabel}

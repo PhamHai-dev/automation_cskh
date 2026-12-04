@@ -2617,13 +2617,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
     setSavingKey(key);
     try {
-      let targetSession = resolvedSession;
+      const targetSession = resolvedSession;
       if (!targetSession) {
-        targetSession = await classSessionsApi.create(classId, { session_date: dateStr, status: 'COMPLETED' });
-        if (activeSide === 'TEACHER') {
-          lastSavedNoteRef.current[`${enrollmentClassId}_session_${targetSession.id}`] =
-            lastSavedNoteRef.current[key];
-        }
+        throw new Error('Không thể ghi chú khi chưa có ca điểm danh');
       }
 
       const existingAtt = attendanceByEcAndSession.get(
