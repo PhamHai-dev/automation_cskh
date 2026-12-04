@@ -15,7 +15,7 @@ require.extensions['.tsx'] = (module, filename) => {
 require.extensions['.ts'] = require.extensions['.tsx'];
 require.extensions['.css'] = () => {};
 const { DataGroups, DataFilters, DataRowMenu } = require('../src/features/imports/components/DataManagementControls.tsx');
-const { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource } = require('../src/features/imports/utils/sync-source-tabs.ts');
+const { getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, SYNC_SOURCE_CATEGORY_LABELS } = require('../src/features/imports/utils/sync-source-tabs.ts');
 const source = name => fs.readFileSync(path.join(__dirname, '../src/features/imports/components', name), 'utf8');
 
 test('group selector exposes selected state, counts, tones and all groups', () => {
@@ -75,9 +75,20 @@ test('Kaiwa and JLPT care sources use the same category for filtering and badges
   assert.equal(getSyncSourceCategory(kaiwa, 'STUDY_REPORT'), 'STUDY_REPORT');
   assert.equal(getSyncSourceCategory(jlpt, 'JLPT_LEARNING_LOG'), 'TEACHER_ATTENDANCE');
   const panel = source('GoogleSheetSyncPanel.tsx');
-  assert.match(panel, /CARE: \{ label: 'Nội dung chăm sóc'/);
+  assert.equal(SYNC_SOURCE_CATEGORY_LABELS.CARE, 'Nội dung chăm sóc');
+  assert.match(panel, /CARE: \{ label: SYNC_SOURCE_CATEGORY_LABELS\.CARE/);
   assert.match(panel, /\.\.\.SOURCE_CATEGORIES\[value\]/);
   assert.match(panel, /SOURCE_CATEGORIES\[category\]\.label/);
+});
+
+test('configuration uses the source categories and maps them to each program flow', () => {
+  const modal = source('SyncConfigModal.tsx');
+  assert.match(modal, /SYNC_SOURCE_CATEGORY_LABELS\[opt\.value\]/);
+  assert.equal(getSyncFlowTypeForCategory('STUDENT_MASTER', 'JLPT'), 'STUDENT_MASTER');
+  assert.equal(getSyncFlowTypeForCategory('CARE', 'KAIWA'), 'STUDENT_MASTER');
+  assert.equal(getSyncFlowTypeForCategory('CARE', 'JLPT'), 'JLPT_CARE');
+  assert.equal(getSyncFlowTypeForCategory('TEACHER_ATTENDANCE', 'JLPT'), 'JLPT_LEARNING_LOG');
+  assert.equal(getSyncFlowTypeForCategory('TEACHER_ATTENDANCE', 'KAIWA'), 'TEACHER_ATTENDANCE');
 });
 
 test('sync tabs hide categories without sources and reset unavailable selections', () => {

@@ -5,7 +5,10 @@ import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
-import { DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType } from '../utils/sync-source-tabs';
+import {
+  DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs,
+  isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory,
+} from '../utils/sync-source-tabs';
 import {
   CreateGoogleSheetSyncConfigDTO,
   GoogleSheetSyncConfig,
@@ -31,34 +34,27 @@ export interface SyncConfigModalProps {
 }
 
 const FLOW_OPTIONS: Array<{
-  value: SyncFlowType;
-  label: string;
+  value: SyncSourceCategory;
   subtitle: string;
 }> = [
   {
     value: 'STUDENT_MASTER',
-    label: '1. Dữ liệu học viên & Chăm sóc',
-    subtitle:
-      'Đồng bộ hồ sơ học viên, lớp học & chăm sóc từ Nguồn tổng JLPT, Nguồn tổng Kaiwa hoặc 1.Chăm sóc',
+    subtitle: 'Nhập hồ sơ và ghi danh lần đầu từ file nguồn tổng',
   },
   {
-    value: 'JLPT_CARE',
-    label: 'Nội dung chăm sóc JLPT',
-    subtitle: 'Cập nhật nội dung chăm sóc ở cột Y–AZ của các ghi danh JLPT đã có',
+    value: 'CARE',
+    subtitle: 'Cập nhật nội dung chăm sóc cho học viên đã có ghi danh trên Web',
   },
   {
     value: 'CSKH_ATTENDANCE',
-    label: '2. Điểm danh CVHT (Chấm buổi)',
     subtitle: 'Đồng bộ bảng chấm buổi của CSKH (Chấm buổi JLPT / 3.Chấm buổi Kaiwa)',
   },
   {
     value: 'TEACHER_ATTENDANCE',
-    label: '3. Điểm danh Giáo viên',
     subtitle: 'Đồng bộ từ file theo dõi của từng giáo viên',
   },
   {
     value: 'STUDY_REPORT',
-    label: '4. Báo cáo học tập (Theo HV / Lớp)',
     subtitle:
       'Đồng bộ Chuyên cần HV JLPT (khớp hàng loạt Lớp + Tên) hoặc Báo cáo học tập Kaiwa',
   },
@@ -109,9 +105,11 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 }) => {
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const flowSelectorId = React.useId();
 
-  const [flowType, setFlowType] = useState<SyncFlowType>('STUDENT_MASTER');
+  const [category, setCategory] = useState<SyncSourceCategory>('STUDENT_MASTER');
   const [programType, setProgramType] = useState<'JLPT' | 'KAIWA'>('JLPT');
+  const flowType = getSyncFlowTypeForCategory(category, programType);
   const [name, setName] = useState('');
   const [sourceType, setSourceType] = useState<SyncSourceType>('GOOGLE_SHEET');
   const [spreadsheetUrl, setSpreadsheetUrl] = useState('');
@@ -163,7 +161,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         editingConfig.source_type ||
         (editingConfig.spreadsheet_url?.trim() ? 'GOOGLE_SHEET' : 'LOCAL_FILE');
 
-      setFlowType(resolveSyncFlowType(resolvedFlow, resolvedProgram));
+      const effectiveFlow = resolveSyncFlowType(resolvedFlow, resolvedProgram);
+      const resolvedCategory = getSyncSourceCategory(editingConfig, effectiveFlow);
+      const isKaiwaCare = resolvedCategory === 'CARE' && resolvedProgram === 'KAIWA';
+      setCategory(resolvedCategory);
       setProgramType(resolvedProgram);
       setName(editingConfig.name || '');
       setSourceType(resolvedSource);
@@ -171,11 +172,11 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setLocalFilePath(editingConfig.local_file_path || '');
       setSelectedFile(null);
       setSheetName(
-        editingConfig.sheet_name || getDefaultSheetName(resolvedFlow, resolvedProgram)
+        editingConfig.sheet_name || (isKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(effectiveFlow, resolvedProgram))
       );
       setSettingSheetName(editingConfig.setting_sheet_name || DEFAULT_JLPT_SETTING_TAB);
       setHeaderRow(
-        editingConfig.header_row || getDefaultHeaderRow(resolvedFlow, resolvedProgram)
+        editingConfig.header_row || (isKaiwaCare ? 3 : getDefaultHeaderRow(effectiveFlow, resolvedProgram))
       );
       setEnabled(resolvedSource === 'GOOGLE_SHEET' ? Boolean(editingConfig.enabled) : false);
       setSyncIntervalMinutes(editingConfig.sync_interval_minutes || 30);
@@ -206,7 +207,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         editingConfig.target_class_code || fc?.classCodes?.[0] || ''
       );
     } else {
-      setFlowType('STUDY_REPORT');
+      setCategory('STUDY_REPORT');
       setProgramType('JLPT');
       setName('');
       setSourceType('GOOGLE_SHEET');
@@ -230,20 +231,17 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   }, [isOpen, editingConfig]);
 
   const handleFlowOrProgramChange = (
-    selectedFlow: SyncFlowType,
+    selectedCategory: SyncSourceCategory,
     selectedProgram: 'JLPT' | 'KAIWA'
   ) => {
-    const nextProgram = selectedFlow === 'JLPT_CARE' ? 'JLPT'
-      : selectedFlow === 'TEACHER_ATTENDANCE' && !isAdmin ? 'KAIWA' : selectedProgram;
-    const nextFlow = resolveSyncFlowType(selectedFlow, nextProgram);
-    setFlowType(nextFlow);
+    const nextProgram = selectedCategory === 'TEACHER_ATTENDANCE' && !isAdmin ? 'KAIWA' : selectedProgram;
+    const nextFlow = getSyncFlowTypeForCategory(selectedCategory, nextProgram);
+    setCategory(selectedCategory);
     setProgramType(nextProgram);
-    if (nextFlow === 'STUDY_REPORT' && nextProgram === 'JLPT') {
-      setSheetName('Chuyên cần HV');
-      setHeaderRow(4);
-    } else if (!editingConfig || nextFlow !== flowType) {
-      setSheetName(getDefaultSheetName(nextFlow, nextProgram));
-      setHeaderRow(getDefaultHeaderRow(nextFlow, nextProgram));
+    if (selectedCategory !== category || nextProgram !== programType) {
+      const isNextKaiwaCare = selectedCategory === 'CARE' && nextProgram === 'KAIWA';
+      setSheetName(isNextKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(nextFlow, nextProgram));
+      setHeaderRow(isNextKaiwaCare ? 3 : getDefaultHeaderRow(nextFlow, nextProgram));
     }
     if (!editingConfig) {
       setSourceStatuses(
@@ -283,13 +281,20 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
   const urlValid =
     sourceType !== 'GOOGLE_SHEET' || isValidGoogleSheetUrl(spreadsheetUrl);
-  const displayedFlowType = flowType === 'JLPT_LEARNING_LOG' ? 'TEACHER_ATTENDANCE' : flowType;
-  const isJlptStudentMaster = flowType === 'STUDENT_MASTER' && programType === 'JLPT';
+  const isStudentMaster = category === 'STUDENT_MASTER';
+  const isJlptStudentMaster = isStudentMaster && programType === 'JLPT';
+  const isKaiwaCare = category === 'CARE' && programType === 'KAIWA';
+  const defaultSheetName = isKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(flowType, programType);
+  const effectiveSheetName = isKaiwaCare ? defaultSheetName : sheetName.trim() || defaultSheetName;
   const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
-    sheetName: sheetName.trim() || getDefaultSheetName(flowType, programType) });
-  const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName, settingSheetName, syncYear });
+    sheetName: effectiveSheetName });
+  const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName: effectiveSheetName, settingSheetName, syncYear });
 
   const handleSubmit = async () => {
+    if (isStudentMaster && programType === 'KAIWA' && effectiveSheetName === '1.Chăm sóc') {
+      toast.error('Chọn loại luồng Nội dung chăm sóc để dùng tab 1.Chăm sóc');
+      return;
+    }
     if (flowType === 'JLPT_LEARNING_LOG' && programType !== 'JLPT') {
       toast.error('NKHT chỉ áp dụng cho JLPT');
       return;
@@ -323,7 +328,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     }
 
     const filterConfig: SyncFilterConfig = {};
-    if (flowType === 'STUDENT_MASTER') {
+    if (isStudentMaster) {
       filterConfig.sourceStatuses = sourceStatuses;
       filterConfig.enrollmentStatuses = enrollmentStatuses;
     } else if (
@@ -343,8 +348,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
     const resolvedName =
       name.trim() ||
-      (flowType === 'JLPT_CARE'
-        ? 'Nội dung chăm sóc JLPT'
+      (category === 'CARE'
+        ? `Nội dung chăm sóc ${programType === 'KAIWA' ? 'Kaiwa' : 'JLPT'}`
         : flowType === 'STUDY_REPORT'
         ? `Báo cáo học tập ${programType} - ${
             targetStudentName.trim() ||
@@ -368,7 +373,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       local_file_path:
         sourceType === 'LOCAL_FILE' ? localFilePath.trim() : null,
       sheet_name: flowType === 'JLPT_LEARNING_LOG' ? `${syncYear} スケジュール`
-        : sheetName.trim() || getDefaultSheetName(flowType, programType),
+        : effectiveSheetName,
       setting_sheet_name: isJlptStudentMaster
         ? settingSheetName.trim() || DEFAULT_JLPT_SETTING_TAB
         : null,
@@ -466,15 +471,16 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         {/* 1. Chọn Loại luồng & Chương trình */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
+            <label htmlFor={flowSelectorId} className="block text-xs font-bold text-text-primary mb-1.5">
               Loại luồng dữ liệu <span className="text-rose-500">*</span>
             </label>
             <select
-              value={displayedFlowType}
+              id={flowSelectorId}
+              value={category}
               disabled={Boolean(isSystemMaster)}
               onChange={(e) =>
                 handleFlowOrProgramChange(
-                  e.target.value as SyncFlowType,
+                  e.target.value as SyncSourceCategory,
                   programType
                 )
               }
@@ -482,14 +488,14 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
             >
               {FLOW_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {SYNC_SOURCE_CATEGORY_LABELS[opt.value]}
                 </option>
               ))}
             </select>
             <p className="text-[11px] text-slate-500 mt-1">
               {flowType === 'JLPT_LEARNING_LOG'
                 ? 'Đọc điểm danh và kết quả học tập từ các tab NKHT của cùng file giáo viên JLPT'
-                : FLOW_OPTIONS.find((f) => f.value === displayedFlowType)?.subtitle}
+                : FLOW_OPTIONS.find((f) => f.value === category)?.subtitle}
             </p>
           </div>
 
@@ -504,9 +510,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   <button
                     key={prog}
                     type="button"
-                    disabled={Boolean(isSystemMaster) || (flowType === 'JLPT_CARE' && prog === 'KAIWA') ||
-                      (displayedFlowType === 'TEACHER_ATTENDANCE' && prog === 'JLPT' && !isAdmin)}
-                    onClick={() => handleFlowOrProgramChange(displayedFlowType, prog)}
+                    disabled={Boolean(isSystemMaster) || (category === 'TEACHER_ATTENDANCE' && prog === 'JLPT' && !isAdmin)}
+                    onClick={() => handleFlowOrProgramChange(category, prog)}
                     className={`h-9 rounded-xl border font-bold text-xs transition-all cursor-pointer disabled:opacity-60 ${
                       active
                         ? prog === 'JLPT'
@@ -706,9 +711,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                     <div className={isJlptStudentMaster ? 'min-w-0' : 'min-w-0 sm:col-span-2'}>
                       <Input
                         label={flowType === 'TEACHER_ATTENDANCE' ? 'Tab lịch dạy' : 'Tab dữ liệu'}
-                        value={sheetName}
+                        value={isKaiwaCare ? effectiveSheetName : sheetName}
+                        readOnly={isKaiwaCare}
                         onChange={(e) => setSheetName(e.target.value)}
-                        placeholder={getDefaultSheetName(flowType, programType)}
+                        placeholder={defaultSheetName}
                       />
                     </div>
                     {isJlptStudentMaster && (
@@ -732,64 +738,17 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                     <p className="text-xs text-text-secondary">Đọc thêm tab {sourceTabs[1]} để lấy danh sách học viên nếu có.</p>
                   )}
                   {isJlptStudentMaster && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–X.</p>}
+                  {isStudentMaster && programType === 'KAIWA' && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–X và AE–AH.</p>}
+                  {isKaiwaCare && <p className="text-xs text-text-secondary">Tab 1.Chăm sóc khớp theo ID ở cột A và đọc nội dung chăm sóc từ AI, AK–BD, BF, BH.</p>}
                   {flowType === 'JLPT_CARE' && <p className="text-xs text-text-secondary">Cột Y–AZ dùng để cập nhật chăm sóc. Các cột định danh trong A–X dùng để khớp ghi danh.</p>}
                 </>
               )}
             </fieldset>
           )}
 
-          {/* Nút chọn nhanh mẫu Sheet cho STUDENT_MASTER + KAIWA */}
-          {flowType === 'STUDENT_MASTER' && programType === 'KAIWA' && (
-            <div className="pt-2 border-t border-border/80 space-y-2">
-              <div className="text-[11px] font-bold text-text-secondary">
-                Chọn nhanh mẫu Sheet Kaiwa:
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSheetName('Tổng');
-                    setHeaderRow(2);
-                  }}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    sheetName.trim() === 'Tổng' && headerRow === 2
-                      ? 'bg-indigo-50 border-indigo-400 text-indigo-900 shadow-2xs'
-                      : 'bg-surface border-border text-text-secondary hover:bg-surface-subtle'
-                  }`}
-                >
-                  <div className="font-bold text-xs">
-                    Sheet &quot;Tổng&quot; (Dòng tiêu đề 2 — Hồ sơ &amp; Lớp học A..AH + BF,BG,BJ,BY)
-                  </div>
-                  <div className="text-[11px] text-text-muted mt-0.5">
-                    Đồng bộ mới &amp; cập nhật Hồ sơ học viên, Gói học, Lớp học
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSheetName('1.Chăm sóc');
-                    setHeaderRow(3);
-                  }}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    sheetName.trim() === '1.Chăm sóc' && headerRow === 3
-                      ? 'bg-fuchsia-50 border-fuchsia-400 text-fuchsia-900 shadow-2xs'
-                      : 'bg-surface border-border text-text-secondary hover:bg-surface-subtle'
-                  }`}
-                >
-                  <div className="font-bold text-xs">
-                    Sheet &quot;1.Chăm sóc&quot; (Dòng tiêu đề 3 — Báo cáo &amp; Chăm sóc AI..BH theo ID)
-                  </div>
-                  <div className="text-[11px] text-text-muted mt-0.5">
-                    Chỉ cập nhật cột Báo cáo &amp; Chăm sóc (AI..BH) khi khớp ID học viên
-                  </div>
-                </button>
-              </div>
-            </div>
-          )}
         </div>
 
-        {flowType !== 'JLPT_CARE' && <details className="data-advanced">
+        {category !== 'CARE' && <details className="data-advanced">
           <summary>Phạm vi dữ liệu & tùy chọn nâng cao</summary>
           <div>
         {/* 3. Khối Cấu Hình Lọc Trước Khi Đồng Bộ (Dynamic Filter Section) */}
@@ -804,7 +763,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           </div>
 
           {/* LUỒNG 1: STUDENT_MASTER -> Ẩn hoàn toàn trường Năm */}
-          {flowType === 'STUDENT_MASTER' && (
+          {isStudentMaster && (
             <div className="space-y-4">
               <div>
                 <div className="flex items-center justify-between mb-2">

@@ -140,3 +140,4 @@
 
 - [x] Lớp học/Điểm danh, Học viên của tôi và Đối soát điểm danh mặc định Kaiwa và cho phép chọn JLPT. Đổi chương trình đưa bảng về trang đầu. Xóa các bộ lọc bổ sung giữ chương trình đang chọn.
 - [x] Danh sách lớp lọc trước phân trang theo `Class.program_type` trong phạm vi quyền hiện có.
+- [x] API danh sách và chi tiết trả `Class.program_type` để trang Điểm danh của giáo viên hiển thị đúng lớp đã phân công.

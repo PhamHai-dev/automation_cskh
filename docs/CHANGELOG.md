@@ -1,5 +1,14 @@
 # Project Changelog
 
+## 2026-12-04 — Chương trình lớp ở Điểm danh giáo viên
+
+- Sửa dữ liệu lớp trả về cho trang Điểm danh. Đồng bộ nguồn tổng tạo lớp theo chương trình của nguồn và báo lỗi khi ghép với lớp sai chương trình hoặc khớp nhiều lớp.
+
+## 2026-12-03 — Đồng bộ lần đầu từ nguồn Học viên tổng
+
+- Nguồn tổng Kaiwa/JLPT giữ các trường đã đồng bộ trên Web. Ghi danh mới được nhận theo mã học viên, chương trình, gói học và ngày đóng phí.
+- Dropdown Loại luồng dữ liệu dùng cùng nhãn với cột Phân loại. Hai chương trình dùng chung lựa chọn **Nội dung chăm sóc**.
+
 ## 2026-12-03 — Đồng bộ điểm danh và nhật ký từ file giáo viên JLPT
 
 - Nguồn Điểm danh giáo viên JLPT đã lưu dùng file hiện tại để đọc `Info`, lịch năm và `NKHT N2–N5`. Xem trước và xác nhận điểm danh, ghi chú và tiêu chí học tập trong cùng phiên.

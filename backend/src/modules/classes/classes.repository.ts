@@ -587,6 +587,7 @@ export class ClassesRepository {
       ...(isPaginated ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
       select: {
         ...LEGACY_CLASS_SCALAR_SELECT,
+        program_type: true,
         class_teachers: {
           include: { teacher: true },
         },
@@ -834,6 +835,7 @@ export class ClassesRepository {
       where: { id },
       select: {
         ...LEGACY_CLASS_SCALAR_SELECT,
+        program_type: true,
         class_teachers: {
           include: {
             teacher: {

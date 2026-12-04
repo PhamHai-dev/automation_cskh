@@ -1060,7 +1060,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/preview:
     post:
       summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
-      description: JLPT teacher sources preview attendance and learning criteria together from the NKHT tabs, Info and the configured year schedule. JLPT student master reads columns A through X and looks up course session counts in Setting. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
+      description: JLPT teacher sources preview attendance and learning criteria together from the NKHT tabs, Info and the configured year schedule. JLPT student master reads columns A through X and looks up course session counts in Setting. Student master counts previously synchronized enrollments as unchanged and matches registrations by student external ID, program, package and payment date. For rows eligible to be written, a matching class with a different program or multiple matching classes yields an INVALID item. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1081,7 +1081,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/commit:
     post:
       summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
-      description: Student master sync preserves JLPT care data. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
+      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New classes use the source program, and any class match is checked again in the write transaction. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1102,6 +1102,26 @@ paths:
         '400': { description: Invalid selection }
         '403': { description: ADMIN required for NKHT }
         '409': { description: Expired or mismatched actor/config/source/target snapshot; preview again }
+
+  /api/v1/imports/sheet-sync/configs/{code}/sync:
+    post:
+      summary: Run a configured sheet sync directly
+      description: Student master applies source-owned data once per student profile and enrollment. forceFullSync leaves this rule in effect. JLPT_CARE and JLPT_LEARNING_LOG use preview and commit.
+      tags: [Imports]
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                forceFullSync: { type: boolean }
+                limit: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: Sync summary with created, updated, unchanged and failed counts }
+        '403': { description: Role or scope denied }
+        '409': { description: The source requires preview and commit }
 
   /api/v1/imports/sheet-sync/history:
     get:

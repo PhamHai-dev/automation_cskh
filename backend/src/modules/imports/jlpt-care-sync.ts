@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
 import type { NormalizedSheetRow } from './sheet-sync.parser';
+import { studentMasterKey } from './student-master-sync';
 
 export const JLPT_CARE_ENROLLMENT_INCLUDE = {
   student: { select: { external_id: true, deleted_at: true } },
@@ -42,6 +43,9 @@ export function matchJlptCareEnrollment(row: NormalizedSheetRow, candidates: Jlp
   if (!row.externalId) return undefined;
   const eligible = candidates.filter(enrollment => enrollment.program_type === 'JLPT' &&
     enrollment.student.external_id === row.externalId && enrollment.student.deleted_at === null);
+  const masterKey = studentMasterKey(row);
+  const matchingMaster = eligible.find(enrollment => enrollment.external_sync_key === masterKey);
+  if (matchingMaster) return matchingMaster;
   const exact = eligible.filter(enrollment => enrollment.external_sync_key === row.syncKey);
   if (exact.length > 0) return exact.length === 1 ? exact[0] : undefined;
 

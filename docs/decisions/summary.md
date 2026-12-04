@@ -84,3 +84,8 @@ User xác nhận giữ đúng plan: đồng bộ các mục hợp lệ đã ch�
 
 - Dữ liệu học viên JLPT lấy cột `A:X` của `Data JLPT_Inhouse` và tra số buổi theo mã khóa trong `Setting`. Nội dung chăm sóc JLPT là luồng riêng lấy `Y:AZ`, dùng cột định danh để khớp ghi danh JLPT hiện có. Chăm sóc Kaiwa giữ nguồn `1.Chăm sóc` theo xác nhận của người dùng.
 - Chỉ hai nguồn tổng học viên JLPT/Kaiwa có link Google Sheets mới được bật chạy theo lịch. Các nguồn khác, gồm NKHT, chạy thủ công.
+
+## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03
+
+- Khóa các trường do file tổng quản lý sau lần đồng bộ đầu, áp dụng ngay cho hồ sơ và ghi danh đã có dấu vết đồng bộ nguồn tổng. Hồ sơ tạo trên Web vẫn được đồng bộ lần đầu nếu chưa có dấu vết đó.
+- Mã học viên, chương trình, gói học và ngày đóng phí xác định ghi danh. Khi đồng bộ ghi danh mới của học viên đã đồng bộ, giữ thông tin cá nhân hiện tại trên Web.

@@ -30,6 +30,7 @@ Nhóm query chính:
 Quy tắc chương trình:
 
 - `program_type` lọc theo `Class.program_type`, kể cả lớp chưa có học viên.
+- Mỗi dòng lớp trong danh sách trả `program_type` của chính lớp để trang Điểm danh dùng cùng giá trị với bộ lọc API.
 - `JLPT` là giá trị chuẩn trong code và response.
 - API tạm nhận `JNPT` như alias tương thích ngược rồi chuẩn hóa thành `JLPT`.
 - `course_level` chỉ có nguồn độc lập ở Kaiwa; JLPT lọc bằng mã khóa học, gói và lớp.

@@ -1,5 +1,13 @@
 # Project Status
 
+## Hiển thị lớp ở Điểm danh giáo viên — 2026-12-04
+
+- Danh sách lớp trả chương trình của lớp. Đồng bộ nguồn tổng ghi đúng chương trình khi tạo lớp và báo lỗi theo dòng nếu lớp đích khác chương trình hoặc không xác định được duy nhất.
+
+## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03
+
+- Hồ sơ và ghi danh đã đồng bộ từ nguồn tổng được bỏ qua ở các lần sau. Ghi danh mới của học viên cũ giữ thông tin cá nhân trên Web. Dropdown cấu hình dùng cùng nhãn với danh sách nguồn.
+
 ## Đồng bộ file giáo viên JLPT — 2026-12-03
 
 - Nguồn điểm danh GV JLPT đọc cả điểm danh cá nhân và nhật ký học tập từ một workbook. Nguồn xuất hiện trong tab **Điểm danh GV** cùng các nguồn GV Kaiwa.

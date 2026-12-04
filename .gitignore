@@ -16,6 +16,7 @@ backend/uploads/
 backend/scratch-*.js
 src_code_ZaloCRM_tham_khao/
 backups/
+/docs/data/backup_csdl.sql
 .claude/
 
 

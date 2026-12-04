@@ -140,6 +140,9 @@ Xuất file Excel dữ liệu thực tế đang có trong hệ thống để đ�
 
 - Chạy tự động chỉ áp dụng cho hai cấu hình nguồn tổng học viên `JLPT` và `KAIWA` thuộc luồng `STUDENT_MASTER`, có link Google Sheets hợp lệ. Nguồn Excel và mọi cấu hình còn lại dùng chế độ thủ công. API cập nhật trả `400` khi bật `enabled` cho nguồn chỉ chạy thủ công. API tạo nguồn mới, dán link hàng loạt và tự phát hiện báo cáo mặc định lưu các nguồn đó với `enabled=false`.
 - Nguồn tổng học viên JLPT đọc cột `A:X` của `Data JLPT_Inhouse` và tra số buổi theo mã khóa trong `Setting`. Preview và lần chạy không ghi các trường chăm sóc của học viên.
+- Nguồn tổng tạo lớp theo chương trình của dòng nguồn. Hệ thống ưu tiên khớp mã lớp rồi mới khớp tên. Với dòng đủ điều kiện ghi, nếu lớp khớp khác chương trình hoặc có nhiều lớp khớp, bản xem trước đánh dấu `INVALID`. Bước ghi kiểm tra lại trong transaction và ghi lỗi theo dòng khi gặp xung đột.
+- Nguồn Học viên tổng Kaiwa và JLPT ghi lần đầu các trường do file tổng quản lý. Hồ sơ và ghi danh đã từng đồng bộ được giữ nguyên ở các lần chạy sau, kể cả `/sync` với `forceFullSync`, xác nhận từ bản xem trước cũ và chạy theo lịch. Hồ sơ Web chưa từng đồng bộ vẫn được nhận dữ liệu lần đầu.
+- Ghi danh được nhận diện bằng mã học viên, chương trình, gói học và ngày đóng phí. Ghi danh mới của học viên đã đồng bộ giữ thông tin cá nhân trên Web. Dòng trùng bộ nhận diện được tính một lần. Nếu thiếu ngày và hệ thống không phân biệt được các ghi danh cùng gói, dòng cần bổ sung ngày trước khi xác nhận.
 - `JLPT_CARE` là luồng thủ công riêng. Nguồn mặc định đọc `Y:AZ` của `Data JLPT_Inhouse` và dùng các cột định danh trong `A:X` để khớp đúng một ghi danh JLPT hiện có. Preview áp dụng phạm vi ADMIN, MANAGE và CS. Xác nhận và hoàn tác dành cho ADMIN hoặc MANAGE trong phạm vi được giao. Chỉ cập nhật ô có giá trị. Luồng Kaiwa vẫn dùng tab `1.Chăm sóc`.
 
 `GET /api/v1/imports/sheet-sync/history`

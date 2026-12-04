@@ -2,9 +2,22 @@ import type { GoogleSheetSyncConfig, SyncFlowType } from '../types/imports.types
 
 export type SyncSourceCategory = Exclude<SyncFlowType, 'JLPT_CARE' | 'JLPT_LEARNING_LOG'> | 'CARE';
 
+export const SYNC_SOURCE_CATEGORY_LABELS: Record<SyncSourceCategory, string> = {
+  STUDENT_MASTER: 'Học viên tổng',
+  CARE: 'Nội dung chăm sóc',
+  CSKH_ATTENDANCE: 'Điểm danh CVHT',
+  TEACHER_ATTENDANCE: 'Điểm danh GV',
+  STUDY_REPORT: 'Báo cáo học tập',
+};
+
 export function resolveSyncFlowType(flowType: SyncFlowType, programType: string): SyncFlowType {
   return flowType === 'TEACHER_ATTENDANCE' && programType?.toUpperCase() === 'JLPT'
     ? 'JLPT_LEARNING_LOG' : flowType;
+}
+
+export function getSyncFlowTypeForCategory(category: SyncSourceCategory, programType: 'JLPT' | 'KAIWA'): SyncFlowType {
+  if (category === 'CARE') return programType === 'JLPT' ? 'JLPT_CARE' : 'STUDENT_MASTER';
+  return resolveSyncFlowType(category, programType);
 }
 
 export function getSyncSourceCategory(

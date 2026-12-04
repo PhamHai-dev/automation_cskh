@@ -2,7 +2,7 @@ import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { importsApi } from '../api/imports.api';
-import { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType, type SyncSourceCategory } from '../utils/sync-source-tabs';
+import { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory } from '../utils/sync-source-tabs';
 import {
   CsUserOption,
   GoogleSheetSyncConfig,
@@ -50,11 +50,11 @@ type CategoryFilter = 'ALL' | SyncSourceCategory;
 
 const SOURCE_CATEGORIES = {
   ALL: { label: 'Tất cả nguồn', icon: <FileSpreadsheet className="w-4 h-4" /> },
-  STUDENT_MASTER: { label: 'Học viên tổng', icon: <Users className="w-4 h-4" /> },
-  CARE: { label: 'Nội dung chăm sóc', icon: <FileText className="w-4 h-4" /> },
-  CSKH_ATTENDANCE: { label: 'Điểm danh CVHT', icon: <ClipboardCheck className="w-4 h-4" /> },
-  TEACHER_ATTENDANCE: { label: 'Điểm danh GV', icon: <CalendarCheck className="w-4 h-4" /> },
-  STUDY_REPORT: { label: 'Báo cáo học tập', icon: <FileText className="w-4 h-4" /> },
+  STUDENT_MASTER: { label: SYNC_SOURCE_CATEGORY_LABELS.STUDENT_MASTER, icon: <Users className="w-4 h-4" /> },
+  CARE: { label: SYNC_SOURCE_CATEGORY_LABELS.CARE, icon: <FileText className="w-4 h-4" /> },
+  CSKH_ATTENDANCE: { label: SYNC_SOURCE_CATEGORY_LABELS.CSKH_ATTENDANCE, icon: <ClipboardCheck className="w-4 h-4" /> },
+  TEACHER_ATTENDANCE: { label: SYNC_SOURCE_CATEGORY_LABELS.TEACHER_ATTENDANCE, icon: <CalendarCheck className="w-4 h-4" /> },
+  STUDY_REPORT: { label: SYNC_SOURCE_CATEGORY_LABELS.STUDY_REPORT, icon: <FileText className="w-4 h-4" /> },
 } satisfies Record<CategoryFilter, { label: string; icon: React.ReactNode }>;
 
 const CATEGORY_FILTERS = Object.keys(SOURCE_CATEGORIES) as CategoryFilter[];
@@ -124,7 +124,7 @@ const renderColumnScopeBadge = (cfg: GoogleSheetSyncConfig): React.ReactNode => 
   ) {
     return (
       <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-800 border border-indigo-200 font-semibold text-[10px]">
-        Hồ sơ A..AH + BF,BG,BJ,BY
+        Hồ sơ A–X và AE–AH
       </span>
     );
   }

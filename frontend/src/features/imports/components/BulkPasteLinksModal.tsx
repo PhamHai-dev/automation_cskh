@@ -3,6 +3,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
+import { SYNC_SOURCE_CATEGORY_LABELS } from '../utils/sync-source-tabs';
 import {
   BulkPasteLinkItemResult,
   BulkPasteLinksResponse,
@@ -342,16 +343,16 @@ export const BulkPasteLinksModal: React.FC<BulkPasteLinksModalProps> = ({
               className="w-full h-9 rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-text-primary"
             >
               <option value="STUDY_REPORT">
-                4. Báo cáo học tập (JLPT &amp; Kaiwa)
+                {SYNC_SOURCE_CATEGORY_LABELS.STUDY_REPORT}
               </option>
               <option value="TEACHER_ATTENDANCE">
-                3. Điểm danh Giáo viên
+                {SYNC_SOURCE_CATEGORY_LABELS.TEACHER_ATTENDANCE}
               </option>
               <option value="CSKH_ATTENDANCE">
-                2. Điểm danh CVHT (Chấm buổi)
+                {SYNC_SOURCE_CATEGORY_LABELS.CSKH_ATTENDANCE}
               </option>
               <option value="STUDENT_MASTER">
-                1. Dữ liệu học viên (File nguồn tổng)
+                {SYNC_SOURCE_CATEGORY_LABELS.STUDENT_MASTER}
               </option>
             </select>
           </div>

@@ -1,5 +1,12 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03
+
+- Dùng dấu vết từ ghi danh đã đồng bộ để giữ các trường nguồn tổng của hồ sơ và ghi danh Kaiwa/JLPT. Mỗi lần ghi hồ sơ, ghi danh và trạng thái dòng nằm trong cùng transaction. Bản xem trước và bước ghi cùng khớp theo mã học viên, chương trình, gói và ngày đóng phí.
+- Lớp mới dùng chương trình của nguồn tổng. Dòng khớp lớp khác chương trình hoặc khớp nhiều lớp hiện lỗi ở bản xem trước và được kiểm tra lại khi ghi.
+- Dropdown cấu hình dùng cùng phân loại với danh sách nguồn và chọn luồng theo chương trình, gồm **Nội dung chăm sóc** cho Kaiwa/JLPT và **Điểm danh GV** cho file giáo viên JLPT.
+- 13 kiểm thử tích hợp với MySQL cô lập và 84 kiểm thử frontend đạt. Kiểm tra dropdown và thao tác lưu nguồn chăm sóc Kaiwa với API giả lập ở 390, 768 và 1440 px đạt. OpenAPI đọc được. Lint dừng vì backend thiếu ESLint và frontend thiếu cấu hình ESLint.
+
 ## Đồng bộ file giáo viên JLPT — 2026-12-03
 
 - Gộp cấu hình và phân loại hiển thị vào **Điểm danh GV**. Nguồn GV JLPT đã lưu được chuyển sang bộ đọc NKHT khi nạp cấu hình, giữ file, mã nguồn, năm và phạm vi. Điểm danh GV Kaiwa dùng parser lịch dạy hiện tại.

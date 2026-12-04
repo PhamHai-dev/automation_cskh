@@ -1,4 +1,5 @@
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -272,7 +273,7 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
       expect(res.body.data.sync_interval_minutes).toBe(15);
     });
 
-    it('should sync JLPT and KAIWA rows and skip unchanged rows on second run (SHA-256 Row Hash Diffing)', async () => {
+    it('imports JLPT and KAIWA master rows once and skips them on the next run', async () => {
       const fixtureDir = fs.mkdtempSync(path.join(process.cwd(), 'sheet-sync-fixture-'));
       const files: string[] = [];
       try {
@@ -328,6 +329,181 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
       } finally {
         for (const file of files) fs.unlinkSync(file);
         fs.rmdirSync(fixtureDir);
+      }
+    }, 60000);
+
+    it('creates JLPT classes for teacher attendance and rejects master rows with a different class program', async () => {
+      const source = '/api/v1/imports/sheet-sync/configs/JLPT';
+      const authorization = `Bearer ${adminToken}`;
+      const suffix = randomUUID().slice(0, 8);
+      const classCodes = ['NEW', 'WRONG', 'LATE'].map(kind => `CLASS-${kind}-${suffix}`);
+      const studentIds = ['NEW', 'WRONG', 'LATE'].map(kind => `HV-${kind}-${suffix}`);
+      const teacherCode = `GV-${suffix}`;
+      const teacher = await prisma.user.create({ data: {
+        email: `${teacherCode}@example.com`, name: teacherCode, password_hash: 'dummy', roles: ['TEACHER'],
+      } });
+      await prisma.teacher.create({ data: { code: teacherCode, name: teacherCode, user_id: teacher.id } });
+      const wrongClass = (code: string) => prisma.class.create({ data: {
+        class_code: code, class_name: code, program_type: 'KAIWA', model_type: 'ONE_TO_ONE', attendance_source: 'LEARNING_SYSTEM',
+      } });
+      await wrongClass(classCodes[1]);
+
+      const workbook = new ExcelJS.Workbook();
+      const tab = workbook.addWorksheet('Data JLPT_Inhouse');
+      for (const [index, classCode] of classCodes.entries()) {
+        const row = tab.getRow(index + 3);
+        row.getCell(1).value = studentIds[index];
+        row.getCell(4).value = new Date('2026-01-10');
+        row.getCell(5).value = `Học viên ${index + 1}`;
+        row.getCell(10).value = `PKG-${suffix}`;
+        row.getCell(22).value = teacherCode;
+        row.getCell(23).value = classCode;
+      }
+      const workbookSource = jest.spyOn(SheetSyncService.prototype as any, 'loadWorkbookBuffer')
+        .mockResolvedValue({ buffer: Buffer.from(await workbook.xlsx.writeBuffer()), sourceLabel: 'class-program-fixture' });
+      try {
+        const configResponse = await request(app).put(source).set('Authorization', authorization).send({
+          source_type: 'GOOGLE_SHEET', spreadsheet_url: 'https://docs.google.com/spreadsheets/d/class-program/edit',
+          enabled: true, default_cs_id: cvht01Id, filter_config: {},
+        });
+        expect(configResponse.status).toBe(200);
+
+        const preview = await request(app).post(`${source}/preview`).set('Authorization', authorization).send({});
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.summary).toMatchObject({ createCount: 2, invalidCount: 1 });
+        const { previewToken, items } = preview.body.data;
+        expect(items).toContainEqual(expect.objectContaining({
+          externalId: studentIds[1], action: 'INVALID', defaultSelected: false,
+          errors: [expect.stringContaining('khác chương trình JLPT')],
+        }));
+
+        await wrongClass(classCodes[2]);
+        const committed = await request(app).post(`${source}/commit`).set('Authorization', authorization).send({
+          previewToken, selectedItemKeys: items.map((item: { itemKey: string }) => item.itemKey),
+        });
+        expect(committed.status).toBe(200);
+        expect(committed.body.data.summary).toMatchObject({ createdCount: 1, failedCount: 2 });
+        const roster = await prisma.enrollmentClass.findMany({
+          where: { class: { class_code: { in: classCodes } } },
+          select: { class: { select: { class_code: true, program_type: true } } },
+        });
+        expect(roster).toEqual([{ class: { class_code: classCodes[0], program_type: 'JLPT' } }]);
+        expect(await prisma.student.count({ where: { external_id: { in: studentIds.slice(1) } } })).toBe(0);
+
+        const teacherAuthorization = `Bearer ${signTestToken(teacher.id, ['TEACHER'])}`;
+        const jlpt = await request(app).get('/api/v1/classes').query({ page: 1, program_type: 'JLPT' })
+          .set('Authorization', teacherAuthorization);
+        expect(jlpt.status).toBe(200);
+        expect(jlpt.body.meta.total).toBe(1);
+        expect(jlpt.body.data).toEqual([expect.objectContaining({
+          class_code: classCodes[0], program_type: 'JLPT',
+          enrollment_classes: [expect.objectContaining({ enrollment: expect.objectContaining({ external_id: studentIds[0] }) })],
+        })]);
+        const kaiwa = await request(app).get('/api/v1/classes').query({ page: 1, program_type: 'KAIWA' })
+          .set('Authorization', teacherAuthorization);
+        expect(kaiwa.status).toBe(200);
+        expect(kaiwa.body.meta.total).toBe(0);
+
+        const scheduled = await new SheetSyncService().syncConfigByCode('JLPT', { triggerType: 'AUTO' });
+        expect(scheduled).toMatchObject({ unchangedRows: 1, createdCount: 0, failedCount: 2 });
+        const failures = await prisma.googleSheetSyncRunItem.findMany({
+          where: { run_id: scheduled.runId, status: 'FAILED' }, select: { external_id: true, error_message: true },
+        });
+        expect(failures).toHaveLength(2);
+        expect(failures).toEqual(expect.arrayContaining(studentIds.slice(1).map(external_id => ({
+          external_id, error_message: expect.stringContaining('khác chương trình JLPT'),
+        }))));
+      } finally {
+        workbookSource.mockRestore();
+      }
+    });
+
+    it('locks existing master data across preview, stale commit, forced sync and scheduled sync, while allowing a new enrollment', async () => {
+      const root = '/api/v1/imports/sheet-sync/configs/JLPT';
+      const auth = `Bearer ${adminToken}`;
+      const studentId = 'MASTER-ONCE-01';
+      const legacyId = 'MASTER-ONCE-LEGACY';
+      const pkg = await prisma.package.create({ data: { code: 'MASTER-ONCE', name: 'Gói thử', default_total_sessions: 30 } });
+      const student = await prisma.student.create({ data: { external_id: studentId, full_name: 'Tên Web chưa đồng bộ' } });
+      const legacy = await prisma.student.create({ data: { external_id: legacyId, full_name: 'Tên Web đã khóa' } });
+      const firstDate = '2026-01-10';
+      const nextDate = '2026-03-10';
+      const original = await prisma.enrollment.create({ data: {
+        student_id: student.id, package_id: pkg.id, cs_id: cvht01Id, total_sessions: 20, program_type: 'JLPT',
+        paid_at: new Date(firstDate),
+      } });
+      const legacyEnrollment = await prisma.enrollment.create({ data: {
+        student_id: legacy.id, package_id: pkg.id, cs_id: cvht01Id, total_sessions: 27, program_type: 'JLPT',
+        paid_at: new Date(firstDate), external_id: legacyId, external_sync_key: `JLPT::${legacyId}::${pkg.code}::OLD-CLASS`,
+      } });
+      const workbook = new ExcelJS.Workbook();
+      const tab = workbook.addWorksheet('Data JLPT_Inhouse');
+      const settings = workbook.addWorksheet('Setting');
+      settings.getCell('C2').value = pkg.code;
+      settings.getCell('E2').value = 40;
+      const setRow = (row: number, id: string, name: string, date: string) => {
+        tab.getCell(`A${row}`).value = id;
+        tab.getCell(`D${row}`).value = new Date(date);
+        tab.getCell(`E${row}`).value = name;
+        tab.getCell(`J${row}`).value = pkg.code;
+        tab.getCell(`O${row}`).value = 'Active';
+        tab.getCell(`S${row}`).value = 'Đang học';
+        tab.getCell(`W${row}`).value = 'SHARED-CLASS';
+      };
+      setRow(3, studentId, 'Tên đồng bộ lần đầu', firstDate);
+      setRow(4, legacyId, 'Tên nguồn không ghi đè', firstDate);
+      const workbookSource = jest.spyOn(SheetSyncService.prototype as any, 'loadWorkbookBuffer')
+        .mockImplementation(async () => ({ buffer: Buffer.from(await workbook.xlsx.writeBuffer()), sourceLabel: 'master-fixture' }));
+      try {
+        const config = await request(app).put(root).set('Authorization', auth).send({
+          source_type: 'GOOGLE_SHEET', spreadsheet_url: 'https://docs.google.com/spreadsheets/d/master-fixture/edit', enabled: true,
+          default_cs_id: cvht01Id,
+        });
+        expect(config.status).toBe(200);
+        const preview = await request(app).post(`${root}/preview`).set('Authorization', auth).send({});
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.summary).toMatchObject({ updateCount: 1, unchangedCount: 1 });
+        const { previewToken, items } = preview.body.data;
+        const concurrentPreview = await request(app).post(`${root}/preview`).set('Authorization', auth).send({});
+        const commitPreview = (token: string) => request(app).post(`${root}/commit`).set('Authorization', auth)
+          .send({ previewToken: token, selectedItemKeys: [items[0].itemKey] });
+        expect((await commitPreview(previewToken)).body.data.summary).toMatchObject({ updatedCount: 1 });
+        expect(await prisma.student.findUnique({ where: { id: student.id } })).toMatchObject({ full_name: 'Tên đồng bộ lần đầu' });
+        expect(await prisma.enrollment.findUnique({ where: { id: original.id } })).toMatchObject({ total_sessions: 40 });
+
+        await prisma.student.update({ where: { id: student.id }, data: { external_id: 'MASTER-EDITED', full_name: 'Tên sửa trên Web' } });
+        await prisma.enrollment.update({ where: { id: original.id }, data: { total_sessions: 55, paid_at: new Date('2026-01-11'), package_id: null } });
+        setRow(3, studentId, 'Tên nguồn đã sửa', firstDate);
+        const stale = await commitPreview(concurrentPreview.body.data.previewToken);
+        expect(stale.body.data.summary).toMatchObject({ updatedCount: 0, unchangedRows: 2 });
+
+        const forced = await request(app).post(`${root}/sync`).set('Authorization', auth).send({ forceFullSync: true });
+        expect(forced.body.data).toMatchObject({ unchangedRows: 2, createdCount: 0, updatedCount: 0, failedCount: 0 });
+        setRow(5, studentId, 'Tên nguồn ở ghi danh mới', nextDate);
+        setRow(6, studentId, 'Dòng lặp của ghi danh mới', nextDate);
+        const nextPreview = await request(app).post(`${root}/preview`).set('Authorization', auth).send({});
+        expect(nextPreview.body.data.summary).toMatchObject({ createCount: 1, unchangedCount: 3 });
+        expect(nextPreview.body.data.items[0].fieldDiffs.map(({ field }: { field: string }) => field)).not.toContain('full_name');
+        const scheduled = await new SheetSyncService().syncConfigByCode('JLPT', { triggerType: 'AUTO' });
+        expect(scheduled).toMatchObject({ createdCount: 1, updatedCount: 0, unchangedRows: 3, failedCount: 0 });
+
+        expect(await prisma.student.findUnique({ where: { id: student.id } })).toMatchObject({
+          external_id: 'MASTER-EDITED', full_name: 'Tên sửa trên Web',
+        });
+        expect(await prisma.student.findUnique({ where: { external_id: studentId } })).toBeNull();
+        expect(await prisma.enrollment.findUnique({ where: { id: original.id } })).toMatchObject({
+          total_sessions: 55, paid_at: new Date('2026-01-11'), package_id: null,
+        });
+        expect(await prisma.enrollment.findUnique({ where: { id: legacyEnrollment.id } })).toMatchObject({ total_sessions: 27 });
+        expect(await prisma.enrollment.count({ where: { student_id: student.id } })).toBe(2);
+        expect(await prisma.enrollment.findFirst({ where: { student_id: student.id, paid_at: new Date(nextDate) } })).not.toBeNull();
+        await prisma.enrollment.updateMany({ where: { student_id: student.id }, data: { package_id: null } });
+        tab.getCell('D5').value = null;
+        const missingDate = await request(app).post(`${root}/preview`).set('Authorization', auth).send({});
+        expect(missingDate.body.data.summary).toMatchObject({ createCount: 0, invalidCount: 1 });
+        expect(missingDate.body.data.items[0].errors).toContain('Cần ngày đóng phí để phân biệt ghi danh cùng chương trình và gói học');
+      } finally {
+        workbookSource.mockRestore();
       }
     }, 60000);
 
@@ -425,9 +601,10 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
       const root = '/api/v1/imports/sheet-sync/configs';
       try {
         const student = await prisma.student.create({ data: { external_id: 'CARE-RANGE-001', full_name: 'Tên trên Web' } });
+        const pkg = await prisma.package.create({ data: { code: 'CARE-RANGE', name: 'Gói thử chăm sóc', default_total_sessions: 30 } });
         const enrollment = await prisma.enrollment.create({ data: {
           student_id: student.id, cs_id: cvht01Id, total_sessions: 30, program_type: 'JLPT', course_code: 'CARE-RANGE',
-          external_sync_key: 'JLPT::CARE-RANGE-001::CARE-RANGE::r3', exchange_info: 'Trao đổi Web',
+          package_id: pkg.id, exchange_info: 'Trao đổi Web',
           callback_note: 'Giữ lịch gọi Web', program_metadata: { exam_result: 'Kết quả Web', test_scores: { l2: '8' } },
         } });
         expect((await request(app).put(`${root}/JLPT`).set('Authorization', auth).send({
