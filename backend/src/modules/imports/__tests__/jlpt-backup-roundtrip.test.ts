@@ -112,12 +112,35 @@ it.each(['CS', 'MANAGE', 'TEACHER'])('HTTP denies %s import before any DB access
   expect(db.$transaction).not.toHaveBeenCalled();
 });
 it('ordinary upload keeps blank-as-keep and never uses unverified mapping', async () => {
-  const f = await fixture(); f.tx.appSetting.findMany.mockResolvedValue([]); f.cls.class_sessions[1].session_title = 'KT1';
+  const f = await fixture('ATTENDED'); f.tx.appSetting.findMany.mockResolvedValue([]); f.cls.class_sessions[1].session_title = 'KT1';
   f.cls.enrollment_classes[0].jlpt_learning_records = [70, 71].map(id => ({ class_session_id: id, attitude_rating: 'B' }));
   const service = new JlptWorkbookService(), p = await service.preview(f.bytes, 2026, actor);
   expect(p.items.some(item => item.field === 'attitude_rating')).toBe(false);
   await service.confirm(f.bytes, 2026, p.preview_token, {}, {}, actor, 'ordinary.xlsx');
   expect(f.tx.jlptLearningRecord.upsert.mock.calls.every((args: any) => !Object.hasOwn(args[0].update, 'attitude_rating'))).toBe(true);
+});
+it('ordinary uploads require explicit decisions for a copied status marker and for 0.5X', async () => {
+  const f = await fixture();
+  f.cls.class_sessions[1].session_title = 'KT1';
+  const sheet = f.w.getWorksheet('NKHT N4')!;
+  sheet.getCell('G2').value = '0.5X';
+  sheet.getCell('G7').value = null;
+  const bytes = Buffer.from(await f.w.xlsx.writeBuffer());
+  const service = new JlptWorkbookService();
+  const p = await service.preview(bytes, 2026, actor);
+  expect(p.can_confirm).toBe(false);
+  expect(p.normalization_issues).toMatchObject([
+    { issue_type: 'AMBIGUOUS_ABSENCE', raw_attendance: 'X', source_note: 'note' },
+    { issue_type: 'AMBIGUOUS_ABSENCE', raw_attendance: '0.5X', source_note: null },
+  ]);
+  await expect(service.confirm(bytes, 2026, p.preview_token, {}, {}, actor, 'ordinary.xlsx')).rejects.toMatchObject({ status: 409 });
+  expect(f.tx.attendance.upsert).not.toHaveBeenCalled();
+  await service.confirm(bytes, 2026, p.preview_token, {}, {
+    [p.normalization_issues[0].issue_id]: 'ABSENT_UNAPPROVED_C',
+    [p.normalization_issues[1].issue_id]: 'ABSENT_APPROVED_A',
+  }, actor, 'ordinary.xlsx');
+  expect(f.attendance.get(70)).toMatchObject({ teacher_status: 'ABSENT_UNAPPROVED_C', teacher_note: 'note' });
+  expect(f.attendance.get(71)).toMatchObject({ teacher_status: 'ABSENT_APPROVED_A' });
 });
 it('serialized local artifact retains formula, Setting and unowned cells', async () => {
   const f = await fixture(), restored = new ExcelJS.Workbook(); await restored.xlsx.load(f.bytes as any);
@@ -126,7 +149,7 @@ it('serialized local artifact retains formula, Setting and unowned cells', async
 });
 
 it.each([false, true])('blank-as-keep also applies to exact trusted artifact: %s', async trusted => {
-  const f = await fixture();
+  const f = await fixture(trusted ? 'ABSENT_APPROVED_A' : 'ATTENDED');
   if (!trusted) { f.tx.appSetting.findMany.mockResolvedValue([]); f.cls.class_sessions[1].session_title = 'KT1'; }
   f.cls.enrollment_classes[0].jlpt_learning_records = [70, 71].map(id => ({ class_session_id: id, attitude_rating: 'B' }));
   const service = new JlptWorkbookService(), p = await service.preview(f.bytes, 2026, actor);
@@ -135,7 +158,7 @@ it.each([false, true])('blank-as-keep also applies to exact trusted artifact: %s
   expect(f.tx.jlptLearningRecord.upsert.mock.calls.every((args: any) => !Object.hasOwn(args[0].update, 'attitude_rating'))).toBe(true);
 });
 it.each(['date', 'start', 'end'])('ordinary confirm rejects changed session %s despite unchanged field preview', async field => {
-  const f = await fixture(); f.tx.appSetting.findMany.mockResolvedValue([]); f.cls.class_sessions[1].session_title = 'KT1';
+  const f = await fixture('ATTENDED'); f.tx.appSetting.findMany.mockResolvedValue([]); f.cls.class_sessions[1].session_title = 'KT1';
   const service = new JlptWorkbookService(), p = await service.preview(f.bytes, 2026, actor);
   if (field === 'date') f.cls.class_sessions[0].session_date = new Date('2026-10-14');
   if (field === 'start') f.cls.class_sessions[0].start_time = '09:00';

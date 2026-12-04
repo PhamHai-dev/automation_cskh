@@ -2,6 +2,7 @@ import { Prisma, PrismaClient, ImportBatch, ImportRow, ImportBatchStatus, Import
 import { prisma } from '../../prisma/client';
 import { normalizeDateOnly } from '../attendance/attendance.utils';
 import { LEGACY_CLASS_SCALAR_SELECT, LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
+import { createKaiwaStudyReportSource } from './kaiwa-study-report-source';
 
 export class ImportsRepository {
   private db: PrismaClient;
@@ -179,7 +180,7 @@ export class ImportsRepository {
     date_of_birth?: Date | null;
     occupation?: string | null;
     note?: string | null;
-  }) {
+  }, kaiwaReportCsId?: number) {
     if (data.external_id) {
       const existing = await this.db.student.findUnique({
         where: { external_id: data.external_id },
@@ -203,17 +204,22 @@ export class ImportsRepository {
       }
     }
 
-    return this.db.student.create({
-      data: {
-        external_id: data.external_id,
-        full_name: data.full_name,
-        gender: data.gender,
-        phone: data.phone,
-        email: data.email,
-        date_of_birth: data.date_of_birth,
-        occupation: data.occupation,
-        note: data.note,
-      },
+    const createData = {
+      external_id: data.external_id,
+      full_name: data.full_name,
+      gender: data.gender,
+      phone: data.phone,
+      email: data.email,
+      date_of_birth: data.date_of_birth,
+      occupation: data.occupation,
+      note: data.note,
+    };
+    if (kaiwaReportCsId === undefined) return this.db.student.create({ data: createData });
+
+    return this.db.$transaction(async (tx) => {
+      const student = await tx.student.create({ data: createData });
+      await createKaiwaStudyReportSource(tx, student, kaiwaReportCsId);
+      return student;
     });
   }
 

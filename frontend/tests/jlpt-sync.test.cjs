@@ -6,7 +6,7 @@ const read = name => fs.readFileSync(path.join(__dirname, '../src/features/impor
 test('preview never fabricates data or falls back to unselected direct sync', () => {
   const source = read('pages/SyncPreviewPage.tsx');
   assert.doesNotMatch(source, /buildFallbackPreview|runSheetSync\(|Date\.now\(/);
-  for (const token of ['selectedItemKeys: Array.from(selectedKeys)', 'sync-preview-retry', 'item.defaultSelected', 'item.sourceContext.session_number', 'item.sourceContext.start_time']) assert.ok(source.includes(token), token);
+  for (const token of ['selectedItemKeys: Array.from(selectedKeys)', 'sync-preview-retry', 'item.defaultSelected', 'isSyncPreviewSelectable', 'statusCounts.PENDING_REVIEW']) assert.ok(source.includes(token), token);
 });
 test('history never fabricates a run or local rollback success', () => {
   const source = read('pages/SyncHistoryDetailPage.tsx');
@@ -18,6 +18,12 @@ test('approval task retrieval handles all pages and propagates errors', () => {
   const block = source.slice(source.indexOf('getJlptNormalizationTasks:'), source.indexOf('resolveJlptNormalizationTask:'));
   assert.match(block, /while \(page <= totalPages\)/);
   assert.doesNotMatch(block, /catch/);
+});
+
+test('JLPT review history identifies 0.5X and X with notes separately', () => {
+  const source = read('pages/SyncHistoryDetailPage.tsx');
+  assert.match(source, /raw_attendance.*0\.5X · Chờ duyệt.*X có ghi chú · Chờ duyệt/);
+  assert.match(source, /raw_payload\.raw_note \?\? task\.source_note/);
 });
 
 test('history distinguishes skipped from applied and renders audit explanations', () => {

@@ -10,9 +10,13 @@ import {
 describe('JLPT NKHT workbook parser', () => {
   it.each([
     ['O', null, AttendanceStatus.ATTENDED, false, null],
-    ['0.5X', null, AttendanceStatus.ATTENDED, false, null],
+    ['0.5X', null, null, true, null],
+    [' 0.5 x ', 'Nghỉ', null, true, 'Nghỉ'],
     ['X', null, AttendanceStatus.ABSENT_UNAPPROVED_C, false, null],
-    ['X', '[STATUS:LEAVE_B] Có phép', AttendanceStatus.LEAVE_B, false, 'Có phép'],
+    ['X', '   ', AttendanceStatus.ABSENT_UNAPPROVED_C, false, null],
+    ['X', '[STATUS:LEAVE_B] Có phép', null, true, 'Có phép'],
+    ['X', '[STATUS:LEAVE_B]', null, true, null],
+    ['X', '-', null, true, null],
     ['X', 'Báo ốm', null, true, 'Báo ốm'],
   ])('maps legacy attendance %s without leaking it to web', (raw, note, status, ambiguous, cleanNote) => {
     expect(parseAttendanceValue(raw, note)).toMatchObject({ status, ambiguous, cleanNote });
@@ -22,7 +26,7 @@ describe('JLPT NKHT workbook parser', () => {
     expect(exportAttendanceValue(AttendanceStatus.ATTENDED)).toBe('O');
     expect(exportAttendanceValue(AttendanceStatus.LEAVE_B)).toBe('X');
     expect(exportNoteValue(AttendanceStatus.LEAVE_B, 'Có phép')).toBe('[STATUS:LEAVE_B] Có phép');
-    const roundTrip = parseAttendanceValue('X', '[STATUS:LEAVE_B] Có phép');
+    const roundTrip = parseAttendanceValue('X', '[STATUS:LEAVE_B] Có phép', { readBackupStatusMarkers: true });
     expect(roundTrip).toMatchObject({ status: AttendanceStatus.LEAVE_B, cleanNote: 'Có phép', ambiguous: false });
   });
 
@@ -44,7 +48,7 @@ describe('JLPT NKHT workbook parser', () => {
     expect(parsed.externalIds.get('n4_test::nguyen van a')).toBe('HV001');
     expect(parsed.blocks).toHaveLength(1);
     expect(parsed.blocks[0].values[0]).toMatchObject({ teacherStatus: AttendanceStatus.ATTENDED, preparationRating: 'A', attitudeRating: 'B', homeworkCompleted: true, testCorrectAnswers: 10 });
-    expect(parsed.blocks[0].values[1]).toMatchObject({ teacherStatus: AttendanceStatus.ABSENT_APPROVED_A, sourceNote: 'Báo ốm' });
+    expect(parsed.blocks[0].values[1]).toMatchObject({ teacherStatus: null, ambiguousAbsence: true, sourceNote: 'Báo ốm' });
     expect(parsed.blocks[0].values[1].session).toMatchObject({ sessionNumber: 2, proposedType: 'TEST', proposedTitle: 'KT1' });
   });
 });

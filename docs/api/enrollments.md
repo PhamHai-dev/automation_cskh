@@ -19,6 +19,8 @@ Base: `/api/v1/enrollments`
 
 `GET /api/v1/enrollments` lọc trong data scope hiện tại trước phân trang.
 
+Mỗi bản ghi trong `enrollment_classes[].attendance` trả `class_session_id` để bảng Điểm danh theo học viên gắn kết quả vào đúng ca.
+
 Nhóm query chính:
 
 - nhận dạng: `search`, `class_name`, `teacher_name`, `teacher_code`;

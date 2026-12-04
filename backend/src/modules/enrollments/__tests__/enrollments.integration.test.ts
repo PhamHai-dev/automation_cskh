@@ -86,6 +86,46 @@ describe('Enrollments Data Scope Integration', () => {
     expect(hasCs2).toBe(true);
   });
 
+  it('returns the session ID for CVHT attendance in the student-oriented list', async () => {
+    const cls = await prisma.class.create({ data: {
+      class_name: 'Scope Test Attendance Class', program_type: 'KAIWA',
+      model_type: 'ONE_TO_ONE', attendance_source: 'LEARNING_SYSTEM',
+    } });
+    try {
+      const ec = await prisma.enrollmentClass.create({ data: {
+        enrollment_id: enrollment1Id, class_id: cls.id, sequence_no: 1, status: 'ACTIVE',
+      } });
+      const session = await prisma.classSession.create({ data: {
+        class_id: cls.id, session_number: 1, session_date: new Date('2026-11-03'), created_by_id: cs1Id,
+      } });
+      await prisma.attendance.create({ data: {
+        enrollment_class_id: ec.id, class_session_id: session.id,
+        status: 'ATTENDED', cs_status: 'ATTENDED', reconciliation_state: 'PENDING_TEACHER',
+        source: 'EXCEL_IMPORT', created_by_id: cs1Id,
+      } });
+
+      const res = await request(app).get('/api/v1/enrollments')
+        .set('Authorization', `Bearer ${cs1Token}`)
+        .query({ page: 1, program_type: 'KAIWA', session_from: '2026-11-03', session_to: '2026-11-03' });
+      expect(res.status).toBe(200);
+      const enrollment = res.body.data.find((entry: { id: number }) => entry.id === enrollment1Id);
+      expect(enrollment.enrollment_classes).toContainEqual(expect.objectContaining({
+        id: ec.id,
+        attendance: [expect.objectContaining({
+          class_session_id: session.id,
+          class_session: expect.objectContaining({ id: session.id }),
+          cs_status: 'ATTENDED',
+          reconciliation_state: 'PENDING_TEACHER',
+        })],
+      }));
+    } finally {
+      await prisma.attendance.deleteMany({ where: { class_session: { class_id: cls.id } } });
+      await prisma.classSession.deleteMany({ where: { class_id: cls.id } });
+      await prisma.enrollmentClass.deleteMany({ where: { class_id: cls.id } });
+      await prisma.class.delete({ where: { id: cls.id } });
+    }
+  });
+
   it('should prevent CS1 from viewing CS2 enrollment detail (403)', async () => {
     const res = await request(app).get(`/api/v1/enrollments/${enrollment2Id}`).set('Authorization', `Bearer ${cs1Token}`);
     expect(res.status).toBe(403);

@@ -15,8 +15,29 @@ require.extensions['.tsx'] = (module, filename) => {
 require.extensions['.ts'] = require.extensions['.tsx'];
 require.extensions['.css'] = () => {};
 const { DataGroups, DataFilters, DataRowMenu } = require('../src/features/imports/components/DataManagementControls.tsx');
+const { SyncPreviewTable, isSyncPreviewSelectable } = require('../src/features/imports/components/SyncPreviewTable.tsx');
 const { getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, SYNC_SOURCE_CATEGORY_LABELS } = require('../src/features/imports/utils/sync-source-tabs.ts');
 const source = name => fs.readFileSync(path.join(__dirname, '../src/features/imports/components', name), 'utf8');
+
+test('sync preview renders Sheet, current Web and planned Web values in distinct cells', () => {
+  const item = {
+    itemKey: 'reading-mark', fullName: 'Học viên thử', externalId: 'HV01', classCode: 'N4', rowNumber: 2,
+    classification: 'CONFLICT', previewStatus: 'PENDING_REVIEW', selectable: true,
+    sourceContext: { sheet: 'NKHT N4', column: 28, value_row: 2, source_note: 'Nghỉ có ghi chú', date: '2026-10-13', start_time: '18:30' },
+    fieldDiffs: [{ field: 'teacher_status', fieldLabel: 'Điểm danh', sourceValue: 'X', before: 'ATTENDED', after: 'ATTENDED' }],
+    warnings: [], errors: [],
+  };
+  const html = renderToStaticMarkup(React.createElement(SyncPreviewTable, {
+    items: [item], selectedKeys: new Set(), onToggle() {}, onToggleAll() {}, allSelected: false, hasSelectableItems: true,
+  }));
+  assert.match(html, /Giá trị trên Sheet<\/th>.*Web hiện tại<\/th>.*Ghi vào Web<\/th>/);
+  assert.match(html, /NKHT N4 · AB2/);
+  assert.match(html, />X<\/td><td[^>]*>1<\/td><td[^>]*>Giữ nguyên<\/td>/);
+  assert.match(html, /Chờ duyệt/);
+  assert.equal(isSyncPreviewSelectable(item), true);
+  assert.equal(isSyncPreviewSelectable({ ...item, classification: 'UNCHANGED' }), false);
+  assert.equal(isSyncPreviewSelectable({ ...item, selectable: false }), false);
+});
 
 test('group selector exposes selected state, counts, tones and all groups', () => {
   const html = renderToStaticMarkup(React.createElement(DataGroups, { label: 'Groups', value: 'ALL', onChange() {}, items: [{ value: 'ALL', label: 'All sources', count: 24, tone: 'all' }, { value: 'REPORT', label: 'Reports', count: 4, tone: 'report' }] }));
@@ -56,6 +77,15 @@ test('sync keeps preview route, system protection, file replacement and mapping'
   const code = source('GoogleSheetSyncPanel.tsx');
   for (const token of ['/data-sync/preview/', '!isSystemMaster', 'handleTriggerInlineFileUpload(cfg.code)', 'handleSaveCvhtMapping(cfg.code)', 'renderFilterSummaryCell(cfg)']) assert.ok(code.includes(token), token);
   assert.match(code, /<th\b[^>]*>Kết nối<\/th><th\b[^>]*>Phạm vi<\/th>/);
+});
+
+test('source history lists real runs for the source before opening a run detail', () => {
+  const panel = source('GoogleSheetSyncPanel.tsx');
+  assert.match(panel, /label: 'Xem lịch sử',[^\n]*openSourceHistory\(cfg\.code\)/);
+  assert.match(panel, /new URLSearchParams\(\{ tab: 'history', code \}\);\s*navigate\(`\/data-sync\?\$\{params\}`\)/);
+  assert.match(panel, /getSheetSyncHistory\(\{\s*code: historySourceCode,/);
+  assert.match(panel, /navigate\(`\/data-sync\/history\/\$\{item\.id\}/);
+  assert.doesNotMatch(panel, /synthesizeSyncHistory|\/data-sync\/history\/\$\{cfg\.id\}/);
 });
 
 test('source tabs include the default and custom JLPT settings tab', () => {
@@ -125,6 +155,14 @@ test('auto sync controls belong to the two student master sources', () => {
   assert.equal(isAutomaticSyncSource({ ...jlpt, code: 'JLPT_CARE', flowType: 'JLPT_CARE' }), false);
   assert.equal(isAutomaticSyncSource({ ...jlpt, code: 'CUSTOM_SOURCE' }), false);
   assert.equal(isAutomaticSyncSource({ ...jlpt, flowType: 'JLPT_LEARNING_LOG' }), false);
+});
+
+test('an active run still allows an authorized user to disable its schedule', () => {
+  const panel = source('GoogleSheetSyncPanel.tsx');
+  const modal = source('SyncConfigModal.tsx');
+  assert.match(panel, /disabled=\{!canManageSync \|\| togglingCodes\.has\(cfg\.code\)\}/);
+  assert.match(modal, /updateSheetSyncConfig\(editingConfig\.code, \{ enabled: false \}\)/);
+  assert.match(modal, /aria-checked=\{autoSwitchOn\}/);
 });
 test('backup retains batch scope, per-row run, download and protected deletion', () => {
   const code = source('CsSheetBackupPanel.tsx');

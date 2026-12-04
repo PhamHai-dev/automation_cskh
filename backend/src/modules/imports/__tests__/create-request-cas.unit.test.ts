@@ -19,6 +19,7 @@ jest.mock('../../../prisma/client', () => ({
     package: { findUnique: jest.fn() },
     student: { findUnique: jest.fn(), create: jest.fn().mockResolvedValue({ id: 900 }) },
     enrollment: { create: jest.fn().mockResolvedValue({ id: 910 }), update: jest.fn() },
+    googleSheetSyncConfig: { createMany: jest.fn() },
     cSGroupMember: { findMany: jest.fn() },
     $transaction: jest.fn(),
     auditLog: { create: jest.fn() },
@@ -84,6 +85,7 @@ describe('approveCreateRequest is a real CAS (E.5)', () => {
     ).rejects.toMatchObject({ status: 409, message: 'Yêu cầu đã thay đổi, vui lòng tải lại' });
     expect(mockPrisma.student.create).not.toHaveBeenCalled();
     expect(mockPrisma.enrollment.create).not.toHaveBeenCalled();
+    expect(mockPrisma.googleSheetSyncConfig.createMany).not.toHaveBeenCalled();
     expect(mockPrisma.enrollment.update).not.toHaveBeenCalled();
     expect(mockPrisma.auditLog.create).not.toHaveBeenCalled();
   });
@@ -103,6 +105,10 @@ describe('approveCreateRequest is a real CAS (E.5)', () => {
       order.push('enrollment_create');
       return { id: 910 };
     });
+    mockPrisma.googleSheetSyncConfig.createMany.mockImplementation(async () => {
+      order.push('report_source_create');
+      return { count: 1 };
+    });
     mockPrisma.auditLog.create.mockImplementation(async () => {
       order.push('audit_create');
       return {};
@@ -110,7 +116,7 @@ describe('approveCreateRequest is a real CAS (E.5)', () => {
     mockPrisma.$transaction.mockImplementation(async (fn: any) => fn(mockPrisma));
 
     await service.approveCreateRequest(50, actor, { version: 3 });
-    expect(order).toEqual(['cas_claim', 'student_create', 'enrollment_create', 'audit_create']);
+    expect(order).toEqual(['cas_claim', 'student_create', 'enrollment_create', 'report_source_create', 'audit_create']);
   });
 
   it('cross-request race on students.external_id unique (P2002 on external_id) maps to 409', async () => {

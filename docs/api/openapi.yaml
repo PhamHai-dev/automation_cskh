@@ -457,7 +457,7 @@ paths:
   /api/v1/enrollments:
     get:
       summary: List enrollments with server-side learning filters and pagination
-      description: Filters are allowlisted and applied within the current user's data scope before pagination. `JLPT` is canonical; legacy `JNPT` is accepted as an input alias and normalized to `JLPT`. JLPT has no independent course-level filter.
+      description: Filters are allowlisted and applied within the current user's data scope before pagination. `JLPT` is canonical; legacy `JNPT` is accepted as an input alias and normalized to `JLPT`. JLPT has no independent course-level filter. Each attendance record under an enrollment class includes its `class_session_id` so it can be matched to the correct lesson.
       tags: [Enrollments]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -1008,6 +1008,7 @@ paths:
   /api/v1/imports/sheet-sync/configs:
     get:
       summary: List configured data sync sources including JLPT care
+      description: When the source list first loads after the update, existing non-archived Kaiwa students without a study report source receive one manual source awaiting setup. Generated study report sources follow the actor's Kaiwa student scope.
       tags: [Imports]
       responses:
         '200': { description: Sources with their effective enabled state and counts by flow including JLPT_CARE }
@@ -1041,7 +1042,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}:
     put:
       summary: Update a data sync source
-      description: TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow.
+      description: TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow. A request containing only enabled set to false stops future scheduled runs even when a sync is in progress. A run already in progress can finish.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1056,7 +1057,7 @@ paths:
         '200': { description: Source updated }
         '400': { description: Invalid configuration or automatic sync requested for a manual-only source }
         '403': { description: Role denied }
-        '409': { description: Sync in progress }
+        '409': { description: Sync in progress and the request changes settings other than disabling the schedule }
   /api/v1/imports/sheet-sync/configs/{code}/preview:
     post:
       summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
@@ -1075,13 +1076,13 @@ paths:
                 limit: { type: integer, minimum: 1 }
       responses:
         '200':
-          description: Preview token and common sync items; NKHT items include sourceContext with sheet/row/column, session_number, date/start_time, raw_attendance, source_note and conversion. INVALID items use sourceContext.blocking true for unsafe global errors or false for excluded scoped targets. No database writes.
+          description: Preview token and sync items with previewStatus (MATCHED, PENDING_REVIEW, CONFLICT or INVALID), selectable and fields separating Sheet and Web values. For teacher NKHT, X with any nonblank note and any 0.5X are pending review and preserve the current teacher status. X without a note maps to C. INVALID NKHT items use sourceContext.blocking true for unsafe global errors and false for excluded scoped targets. No database writes.
         '400': { description: Invalid source or filters }
         '403': { description: Role or scope denied }
   /api/v1/imports/sheet-sync/configs/{code}/commit:
     post:
       summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
-      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New classes use the source program, and any class match is checked again in the write transaction. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
+      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New Kaiwa students receive a manual study report source without a connected file. New classes use the source program, and any class match is checked again in the write transaction. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1098,7 +1099,7 @@ paths:
                 sync_year: { type: integer, minimum: 2020, maximum: 2100 }
                 filter_config: { type: object, additionalProperties: true }
       responses:
-        '200': { description: Actual runId and applied/skipped/failed counts; NKHT scoped invalid targets are excluded and audited as FAILED with PARTIAL commit status }
+        '200': { description: Actual runId and applied/skipped/failed counts; NKHT includes pendingReviewCount and audits excluded invalid targets as FAILED with PARTIAL commit status }
         '400': { description: Invalid selection }
         '403': { description: ADMIN required for NKHT }
         '409': { description: Expired or mismatched actor/config/source/target snapshot; preview again }
@@ -2219,7 +2220,7 @@ paths:
   /api/v1/imports/jlpt/preview:
     post:
       summary: Preview a JLPT NKHT workbook without writing data (ADMIN only)
-      description: Exact committed local backup SHA-256 may select system-side mapping, revalidated against current config, identity and calendar. Workbook IDs alone are never trusted. All workbook uploads, including trusted artifacts, retain blank-as-keep (no destructive null restore).
+      description: Exact committed local backup SHA-256 may select system mapping and decode a backup status marker. Ordinary teacher uploads require an explicit review decision for X with a nonblank note and for any 0.5X. All workbook uploads retain the current Web value for blank fields.
       tags: [Imports, JLPT]
       requestBody:
         required: true
@@ -2864,7 +2865,12 @@ components:
         summary: { type: object }
         items: { type: array, items: { type: object } }
         conflicts: { type: array, items: { type: object } }
-        normalization_issues: { type: array, items: { type: object } }
+        normalization_issues:
+          type: array
+          items:
+            type: object
+            properties:
+              raw_attendance: { type: [string, 'null'], description: Sheet attendance value for an item requiring an attendance decision }
         can_confirm: { type: boolean }
 
     Attendance:

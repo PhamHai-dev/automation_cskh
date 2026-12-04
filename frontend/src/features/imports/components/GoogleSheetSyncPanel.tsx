@@ -405,91 +405,18 @@ const formatDateTimeFull = (iso?: string | null): string => {
 };
 
 
-const synthesizeSyncHistory = (
-  configs: GoogleSheetSyncConfig[]
-): SyncHistoryResponse => {
-  const ranConfigs = configs.filter((c) => Boolean(c.last_synced_at));
-  const items: SyncHistoryItem[] = ranConfigs.map((cfg, idx) => {
-    const isSuccess =
-      cfg.last_status === 'SUCCESS' || cfg.last_status === 'COMPLETED';
-    const isPartial = cfg.last_status === 'PARTIAL_FAILED';
-    const sum = cfg.last_summary;
-    return {
-      id: cfg.id * 100 + idx,
-      code: cfg.code,
-      name: cfg.name,
-      flowType: resolveFlowType(cfg),
-      programType: cfg.program_type || cfg.code,
-      triggerType: 'MANUAL',
-      mode: 'DELTA',
-      status: isSuccess ? 'SUCCESS' : isPartial ? 'PARTIAL_FAILED' : 'FAILED',
-      durationSec: 4 + (cfg.id % 5),
-      createdAt: cfg.last_synced_at!,
-      totalRows: sum?.totalRows ?? 0,
-      createdCount: sum?.createdCount ?? 0,
-      updatedCount: sum?.updatedCount ?? 0,
-      unchangedRows: sum?.unchangedRows ?? 0,
-      failedCount: sum?.failedCount ?? 0,
-      error: !isSuccess
-        ? cfg.last_error || 'Không thể đọc Google Sheet nguồn hoặc thiếu quyền Viewer.'
-        : null,
-    };
-  });
-
-  items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const todaySuccess = items.filter((i) => i.status === 'SUCCESS').length;
-  const todayFailed = items.length - todaySuccess;
-  const latestTime = items[0] ? formatDateParts(items[0].createdAt).time : null;
-
-  return {
-    stats: {
-      todayTotal: items.length,
-      todaySuccess,
-      todayFailed,
-      lastRunTime: latestTime,
-    },
-    items,
-    total: items.length,
-    page: 1,
-    pageSize: Math.max(items.length, 25),
-    totalPages: 1,
-    refreshedAt: new Date().toISOString(),
-    canRollback: false,
-  };
-};
-
 export const GoogleSheetSyncPanel: React.FC = () => {
   const toast = useToast();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
+  const canManageSync = isAdmin || Boolean(user?.roles?.includes('MANAGE'));
 
-  const resolveSubTabFromUrl = useCallback((): SyncSubTabKey => {
-    const raw = searchParams.get('tab');
-    if (raw === 'history') return 'history';
-    if (raw === 'connection' || raw === 'mapping') return 'connection';
-    return 'configs';
-  }, [searchParams]);
-
-  const [activeSubTab, setActiveSubTab] = useState<SyncSubTabKey>(
-    resolveSubTabFromUrl
-  );
-
-  useEffect(() => {
-    setActiveSubTab(resolveSubTabFromUrl());
-  }, [resolveSubTabFromUrl]);
-
-  const selectSubTab = (next: SyncSubTabKey) => {
-    setActiveSubTab(next);
-    setSearchParams(
-      (prev) => {
-        prev.set('tab', next);
-        return prev;
-      },
-      { replace: true }
-    );
-  };
+  const tab = searchParams.get('tab');
+  const activeSubTab: SyncSubTabKey = tab === 'history' ? 'history'
+    : tab === 'connection' || tab === 'mapping' ? 'connection' : 'configs';
+  const historySourceCode = searchParams.get('code')?.trim().toUpperCase() || undefined;
 
   const [configs, setConfigs] = useState<GoogleSheetSyncConfig[]>([]);
   const [csUsers, setCsUsers] = useState<CsUserOption[]>([]);
@@ -500,7 +427,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const [loadError, setLoadError] = useState(false);
   const [historyError, setHistoryError] = useState(false);
 
-  const [togglingCode, setTogglingCode] = useState<string | null>(null);
+  const [togglingCodes, setTogglingCodes] = useState<Set<string>>(new Set());
   const [savingCode, setSavingCode] = useState<string | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
@@ -540,6 +467,22 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const [historyStatusFilter, setHistoryStatusFilter] = useState<string>('ALL');
   const [historyFromDate, setHistoryFromDate] = useState('');
   const [historyToDate, setHistoryToDate] = useState('');
+  const [historyRefresh, setHistoryRefresh] = useState(0);
+
+  const refreshHistory = () => setHistoryRefresh(current => current + 1);
+
+  const openSourceHistory = (code: string) => {
+    setHistoryProgramFilter('ALL');
+    setHistoryStatusFilter('ALL');
+    setHistoryFromDate('');
+    setHistoryToDate('');
+    const params = new URLSearchParams({ tab: 'history', code });
+    navigate(`/data-sync?${params}`);
+  };
+
+  const openRunDetail = (item: SyncHistoryItem) => {
+    navigate(`/data-sync/history/${item.id}?code=${encodeURIComponent(item.code)}`, { state: { historySourceCode } });
+  };
 
   // Service Account JSON & CVHT mapping state
   const [cvhtDrafts, setCvhtDrafts] = useState<
@@ -619,31 +562,38 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     }
   }, []);
 
-  const fetchHistory = useCallback(async () => {
-    try {
-      setHistoryLoading(true);
-      setHistoryError(false);
-      const res = await importsApi.getSheetSyncHistory({
-        programType: historyProgramFilter === 'ALL' ? undefined : historyProgramFilter,
-        status: historyStatusFilter === 'ALL' ? undefined : historyStatusFilter,
-        fromDate: historyFromDate || undefined,
-        toDate: historyToDate || undefined,
-      });
-      if (res && Array.isArray(res.items) && res.items.length > 0) {
-        setHistoryData(res);
-      } else {
-        setHistoryData(synthesizeSyncHistory(configs));
+  useEffect(() => {
+    if (activeSubTab !== 'history') return;
+    let cancelled = false;
+    setHistoryData(null);
+    setHistoryLoading(true);
+    setHistoryError(false);
+
+    const loadHistory = async () => {
+      try {
+        const res = await importsApi.getSheetSyncHistory({
+          code: historySourceCode,
+          programType: historyProgramFilter === 'ALL' ? undefined : historyProgramFilter,
+          status: historyStatusFilter === 'ALL' ? undefined : historyStatusFilter,
+          fromDate: historyFromDate || undefined,
+          toDate: historyToDate || undefined,
+        });
+        if (!Array.isArray(res?.items)) throw new Error('Phản hồi lịch sử không hợp lệ');
+        if (!cancelled) setHistoryData(res);
+      } catch {
+        if (!cancelled) setHistoryError(true);
+      } finally {
+        if (!cancelled) setHistoryLoading(false);
       }
-    } catch {
-      setHistoryError(true);
-      setHistoryData(synthesizeSyncHistory(configs));
-    } finally {
-      setHistoryLoading(false);
-    }
+    };
+    void loadHistory();
+    return () => { cancelled = true; };
   }, [
-    configs,
+    activeSubTab,
     historyFromDate,
     historyProgramFilter,
+    historyRefresh,
+    historySourceCode,
     historyStatusFilter,
     historyToDate,
   ]);
@@ -651,12 +601,6 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   useEffect(() => {
     fetchConfigs();
   }, [fetchConfigs]);
-
-  useEffect(() => {
-    if (activeSubTab === 'history') {
-      fetchHistory();
-    }
-  }, [activeSubTab, fetchHistory]);
 
   const categoryCounts = useMemo(() => {
     const counts: Partial<Record<CategoryFilter, number>> = { ALL: 0 };
@@ -769,22 +713,26 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   }, [filteredConfigs, page, pageSize]);
 
   const handleToggleAutoOnRow = async (cfg: GoogleSheetSyncConfig) => {
-    if (!canAutoSync(cfg)) return;
+    if (!canManageSync || !canAutoSync(cfg) || togglingCodes.has(cfg.code)) return;
 
     const nextEnabled = !cfg.enabled;
     try {
-      setTogglingCode(cfg.code);
+      setTogglingCodes(prev => new Set(prev).add(cfg.code));
       const updated = await importsApi.updateSheetSyncConfig(cfg.code, {
         enabled: nextEnabled,
       });
       setConfigs(prev => prev.map(c => c.code === cfg.code ? { ...c, ...updated } : c));
       toast.success(
-        `${nextEnabled ? 'Đã BẬT' : 'Đã TẮT'} đồng bộ tự động cho "${cfg.name}"`
+        `${updated.enabled ? 'Đã bật' : 'Đã tắt'} đồng bộ tự động cho "${cfg.name}"`
       );
-    } catch {
-      toast.error(`Không thể cập nhật đồng bộ tự động cho "${cfg.name}"`);
+    } catch (error: any) {
+      toast.error(error.response?.data?.error?.message || `Không thể cập nhật đồng bộ tự động cho "${cfg.name}"`);
     } finally {
-      setTogglingCode(null);
+      setTogglingCodes(prev => {
+        const next = new Set(prev);
+        next.delete(cfg.code);
+        return next;
+      });
     }
   };
 
@@ -905,22 +853,8 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     }
   };
 
-  const effectiveHistory = useMemo(() => {
-    const base = historyData || synthesizeSyncHistory(configs);
-    const filteredItems = base.items.filter((item) => {
-      if (historyProgramFilter !== 'ALL' && item.programType.toUpperCase() !== historyProgramFilter) return false;
-      if (historyStatusFilter !== 'ALL' && item.status !== historyStatusFilter) {
-        return false;
-      }
-      return true;
-    });
-    return {
-      ...base,
-      items: filteredItems,
-    };
-  }, [historyData, configs, historyProgramFilter, historyStatusFilter]);
-
   const handleExportSyncHistoryCsv = () => {
+    if (!historyData?.items.length) return;
     const headers = [
       'Thời gian',
       'Nguồn đồng bộ',
@@ -935,7 +869,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     ];
     const csvContent = [
       headers.join(','),
-      ...effectiveHistory.items.map((item) =>
+      ...historyData.items.map((item) =>
         [
           `"${formatDateTimeFull(item.createdAt)}"`,
           `"${item.name || item.code}"`,
@@ -1073,7 +1007,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   return (
     <div className="data-workspace space-y-4">
       {loadError && <div className="data-error" role="alert"><span>Không tải được cấu hình mới nhất. Dữ liệu đang hiển thị có thể chưa cập nhật.</span><Button size="sm" variant="outline" onClick={() => { void fetchConfigs(); }}>Thử lại</Button></div>}
-      {activeSubTab === 'history' && historyError && <div className="data-error" role="alert"><span>Không tải được lịch sử mới nhất.</span><Button size="sm" variant="outline" onClick={() => { void fetchHistory(); }}>Thử lại</Button></div>}
+      {activeSubTab === 'history' && historyError && <div className="data-error" role="alert"><span>Không tải được lịch sử mới nhất.</span><Button size="sm" variant="outline" onClick={refreshHistory}>Thử lại</Button></div>}
       {activeSubTab === 'history' && historyLoading && <div role="status" className="text-sm text-text-muted">Đang tải lịch sử...</div>}
 
       {/* Hidden input for inline row local file upload */}
@@ -1095,7 +1029,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
               if (serviceAccount?.clientEmail) {
                 handleCopyEmail(serviceAccount.clientEmail);
               } else {
-                selectSubTab('connection');
+                setSearchParams({ tab: 'connection' }, { replace: true });
               }
             }}
             title={
@@ -1320,11 +1254,12 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                               type="button"
                               role="switch"
                               aria-label={`Tự động: ${cfg.name}`}
-                              aria-checked={Boolean(isGoogleSheet && sheetUrl && cfg.enabled)}
-                              disabled={togglingCode === cfg.code}
-                              title={isGoogleSheet && sheetUrl ? `${cfg.enabled ? 'Đang bật' : 'Đang tắt'} · Mỗi ${cfg.sync_interval_minutes || 30} phút` : 'File tải từ máy chỉ chạy thủ công'}
+                              aria-checked={cfg.enabled}
+                              disabled={!canManageSync || togglingCodes.has(cfg.code)}
+                              title={!canManageSync ? 'Chỉ ADMIN và MANAGE được đổi lịch tự động'
+                                : `${cfg.enabled ? 'Đang bật' : 'Đang tắt'} · Mỗi ${cfg.sync_interval_minutes || 30} phút`}
                               onClick={() => handleToggleAutoOnRow(cfg)}
-                              className={`data-auto-switch ${cfg.enabled && isGoogleSheet && sheetUrl ? 'is-on' : ''}`}
+                              className={`data-auto-switch ${cfg.enabled ? 'is-on' : ''}`}
                             ><span /></button> : <span className="text-xs text-text-secondary">Thủ công</span>}
                           </td>
                             <td data-align="left" data-wrap="normal">
@@ -1373,8 +1308,8 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                             </div>
                           </td>
                             <td data-align="center" data-wrap="nowrap" data-cell-layout="custom"><div className="data-row-actions">{(flowType !== 'JLPT_LEARNING_LOG' || isAdmin) && <Button size="sm" variant="outline" onClick={() => navigate(`/data-sync/preview/${encodeURIComponent(cfg.code)}`)} leftIcon={<Eye className="w-4 h-4" />}>Đồng bộ ngay</Button>}<DataRowMenu label={cfg.name} actions={[
-    ...(flowType !== 'JLPT_LEARNING_LOG' || isAdmin ? [{ label: 'Cấu hình', icon: <Settings className="w-4 h-4" />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } }] : []),
-    { label: 'Xem lịch sử', icon: <History className="w-4 h-4" />, onClick: () => navigate(`/data-sync/history/${cfg.id}?code=${encodeURIComponent(cfg.code)}`) },
+    ...(canManageSync && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? [{ label: 'Cấu hình', icon: <Settings className="w-4 h-4" />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } }] : []),
+    { label: 'Xem lịch sử', icon: <History className="w-4 h-4" />, onClick: () => openSourceHistory(cfg.code) },
     ...(!isSystemMaster && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? [{ label: 'Xóa nguồn', icon: <Trash2 className="w-4 h-4" />, danger: true, onClick: () => { void handleDeleteConfig(cfg); } }] : []),
   ]} /></div></td>
                           </tr>
@@ -1448,37 +1383,44 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       {activeSubTab === 'history' && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-text-secondary font-medium flex flex-wrap items-center gap-1.5">
+            {historySourceCode && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                <span>Nguồn đồng bộ <strong>{configs.find(cfg => cfg.code.toUpperCase() === historySourceCode)?.name || historySourceCode}</strong></span>
+                <Button size="sm" variant="outline" onClick={() => setSearchParams({ tab: 'history' })}>Xem tất cả nguồn</Button>
+              </div>
+            )}
+            {!historySourceCode && historyData && <div className="text-xs text-text-secondary font-medium flex flex-wrap items-center gap-1.5">
               <span>
                 Hôm nay:{' '}
                 <strong className="text-blue-600 font-bold">
-                  {effectiveHistory.stats.todayTotal} lượt chạy
+                  {historyData.stats.todayTotal} lượt chạy
                 </strong>
               </span>
               <span className="text-slate-300">·</span>
               <span>
                 <strong className="text-emerald-600 font-bold">
-                  {effectiveHistory.stats.todaySuccess} thành công
+                  {historyData.stats.todaySuccess} thành công
                 </strong>
               </span>
               <span className="text-slate-300">·</span>
               <span>
                 <strong className="text-rose-600 font-bold">
-                  {effectiveHistory.stats.todayFailed} thất bại
+                  {historyData.stats.todayFailed} thất bại
                 </strong>
               </span>
               <span className="text-slate-300">·</span>
               <span>
                 Lần gần nhất{' '}
                 <strong className="text-text-primary font-semibold">
-                  {effectiveHistory.stats.lastRunTime || '--:--'}
+                  {historyData.stats.lastRunTime || '--:--'}
                 </strong>
               </span>
-            </div>
+            </div>}
 
             <button
               type="button"
               onClick={handleExportSyncHistoryCsv}
+              disabled={!historyData?.items.length}
               className="bg-surface border border-border hover:bg-surface-subtle text-text-secondary rounded-xl px-3.5 py-2 text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-text-muted" />
@@ -1528,7 +1470,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
 
             <button
               type="button"
-              onClick={fetchHistory}
+              onClick={refreshHistory}
               disabled={historyLoading}
               title="Làm mới lịch sử"
               className="h-9 w-9 rounded-lg border border-border bg-surface flex items-center justify-center text-text-secondary hover:bg-surface-subtle transition-colors cursor-pointer"
@@ -1539,7 +1481,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
             </button>
           </div>
 
-          <div className="bg-surface rounded-2xl border border-border/90 shadow-xs overflow-hidden">
+          {historyData && <div className="bg-surface rounded-2xl border border-border/90 shadow-xs overflow-hidden">
             <div className="data-table-scroll">
               <table data-table="native" className="data-history-table w-full text-left border-collapse">
                 <thead>
@@ -1557,29 +1499,21 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {effectiveHistory.items.length === 0 ? (
+                  {historyData.items.length === 0 ? (
                     <tr>
                       <td data-align="center" colSpan={8} className="py-12 text-center text-text-muted">
-                        Chưa có phiên chạy đồng bộ nào. Hãy bấm{' '}
-                        <strong>[Đồng bộ ngay]</strong> trên một nguồn bất kỳ để
-                        kiểm tra Preview và lưu lịch sử.
+                        Chưa có phiên đồng bộ phù hợp với bộ lọc đang chọn.
                       </td>
                     </tr>
                   ) : (
-                    effectiveHistory.items.map((item) => {
+                    historyData.items.map((item) => {
                       const isJlpt = item.programType.toUpperCase() === 'JLPT';
                       const isFailed = item.status === 'FAILED';
 
                       return (
                         <tr
                           key={item.id}
-                          onClick={() =>
-                            navigate(
-                              `/data-sync/history/${
-                                item.id
-                              }?code=${encodeURIComponent(item.code)}`
-                            )
-                          }
+                          onClick={() => openRunDetail(item)}
                           className="hover:bg-surface-subtle/80 transition-colors cursor-pointer"
                         >
                           <td data-align="center" data-wrap="nowrap" className="py-3.5 pl-4 pr-3 align-middle font-medium text-text-primary whitespace-nowrap">
@@ -1620,7 +1554,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                             {item.durationSec} giây
                           </td>
                           <td data-align="center" data-wrap="nowrap" className="py-3.5 pl-3 pr-4 align-middle text-right">
-                            <Button size="sm" variant="ghost" onClick={event => { event.stopPropagation(); navigate(`/data-sync/history/${item.id}?code=${encodeURIComponent(item.code)}`); }}>Xem chi tiết →</Button>
+                            <Button size="sm" variant="ghost" onClick={event => { event.stopPropagation(); openRunDetail(item); }}>Xem chi tiết →</Button>
                           </td>
                         </tr>
                       );
@@ -1629,7 +1563,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>}
         </div>
       )}
 

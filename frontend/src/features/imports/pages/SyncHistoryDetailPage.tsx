@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
@@ -89,9 +89,16 @@ export const SyncHistoryDetailPage: React.FC = () => {
   const { runId = '1' } = useParams<{ runId: string }>();
 
   const navigate = useNavigate();
+  const { state } = useLocation();
   const toast = useToast();
   const { user } = useAuth();
   const canManageNormalization = Boolean(user?.roles.some((role) => role === 'ADMIN' || role === 'MANAGE'));
+
+  const backToHistory = () => {
+    const params = new URLSearchParams({ tab: 'history' });
+    if (typeof state?.historySourceCode === 'string') params.set('code', state.historySourceCode);
+    navigate(`/data-sync?${params}`);
+  };
 
   const [error, setError] = useState<string | null>(null);
 
@@ -265,7 +272,20 @@ export const SyncHistoryDetailPage: React.FC = () => {
     }
   };
 
-  if (error) return <PageContainer><div role="alert" className="bg-surface rounded-xl border border-border p-6 space-y-4"><h1 className="text-xl font-bold">Không tải được lịch sử</h1><p>{error}</p><Button id="sync-history-retry" onClick={fetchDetail}>Thử lại</Button></div></PageContainer>;
+  if (error) {
+    return (
+      <PageContainer>
+        <div role="alert" className="bg-surface rounded-xl border border-border p-6 space-y-4">
+          <h1 className="text-xl font-bold">Không tải được lịch sử</h1>
+          <p>{error}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button id="sync-history-retry" onClick={fetchDetail}>Thử lại</Button>
+            <Button variant="outline" onClick={backToHistory}>Quay lại lịch sử</Button>
+          </div>
+        </div>
+      </PageContainer>
+    );
+  }
   if (loading || !detail) {
     return (
       <PageContainer>
@@ -296,7 +316,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
             <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={() => navigate('/data-sync?tab=history')}
+                onClick={backToHistory}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-text-secondary hover:text-blue-600 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -466,7 +486,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
                 <h2 id="normalization-heading" className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
                   <ShieldAlert className="h-4 w-4 text-amber-600" /> Hàng chờ chuẩn hóa JLPT
                 </h2>
-                <p className="mt-1 text-xs text-slate-600">X có ghi chú được giữ nguyên trạng thái hiện tại cho đến khi ADMIN/MANAGE phân loại.</p>
+                <p className="mt-1 text-xs text-slate-600">X có ghi chú và 0.5X giữ nguyên điểm danh trên Web cho đến khi được duyệt.</p>
               </div>
               <Badge variant={normalizationTasks.length ? 'warning' : 'success'}>{normalizationTasks.length ? `${normalizationTasks.length} mục đang chờ` : 'Đã xử lý hết'}</Badge>
             </div>
@@ -477,11 +497,11 @@ export const SyncHistoryDetailPage: React.FC = () => {
                 {normalizationTasks.map((task) => (
                   <article key={task.id} className="grid gap-4 px-5 py-4 md:grid-cols-[1fr_auto] md:items-center">
                     <div>
-                      <div className="flex flex-wrap items-center gap-2"><Badge variant="warning">{task.issue_type === 'AMBIGUOUS_ABSENCE' ? 'X + ghi chú → Chờ duyệt' : 'Header lệch'}</Badge><span className="text-xs font-bold text-text-primary">{String(task.raw_payload.student_name || `Task #${task.id}`)} · {String(task.raw_payload.class_code || '')}</span></div>
+                      <div className="flex flex-wrap items-center gap-2"><Badge variant="warning">{task.issue_type === 'AMBIGUOUS_ABSENCE' ? (String(task.raw_payload.raw_attendance ?? '').toUpperCase().replace(/\s+/g, '') === '0.5X' ? '0.5X · Chờ duyệt' : 'X có ghi chú · Chờ duyệt') : 'Header lệch'}</Badge><span className="text-xs font-bold text-text-primary">{String(task.raw_payload.student_name || `Task #${task.id}`)} · {String(task.raw_payload.class_code || '')}</span></div>
                       <p className="mt-2 text-xs text-text-secondary">Buổi {String(task.raw_payload.session_number || '-')} · {String(task.raw_payload.date || '-')} · {String(task.raw_payload.start_time || '')}–{String(task.raw_payload.end_time || '')}</p>
                       <p className="text-xs text-text-muted">{String(task.raw_payload.sourceSheet || task.raw_payload.sheet || '')} · dòng {String(task.raw_payload.sourceRow || task.raw_payload.row || '-')} · {String(task.raw_payload.schedule_address || '')}</p>
                       <p className="text-xs text-text-secondary">Web hiện tại khi đồng bộ: {formatDiffVal(task.raw_payload.expected_teacher_status)}. Chưa thay trạng thái khi chưa duyệt.</p>
-                      <p className="mt-2 text-sm text-slate-700">{task.source_note || 'Không có ghi chú nguồn'}</p>
+                      <p className="mt-2 text-sm text-slate-700">{String(task.raw_payload.raw_note ?? task.source_note ?? 'Không có ghi chú nguồn')}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {task.issue_type === 'AMBIGUOUS_ABSENCE' && <><Button id={`normalization-approved-${task.id}`} size="sm" variant="secondary" disabled={normalizingTaskId !== null} isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_APPROVED_A')}>Nghỉ phép</Button><Button id={`normalization-unapproved-${task.id}`} size="sm" variant="primary" disabled={normalizingTaskId !== null} isLoading={normalizingTaskId === task.id} onClick={() => resolveNormalization(task, 'ABSENT_UNAPPROVED_C')}>Nghỉ không phép</Button></>}

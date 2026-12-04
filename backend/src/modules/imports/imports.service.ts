@@ -5,6 +5,7 @@ import { ImportBatchStatus, ImportRowStatus, ImportType, AttendanceStatus, Atten
 import { prisma } from '../../prisma/client';
 import { LEGACY_CLASS_SCALAR_SELECT, LEGACY_CLASS_SESSION_SCALAR_SELECT } from '../../shared/prisma-legacy-selects';
 import { ImportsRepository } from './imports.repository';
+import { createKaiwaStudyReportSource } from './kaiwa-study-report-source';
 import { SheetPreviewData, UploadResponse, ValidationReport, ValidationErrorItem, ValidationWarningItem, SaveMappingDTO, ImportBatchSummary, RequestActor, ReconcileItem, ReconcileClassification, LogicalSheet, MonthAttendanceBlock } from './imports.types';
 import { AppError } from '../../middlewares/error.middleware';
 import { normalizeDateOnly, attendanceStatusLabel } from '../attendance/attendance.utils';
@@ -1474,6 +1475,7 @@ export class ImportsService {
           let student = await tx.student.findUnique({
             where: { external_id: item.externalId },
           });
+          const isNewStudent = !student;
           if (student?.deleted_at) {
             throw new AppError(409, 'Học viên đã được lưu trữ, không thể nhập hoặc cập nhật');
           }
@@ -1577,6 +1579,9 @@ export class ImportsService {
               },
               include: { enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } } },
             });
+            if (isNewStudent && detectedProgramType === 'KAIWA') {
+              await createKaiwaStudyReportSource(tx, student, finalCsId);
+            }
           } else {
             // Overwrite enrollment: blank cell sets to null per Decision 4
             const updateData: any = {
@@ -1873,7 +1878,7 @@ export class ImportsService {
             date_of_birth: dob,
             occupation: occupation || null,
             note,
-          });
+          }, detectedProgramType === 'KAIWA' ? rowCSId : undefined);
 
           const packageCode = getColVal('package_code') || 'DEFAULT';
           const courseCode = getColVal('course_code');
@@ -2093,7 +2098,7 @@ export class ImportsService {
               await this.repo.upsertStudent({
                 external_id: extId || undefined,
                 full_name: studentName,
-              });
+              }, fallbackCSId);
 
               student = await this.repo.findStudentByExternalIdOrName(extId, fullName);
               if (!student) {
@@ -2668,6 +2673,8 @@ export class ImportsService {
           external_synced_at: new Date(),
         },
       });
+
+      if (!existing) await createKaiwaStudyReportSource(tx, student, csId);
 
       let enrollmentClass = null;
       if (snapshot.class_name) {

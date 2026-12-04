@@ -237,11 +237,14 @@ export type SyncPreviewRowClassification =
   | 'INVALID'
   | 'UNCHANGED';
 
+export type SyncPreviewStatus = 'MATCHED' | 'PENDING_REVIEW' | 'CONFLICT' | 'INVALID';
+
 export interface SyncFieldDiffItem {
   field: string;
   fieldLabel: string;
   before: unknown;
   after: unknown;
+  sourceValue?: unknown;
   entityType?: 'STUDENT' | 'ENROLLMENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
 }
 
@@ -257,6 +260,8 @@ export interface SyncPreviewRowItem {
   sourceStatus?: string | null;
   enrollmentStatus?: string | null;
   classification: SyncPreviewRowClassification;
+  previewStatus?: SyncPreviewStatus;
+  selectable?: boolean;
   entityType: 'STUDENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
   fieldDiffs: SyncFieldDiffItem[];
   warnings: string[];
@@ -268,6 +273,7 @@ export interface SyncPreviewRowItem {
 
 export interface SyncPreviewResponse {
   previewToken: string;
+  sheetName?: string;
   config: GoogleSheetSyncConfig;
   appliedFilter: {
     syncYear?: number | null;
@@ -281,6 +287,7 @@ export interface SyncPreviewResponse {
     createCount: number;
     updateCount: number;
     conflictCount: number;
+    pendingReviewCount?: number;
     invalidCount: number;
   };
   items: SyncPreviewRowItem[];
@@ -295,6 +302,7 @@ export interface SyncCommitResponse {
   updatedCount: number;
   skippedCount: number;
   failedCount: number;
+  pendingReviewCount?: number;
   message?: string;
 }
 

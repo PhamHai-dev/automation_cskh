@@ -2,16 +2,17 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { Button } from '../../../components/ui/Button';
-import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
+import { DataGroups } from '../components/DataManagementControls';
+import { getSyncPreviewStatus, isSyncPreviewSelectable, PREVIEW_STATUS_LABELS, SyncPreviewTable } from '../components/SyncPreviewTable';
 import { getSyncSourceTabs } from '../utils/sync-source-tabs';
 import {
   SyncFilterConfig,
   SyncFlowType,
   SyncPreviewResponse,
-  SyncPreviewRowClassification,
   SyncPreviewRowItem,
+  SyncPreviewStatus,
 } from '../types/imports.types';
 import {
   AlertTriangle,
@@ -21,15 +22,9 @@ import {
   Filter,
   RefreshCw,
   Search,
-  XCircle,
 } from 'lucide-react';
 
-type PreviewTabFilter =
-  | 'ALL'
-  | 'CREATE'
-  | 'UPDATE'
-  | 'CONFLICT'
-  | 'INVALID';
+type PreviewTabFilter = 'ALL' | SyncPreviewStatus;
 
 const FLOW_LABELS: Record<SyncFlowType, { label: string; colorClass: string }> = {
   JLPT_CARE: { label: 'Nội dung chăm sóc JLPT', colorClass: 'bg-violet-100 text-violet-800 border-violet-200' },
@@ -65,13 +60,6 @@ const ENROLLMENT_STATUS_OPTIONS = [
   'Kết thúc',
 ];
 const ALL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
-
-const formatDiffVal = (val: unknown): string => {
-  if (val === null || val === undefined || val === '') return '(Trống)';
-  if (typeof val === 'object') return JSON.stringify(val);
-  const statuses: Record<string, string> = { ATTENDED: '1', ABSENT_APPROVED_A: 'A', LEAVE_B: 'B', ABSENT_UNAPPROVED_C: 'C', TEACHER_ABSENT_D: 'D', TECH_ERROR_E: 'E' };
-  return statuses[String(val)] || String(val);
-};
 
 export const SyncPreviewPage: React.FC = () => {
   const { code = 'JLPT' } = useParams<{ code: string }>();
@@ -133,10 +121,9 @@ export const SyncPreviewPage: React.FC = () => {
           );
         }
 
-        // Default select all CREATE and UPDATE rows, unselect INVALID
         const initialSelected = new Set<string>();
         response.items.forEach((item) => {
-          if (item.classification !== 'INVALID' && item.defaultSelected) {
+          if (isSyncPreviewSelectable(item) && item.defaultSelected) {
             initialSelected.add(item.itemKey);
           }
         });
@@ -179,7 +166,7 @@ export const SyncPreviewPage: React.FC = () => {
   const filteredItems = useMemo(() => {
     if (!previewData) return [];
     return previewData.items.filter((item) => {
-      if (activeTab !== 'ALL' && item.classification !== activeTab) {
+      if (activeTab !== 'ALL' && getSyncPreviewStatus(item) !== activeTab) {
         return false;
       }
       if (searchQuery.trim()) {
@@ -198,7 +185,7 @@ export const SyncPreviewPage: React.FC = () => {
   const selectableValidKeys = useMemo(() => {
     if (!previewData) return [];
     return previewData.items
-      .filter((i) => i.classification !== 'INVALID')
+      .filter(isSyncPreviewSelectable)
       .map((i) => i.itemKey);
   }, [previewData]);
 
@@ -211,7 +198,7 @@ export const SyncPreviewPage: React.FC = () => {
   };
 
   const toggleRowKey = (item: SyncPreviewRowItem) => {
-    if (item.classification === 'INVALID') return;
+    if (!isSyncPreviewSelectable(item)) return;
     setSelectedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(item.itemKey)) {
@@ -239,7 +226,8 @@ export const SyncPreviewPage: React.FC = () => {
         filter_config: previewData.appliedFilter?.filterConfig,
       });
       if (!commitRes?.runId) throw new Error('Máy chủ chưa trả lịch sử đồng bộ; hãy kiểm tra trước khi thử lại');
-      toast.success(`Đã xử lý đồng bộ: ${commitRes.appliedCount} mục cập nhật. Xem lịch sử để kiểm tra mục chờ duyệt/bỏ qua.`);
+      const pending = commitRes.pendingReviewCount ?? 0;
+      toast.success(`Đã đồng bộ ${commitRes.appliedCount} mục${pending > 0 ? ` và chuyển ${pending} mục vào Chờ duyệt` : ''}.`);
       navigate(`/data-sync/history/${commitRes.runId}?code=${encodeURIComponent(code)}`);
     } catch (err: any) {
       toast.error(
@@ -249,37 +237,6 @@ export const SyncPreviewPage: React.FC = () => {
       );
     } finally {
       setCommitting(false);
-    }
-  };
-
-  const renderClassificationBadge = (cls: SyncPreviewRowClassification) => {
-    switch (cls) {
-      case 'CREATE':
-        return (
-          <Badge variant="success" dot>
-            Thêm mới
-          </Badge>
-        );
-      case 'UPDATE':
-        return (
-          <Badge variant="info" dot>
-            Cập nhật
-          </Badge>
-        );
-      case 'CONFLICT':
-        return (
-          <Badge variant="warning" dot>
-            Cảnh báo / Xung đột
-          </Badge>
-        );
-      case 'INVALID':
-        return (
-          <Badge variant="danger" dot>
-            Lỗi Validate (Chặn lưu)
-          </Badge>
-        );
-      default:
-        return <Badge variant="neutral">Không đổi</Badge>;
     }
   };
 
@@ -302,8 +259,7 @@ export const SyncPreviewPage: React.FC = () => {
             Đang phân tích dữ liệu nguồn &amp; kiểm tra Validate ({code})...
           </div>
           <p className="text-xs text-text-muted max-w-md">
-            Hệ thống đang đối chiếu từng dòng trên Sheet với cơ sở dữ liệu hiện
-            tại để hiển thị chi tiết Trước → Sau trước khi bạn xác nhận lưu.
+            Đang đối chiếu dữ liệu Sheet với Web.
           </p>
         </div>
       </PageContainer>
@@ -314,6 +270,13 @@ export const SyncPreviewPage: React.FC = () => {
   const flowType: SyncFlowType = cfg.flow_type || 'STUDENT_MASTER';
   const flowMeta = FLOW_LABELS[flowType] || FLOW_LABELS.STUDENT_MASTER;
   const sum = previewData.summary;
+  const statusCounts: Record<SyncPreviewStatus, number> = { MATCHED: 0, PENDING_REVIEW: 0, CONFLICT: 0, INVALID: 0 };
+  let selectedPendingCount = 0;
+  for (const item of previewData.items) {
+    const status = getSyncPreviewStatus(item);
+    statusCounts[status]++;
+    if (status === 'PENDING_REVIEW' && selectedKeys.has(item.itemKey)) selectedPendingCount++;
+  }
   const hasBlockingSourceError = flowType === 'JLPT_LEARNING_LOG' && previewData.items.some(
     (item) => item.classification === 'INVALID' && item.sourceContext?.blocking === true
   );
@@ -535,116 +498,19 @@ export const SyncPreviewPage: React.FC = () => {
           </div>
         )}
 
-        {/* 3. 5 KPI Filter Cards */}
         <div className="space-y-2">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('ALL')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                activeTab === 'ALL'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
-                  : 'bg-surface text-text-primary border-border hover:bg-surface-subtle'
-              }`}
-            >
-              <div
-                className={`text-[11px] font-semibold ${
-                  activeTab === 'ALL' ? 'text-slate-300' : 'text-text-muted'
-                }`}
-              >
-                Tất cả phát hiện
-              </div>
-              <div className="text-xl font-extrabold mt-1">
-                {previewData.items.length}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('CREATE')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                activeTab === 'CREATE'
-                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                  : 'bg-emerald-50/60 text-emerald-900 border-emerald-200 hover:bg-emerald-50'
-              }`}
-            >
-              <div
-                className={`text-[11px] font-semibold ${
-                  activeTab === 'CREATE'
-                    ? 'text-emerald-100'
-                    : 'text-emerald-700'
-                }`}
-              >
-                Thêm mới
-              </div>
-              <div className="text-xl font-extrabold mt-1">
-                +{sum.createCount}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('UPDATE')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                activeTab === 'UPDATE'
-                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                  : 'bg-blue-50/60 text-blue-900 border-blue-200 hover:bg-blue-50'
-              }`}
-            >
-              <div
-                className={`text-[11px] font-semibold ${
-                  activeTab === 'UPDATE' ? 'text-blue-100' : 'text-blue-700'
-                }`}
-              >
-                Cập nhật
-              </div>
-              <div className="text-xl font-extrabold mt-1">
-                ~{sum.updateCount}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('CONFLICT')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                activeTab === 'CONFLICT'
-                  ? 'bg-amber-500 text-white border-amber-500 shadow-sm'
-                  : 'bg-amber-50/60 text-amber-900 border-amber-200 hover:bg-amber-50'
-              }`}
-            >
-              <div
-                className={`text-[11px] font-semibold ${
-                  activeTab === 'CONFLICT' ? 'text-amber-100' : 'text-amber-700'
-                }`}
-              >
-                Cảnh báo / Xung đột
-              </div>
-              <div className="text-xl font-extrabold mt-1">
-                {sum.conflictCount}
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('INVALID')}
-              className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                activeTab === 'INVALID'
-                  ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                  : 'bg-rose-50/60 text-rose-900 border-rose-200 hover:bg-rose-50'
-              }`}
-            >
-              <div
-                className={`text-[11px] font-semibold ${
-                  activeTab === 'INVALID' ? 'text-rose-100' : 'text-rose-700'
-                }`}
-              >
-                Lỗi Validate - Chặn lưu
-              </div>
-              <div className="text-xl font-extrabold mt-1">
-                {sum.invalidCount}
-              </div>
-            </button>
-          </div>
+          <DataGroups<PreviewTabFilter>
+            label="Lọc theo trạng thái xem trước"
+            value={activeTab}
+            onChange={setActiveTab}
+            items={[
+              { value: 'ALL', label: 'Tất cả', count: previewData.items.length },
+              { value: 'MATCHED', label: PREVIEW_STATUS_LABELS.MATCHED, count: statusCounts.MATCHED, tone: 'study-report' },
+              { value: 'PENDING_REVIEW', label: PREVIEW_STATUS_LABELS.PENDING_REVIEW, count: statusCounts.PENDING_REVIEW, tone: 'teacher-attendance' },
+              { value: 'CONFLICT', label: PREVIEW_STATUS_LABELS.CONFLICT, count: statusCounts.CONFLICT },
+              { value: 'INVALID', label: PREVIEW_STATUS_LABELS.INVALID, count: statusCounts.INVALID },
+            ]}
+          />
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted px-1">
             <div>
@@ -694,171 +560,19 @@ export const SyncPreviewPage: React.FC = () => {
               <strong className="text-blue-600 font-bold">
                 {selectedKeys.size}
               </strong>{' '}
-              mục để cập nhật vào hệ thống
+              mục{selectedPendingCount > 0 && <> · {selectedPendingCount} mục chờ duyệt</>}
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table data-table="native" className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-border bg-surface-subtle/80 text-[11px] font-semibold text-text-muted uppercase tracking-wider">
-                  <th scope="col" className="py-3 pl-4 pr-2 w-10">
-                    <input
-                      type="checkbox"
-                      checked={
-                        selectableValidKeys.length > 0 &&
-                        selectedKeys.size === selectableValidKeys.length
-                      }
-                      onChange={(e) =>
-                        e.target.checked
-                          ? handleSelectAllValid()
-                          : handleDeselectAll()
-                      }
-                      className="rounded border-border-strong text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
-                  </th>
-                  <th scope="col" className="py-3 px-3 w-20">Dòng</th>
-                  <th scope="col" className="py-3 px-3 w-32">Mã lớp</th>
-                  <th scope="col" className="py-3 px-3 w-36">Mã HV</th>
-                  <th scope="col" className="py-3 px-3 w-48">Họ và tên</th>
-                  <th scope="col" className="py-3 px-3 w-40">Phân loại</th>
-                  <th scope="col" className="py-3 pl-3 pr-4">
-                    Chi tiết thay đổi (Trước → Sau) &amp; Cảnh báo Validate
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredItems.length === 0 ? (
-                  <tr>
-                    <td data-align="center" colSpan={7} className="py-12 text-center text-text-muted">
-                      Không có dòng dữ liệu nào trong phân loại này.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredItems.map((item) => {
-                    const isInvalid = item.classification === 'INVALID';
-                    const isChecked = selectedKeys.has(item.itemKey);
-                    const displayStudentName =
-                      item.fullName || item.studentName || '—';
-
-                    return (
-                      <tr
-                        key={item.itemKey}
-                        className={`transition-colors ${
-                          isInvalid
-                            ? 'bg-rose-50/30'
-                            : isChecked
-                            ? 'bg-blue-50/20 hover:bg-blue-50/40'
-                            : 'hover:bg-surface-subtle/70'
-                        }`}
-                      >
-                        <td data-align="center" data-wrap="nowrap" className="py-3.5 pl-4 pr-2 align-top">
-                          <input
-                            type="checkbox"
-                            disabled={isInvalid}
-                            checked={isChecked}
-                            onChange={() => toggleRowKey(item)}
-                            className="rounded border-border-strong text-blue-600 focus:ring-blue-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer mt-0.5"
-                          />
-                        </td>
-                        <td data-align="center" data-wrap="nowrap" className="py-3.5 px-3 align-top font-mono font-semibold text-text-secondary">
-                          #{item.rowNumber}
-                        </td>
-                        <td data-align="center" data-wrap="nowrap" className="py-3.5 px-3 align-top">
-                          {item.classCode ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold text-[11px]">
-                              {item.classCode}
-                            </span>
-                          ) : (
-                            <span className="text-text-muted">—</span>
-                          )}
-                        </td>
-                        <td data-align="center" data-wrap="nowrap" className="py-3.5 px-3 align-top">
-                          <div className="font-mono font-bold text-text-primary">
-                            {item.externalId || '—'}
-                          </div>
-                          {item.packageCode && (
-                            <div className="text-[11px] text-text-muted mt-0.5 font-mono">
-                              {item.packageCode}
-                            </div>
-                          )}
-                        </td>
-                        <td data-align="left" data-wrap="normal" className="py-3.5 px-3 align-top">
-                          <div className="font-bold text-text-primary">
-                            {displayStudentName}
-                          </div>
-                          {item.sourceContext && <div className="text-xs text-text-secondary mt-1 space-y-1">
-                            <p>Buổi {String(item.sourceContext.session_number)} ({String(item.sourceContext.source_header)}) · {String(item.sourceContext.date)} · {String(item.sourceContext.start_time)}–{String(item.sourceContext.end_time || '')}</p>
-                            <p className="text-text-muted">{String(item.sourceContext.sheet)} · dòng {String(item.sourceContext.row)} · cột {String(item.sourceContext.column)} · Lịch {String(item.sourceContext.schedule_address)}</p>
-                            <p>{String(item.sourceContext.conversion)}</p>
-                          </div>}
-                          {(item.sourceStatus || item.enrollmentStatus) && (
-                            <div className="text-[11px] text-text-muted mt-0.5">
-                              {[item.sourceStatus, item.enrollmentStatus]
-                                .filter(Boolean)
-                                .join(' • ')}
-                            </div>
-                          )}
-                        </td>
-                        <td data-align="center" data-wrap="nowrap" className="py-3.5 px-3 align-top">
-                          {renderClassificationBadge(item.classification)}
-                        </td>
-                        <td data-align="left" data-wrap="normal" className="py-3.5 pl-3 pr-4 align-top space-y-2">
-                          {item.fieldDiffs && item.fieldDiffs.length > 0 && (
-                            <div className="space-y-1.5">
-                              {item.fieldDiffs.map((diff, dIdx) => (
-                                <div
-                                  key={dIdx}
-                                  className="flex flex-wrap items-center gap-1.5 text-xs leading-relaxed"
-                                >
-                                  <span className="font-semibold text-text-secondary">
-                                    [{diff.fieldLabel || diff.field}]:
-                                  </span>
-                                  {item.classification !== 'CREATE' && (
-                                    <>
-                                      <span className="line-through text-red-600 bg-red-50 px-1.5 py-0.5 rounded">
-                                        {formatDiffVal(diff.before)}
-                                      </span>
-                                      <span className="text-text-muted">→</span>
-                                    </>
-                                  )}
-                                  <span className="text-emerald-700 bg-emerald-50 font-semibold px-1.5 py-0.5 rounded">
-                                    {formatDiffVal(diff.after)}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {item.warnings &&
-                            item.warnings.map((w, wIdx) => (
-                              <div
-                                key={wIdx}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium"
-                              >
-                                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                <span>{w}</span>
-                              </div>
-                            ))}
-
-                          {item.errors &&
-                            item.errors.map((errText, eIdx) => (
-                              <div
-                                key={eIdx}
-                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold"
-                              >
-                                <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                                <span>{errText}</span>
-                              </div>
-                            ))}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <SyncPreviewTable
+            items={filteredItems}
+            sheetName={previewData.sheetName || cfg.sheet_name}
+            selectedKeys={selectedKeys}
+            onToggle={toggleRowKey}
+            onToggleAll={checked => checked ? handleSelectAllValid() : handleDeselectAll()}
+            allSelected={selectableValidKeys.length > 0 && selectedKeys.size === selectableValidKeys.length}
+            hasSelectableItems={selectableValidKeys.length > 0}
+          />
         </div>
 
         {/* 5. Sticky Action Bar Footer */}
@@ -877,7 +591,7 @@ export const SyncPreviewPage: React.FC = () => {
               <span className="text-xs text-text-secondary hidden sm:inline">
                 Sẵn sàng cập nhật{' '}
                 <strong className="text-text-primary">{selectedKeys.size}</strong>{' '}
-                {hasBlockingSourceError ? 'Nguồn NKHT có lỗi cấu trúc/định danh; cần sửa và phân tích lại trước khi lưu.' : `mục hợp lệ (đã chặn ${sum.invalidCount} mục lỗi Validate)`}
+                {hasBlockingSourceError ? 'mục đã chọn. Hãy sửa lỗi cấu trúc hoặc định danh nguồn NKHT rồi phân tích lại.' : `mục hợp lệ (${sum.invalidCount} mục lỗi đã loại)`}
               </span>
               <Button
                 variant="primary"
@@ -887,8 +601,7 @@ export const SyncPreviewPage: React.FC = () => {
                 onClick={handleCommit}
                 leftIcon={<CheckCircle2 className="w-4 h-4" />}
               >
-                Đồng ý &amp; Cập nhật vào hệ thống ({selectedKeys.size} mục đã
-                chọn)
+                Xác nhận đồng bộ ({selectedKeys.size})
               </Button>
             </div>
           </div>

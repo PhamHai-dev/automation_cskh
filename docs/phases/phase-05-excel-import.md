@@ -6,6 +6,12 @@
 - Dependencies: Phase 4 DONE
 - Open questions: Q-001 (RESOLVED), Q-003 (RESOLVED), Q-004 (RESOLVED).
 
+## Nguồn Báo cáo học tập Kaiwa
+
+Khi tạo hồ sơ học viên Kaiwa mới từ Web, import Excel hoặc đồng bộ nguồn tổng, hệ thống thêm một nguồn trong nhóm Báo cáo học tập. Nguồn gắn với ID nội bộ của học viên và chờ người có quyền cấu hình tệp rồi đồng bộ thủ công.
+
+Lần đầu nạp danh sách nguồn sau cập nhật sẽ bổ sung nguồn còn thiếu cho học viên Kaiwa hiện có chưa lưu trữ. Giữ nguyên cấu hình đã khớp theo mã học viên hoặc theo tên khi tên xác định được duy nhất một hồ sơ.
+
 ## Mục tiêu
 
 Import dữ liệu thực tế có preview/mapping/validation/log; không import âm thầm.

@@ -1,5 +1,31 @@
 # Project Changelog
 
+## 2026-12-04 — Duyệt chuyên cần JLPT từ file giáo viên
+
+- `X` có ghi chú và mọi `0.5X` hiện ở mục **Chờ duyệt**. `X` trống ghi chú ghi C. Dấu trạng thái kỹ thuật chỉ dùng để khôi phục trạng thái từ bản sao lưu đã xác minh.
+
+## 2026-12-04 — Tạo sẵn nguồn Báo cáo học tập Kaiwa
+
+- Học viên Kaiwa mới từ Web, Excel hoặc nguồn tổng có một nguồn Báo cáo học tập chờ cấu hình. Nguồn được gắn với học viên kể cả khi chưa có mã ngoài và chỉ hiện trong phạm vi được cấp quyền.
+- Lần đầu nạp trang Đồng bộ sau cập nhật, hệ thống bổ sung nguồn chờ cấu hình cho học viên Kaiwa hiện có đang thiếu và giữ nguyên các nguồn đã thiết lập.
+
+## 2026-12-04 — Đối chiếu Sheet và Web khi xem trước đồng bộ
+
+- Bảng xem trước có cột tab/ô nguồn, giá trị Sheet, giá trị Web hiện tại và giá trị ghi vào Web. Có bộ lọc Khớp, Chờ duyệt, Xung đột và Lỗi dữ liệu.
+- Điểm danh giáo viên JLPT tách `X` có ghi chú tự do vào Chờ duyệt. Giá trị điểm danh dự kiến ghi được so với điểm danh CVHT trên Web để hiển thị Xung đột khi có chênh lệch.
+
+## 2026-12-04 — Hiển thị trạng thái ở Điểm danh Theo học viên
+
+- Bổ sung mã ca trong kết quả điểm danh của API ghi danh để hiển thị lượt chấm CVHT theo học viên.
+
+## 2026-12-04 — Tắt lịch đồng bộ tự động khi đang chạy
+
+- Công tắc nguồn tổng Kaiwa/JLPT tắt được lịch tự động khi có phiên đang đồng bộ. Phiên hiện tại có thể hoàn tất và các phiên sau vẫn có thể chạy thủ công.
+
+## 2026-12-04 — Lịch sử theo nguồn đồng bộ
+
+- Thao tác **Xem lịch sử** mở danh sách phiên theo nguồn đã chọn. Chi tiết mở theo mã phiên trả về từ API. Kết quả trống hiển thị trạng thái chưa có phiên trong bộ lọc.
+
 ## 2026-12-04 — Chương trình lớp ở Điểm danh giáo viên
 
 - Sửa dữ liệu lớp trả về cho trang Điểm danh. Đồng bộ nguồn tổng tạo lớp theo chương trình của nguồn và báo lỗi khi ghép với lớp sai chương trình hoặc khớp nhiều lớp.
