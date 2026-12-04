@@ -17,16 +17,15 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { attendanceApi, classSessionsApi } from '../api/sessions.api';
 import { useAuth } from '../../../contexts/AuthContext';
-import { JlptLearningColumns, JlptLearningHeaders, JlptLearningProvider } from './JlptLearningColumns';
 import { AttendanceSessionDrawer } from './AttendanceSessionDrawer';
 import {
-  MonthlyAttendanceCell,
+  MonthlyEmptyDateCell,
+  MonthlySessionBadge,
   AttendanceMatrixLegendBar,
   classifySessionAttendance,
   MatrixCellFilter,
   AttendanceLegendCounts,
 } from './AttendanceCellBadge';
-import { AttendanceStatusStack } from './AttendanceStatusStack';
 import {
   ChevronLeft,
   ChevronRight,
@@ -37,6 +36,7 @@ import {
   Clock,
   Users,
   BarChart3,
+  Plus,
   Trash2,
   UserRoundCheck,
   Edit,
@@ -65,6 +65,7 @@ export interface StudentRow {
   end_date?: string | null;         // Cột L: Ngày kết thúc/Bảo lưu
   start_time?: string | null;       // Cột M: Giờ học (1)
   schedule_pattern?: string | null; // Cột N: Lịch học (1)
+  duration_minutes?: number | null; // Cột O: Thời lượng buổi học (1)
   teacher_name?: string | null;     // Cột U: Giáo viên
   teacher_code?: string | null;     // Cột V: Mã GV
   class_name: string;               // Cột W: Tên lớp
@@ -100,7 +101,6 @@ export interface AttendanceMatrixProps {
   ) => Promise<void>;
   activeTab?: AttendanceTab;
   titleHeader?: React.ReactNode;
-  externalViewControls?: boolean;
   visibleColumns?: Record<string, boolean>;
   onAssignTeacherForClass?: (classId: number) => void;
   onEditClassById?: (classId: number) => void;
@@ -112,6 +112,8 @@ export interface AttendanceMatrixProps {
   onCurrentPeriodDateChange?: (date: Date) => void;
   detailedFilterMode?: 'week' | 'month';
   onDetailedFilterModeChange?: (mode: 'week' | 'month') => void;
+  detailedViewMode?: 'matrix' | 'log';
+  onDetailedViewModeChange?: (mode: 'matrix' | 'log') => void;
   onlyDaysWithSessions?: boolean;
   onOnlyDaysWithSessionsChange?: (val: boolean) => void;
   selectedEnrollmentIds?: Set<number>;
@@ -123,7 +125,6 @@ export interface AttendanceMatrixProps {
   onPageChange?: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
   isFetchingData?: boolean;
-  showJlptLearningColumns?: boolean;
 }
 
 export type AttendanceTab = 'quick' | 'detailed' | 'stats';
@@ -174,7 +175,7 @@ const STATUS_CONFIG: Record<
     label: 'Lỗi kỹ thuật (E)',
     short: 'E',
     bg: 'bg-slate-200 hover:bg-slate-300',
-    text: 'text-text-primary font-extrabold',
+    text: 'text-slate-800 font-extrabold',
     border: 'border-slate-400',
   },
 };
@@ -223,7 +224,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   onSaveCustom,
   activeTab: controlledActiveTab,
   titleHeader,
-  externalViewControls = false,
   visibleColumns,
   onAssignTeacherForClass,
   onEditClassById,
@@ -235,6 +235,8 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   onCurrentPeriodDateChange,
   detailedFilterMode: controlledDetailedFilterMode,
   onDetailedFilterModeChange,
+  detailedViewMode: controlledDetailedViewMode,
+  onDetailedViewModeChange,
   onlyDaysWithSessions: controlledOnlyDaysWithSessions,
   onOnlyDaysWithSessionsChange: _onOnlyDaysWithSessionsChange,
   selectedEnrollmentIds: controlledSelectedEnrollmentIds,
@@ -246,7 +248,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   onPageChange,
   onPageSizeChange,
   isFetchingData = false,
-  showJlptLearningColumns: controlledShowJlptLearningColumns,
 }) => {
   const isColVisible = (key: string): boolean => {
     if (!visibleColumns) return true;
@@ -260,9 +261,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   const isCSOnly = Boolean(user?.roles.includes('CS') && !isAdminOrManage);
   const isTeacherOnly = Boolean(user?.roles.includes('TEACHER') && !isAdminOrManage && !user?.roles.includes('CS'));
   const selectedSide: AttendanceSide = isAdminOrManage ? 'ADMIN' : isCSOnly ? 'CS' : 'TEACHER';
-  const showJlptLearningColumns = import.meta.env.VITE_ENABLE_JLPT_LEARNING_LOG === 'true' &&
-    (controlledShowJlptLearningColumns ?? students.some(st => st.program_type?.toUpperCase() === 'JLPT'));
-  const canWriteJlptRecords = Boolean(user?.roles.some(role => ['ADMIN', 'MANAGE', 'TEACHER'].includes(role)));
 
   const [internalActiveTab] = useState<AttendanceTab>('quick');
   const activeTab = controlledActiveTab ?? internalActiveTab;
@@ -305,6 +303,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   const setFilterMode = (next: 'month' | 'week') => {
     setInternalFilterMode(next);
     onDetailedFilterModeChange?.(next);
+  };
+
+  // Tab 2: chế độ xem Bảng tháng ('matrix') hoặc Nhật ký buổi học ('log')
+  const [internalDetailedViewMode, setInternalDetailedViewMode] = useState<'matrix' | 'log'>('matrix');
+  const detailedViewMode = controlledDetailedViewMode ?? internalDetailedViewMode;
+  const setDetailedViewMode = (next: 'matrix' | 'log') => {
+    setInternalDetailedViewMode(next);
+    onDetailedViewModeChange?.(next);
   };
 
   // Tab 2: chỉ hiện những ngày có buổi học phát sinh trong kỳ
@@ -401,7 +407,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   const [bulkCsNote, setBulkCsNote] = useState('');
 
   const [savingSessionId, setSavingSessionId] = useState<number | 'draft' | null>(null);
-  const [, setSavingActionKey] = useState<string | null>(null);
+  const [savingActionKey, setSavingActionKey] = useState<string | null>(null);
   const [createdSessions, setCreatedSessions] = useState<ClassSession[]>([]);
   const [deletedSessionIds, setDeletedSessionIds] = useState<Set<number>>(new Set());
   const [attendanceOverrides, setAttendanceOverrides] = useState<Map<string, Attendance>>(new Map());
@@ -449,7 +455,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     if (!serverPagination) {
       setInternalPage(1);
     }
-  }, [activeTab, onlyStudentsWithDaySchedule, quickDate, students.length, serverPagination]);
+  }, [activeTab, detailedViewMode, onlyStudentsWithDaySchedule, quickDate, students.length, serverPagination]);
 
   useEffect(() => {
     if (!activeInlinePickerKey) return;
@@ -631,6 +637,48 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     });
     return map;
   }, [rawAttendanceMap, activeSide]);
+
+  // Tab 2: Danh sách Nhật ký buổi học trong kỳ (xếp mới nhất lên đầu)
+  const periodSessionLogs = useMemo(() => {
+    const periodDateSet = new Set(datesList.map((d) => toDateString(d)));
+    const rows: Array<{
+      key: string;
+      student: StudentRow;
+      session: ClassSession;
+      dateStr: string;
+      caNumber: number;
+      att: Attendance | undefined;
+    }> = [];
+
+    students.forEach((st) => {
+      if (st.enrollment_class_id <= 0) return;
+      datesList.forEach((d) => {
+        const dStr = toDateString(d);
+        if (!periodDateSet.has(dStr)) return;
+        const daySessions = getSessionsForCell(st.enrollment_class_id, dStr);
+        daySessions.forEach((sess, idx) => {
+          const att = rawAttendanceMap.get(`${st.enrollment_class_id}_session_${sess.id}`);
+          rows.push({
+            key: `${st.enrollment_class_id}_session_${sess.id}`,
+            student: st,
+            session: sess,
+            dateStr: dStr,
+            caNumber: idx + 1,
+            att,
+          });
+        });
+      });
+    });
+
+    return rows.sort(
+      (a, b) =>
+        b.dateStr.localeCompare(a.dateStr) ||
+        b.caNumber - a.caNumber ||
+        a.student.full_name.localeCompare(b.student.full_name)
+    );
+  }, [students, datesList, sessionsByClassAndDate, rawAttendanceMap]);
+
+
 
   // Clean up clearedKeys when attendances updates from server
   React.useEffect(() => {
@@ -1087,16 +1135,23 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
       for (const [dateStr, items] of byDate.entries()) {
         const daySessions = sessionsByClassAndDate.get(`${cls.id}_${dateStr}`) || [];
         let session = daySessions[bulkSessionIndex];
+        let createdSession = false;
         if (!session) {
           session = await classSessionsApi.create(cls.id, { session_date: dateStr });
+          createdSession = true;
         }
-        await attendanceApi.bulkMark(cls.id, session.id, {
-          items: items.map((i) => ({
-            enrollment_class_id: i.ecId,
-            status: i.status,
-          })),
-          side: activeSide,
-        });
+        try {
+          await attendanceApi.bulkMark(cls.id, session.id, {
+            items: items.map((i) => ({
+              enrollment_class_id: i.ecId,
+              status: i.status,
+            })),
+            side: activeSide,
+          });
+        } catch (error) {
+          if (createdSession) await classSessionsApi.remove(cls.id, session.id, false).catch(() => undefined);
+          throw error;
+        }
       }
       onRefresh();
     }
@@ -1445,18 +1500,26 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
     // Thu gọn thanh chọn trạng thái inline ngay khi chọn
     setActiveInlinePickerKey(null);
+    if (!session) return toast.error('Cần chọn trạng thái điểm danh trước khi nhập ghi chú');
     setSavingSessionId(session?.id ?? 'draft');
     try {
       const existingCount = getSessionsForCell(enrollmentClassId, dateStr).length;
-      const target = await ensureSessionForCell(classId, dateStr, caNo, session);
-      const saved = await attendanceApi.mark(classId, target.id, {
+      const hadSession = Boolean(session || getSessionsForCell(enrollmentClassId, dateStr)[caNo - 1]);
+      const target = session;
+      let saved: Attendance;
+      try {
+        saved = await attendanceApi.mark(classId, target.id, {
         enrollment_class_id: enrollmentClassId,
         status,
         side: activeSide,
         ...(draftLesson !== undefined ? { lesson_topic: draftLesson } : {}),
         ...(draftTeacherNote !== undefined ? { teacher_note: draftTeacherNote } : {}),
         ...(draftCsNote !== undefined ? { cs_note: draftCsNote } : {}),
-      });
+        });
+      } catch (error) {
+        if (!hadSession) await classSessionsApi.remove(classId, target.id, false).catch(() => undefined);
+        throw error;
+      }
       setAttendanceOverrides((current) => {
         const next = new Map(current);
         const key = `${enrollmentClassId}_session_${target.id}`;
@@ -1590,28 +1653,35 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
       setAttendanceOverrides((current) => {
         const next = new Map(current);
         const existing = rawAtt || attendance;
-        const teacherStatus = activeSide === 'TEACHER' ? null : existing.teacher_status;
-        const csStatus = activeSide === 'CS' ? null : existing.cs_status;
-        const hasOpinion = Boolean(teacherStatus || csStatus);
-        next.set(key, {
-          ...existing,
-          teacher_status: teacherStatus,
-          cs_status: csStatus,
-          ...(activeSide === 'TEACHER' ? { lesson_topic: null, teacher_note: null } : {}),
-          ...(activeSide === 'CS' ? { cs_note: null } : {}),
-          resolved_by_id: null,
-          resolved_at: null,
-          resolution_note: null,
-          status: teacherStatus || csStatus || existing.status,
-          reconciliation_state: teacherStatus && csStatus
-            ? teacherStatus === csStatus ? 'MATCHED' : 'CONFLICT'
-            : teacherStatus ? 'PENDING_CS' : 'PENDING_TEACHER',
-          deleted_at: hasOpinion ? null : new Date().toISOString(),
-        } as Attendance);
+        if (activeSide === 'ADMIN') {
+          next.set(key, {
+            ...existing,
+            teacher_status: null,
+            cs_status: null,
+            deleted_at: new Date().toISOString(),
+          } as any);
+        } else {
+          const nextTeacherStatus = activeSide === 'TEACHER' ? null : (existing.teacher_status ?? null);
+          const nextCsStatus = activeSide === 'CS' ? null : (existing.cs_status ?? null);
+          if (!nextTeacherStatus && !nextCsStatus) {
+            next.set(key, {
+              ...existing,
+              teacher_status: null,
+              cs_status: null,
+              deleted_at: new Date().toISOString(),
+            } as any);
+          } else {
+            next.set(key, {
+              ...existing,
+              teacher_status: nextTeacherStatus,
+              cs_status: nextCsStatus,
+              reconciliation_state: nextTeacherStatus ? 'PENDING_CS' : 'PENDING_TEACHER',
+            });
+          }
+        }
         return next;
       });
-      toast.info('Đã xóa ca điểm danh của bạn cho học viên này');
-      window.dispatchEvent(new Event('teacher-attendance-updated'));
+      toast.info('Đã chuyển sang Chưa điểm danh');
       onRefresh();
     } catch (err: any) {
       toast.error(err.response?.data?.message || err.message || 'Không thể xóa điểm danh');
@@ -1689,9 +1759,8 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     const records = getSessionAttendanceRecords(session);
     const myRecords = records.filter((r) => hasCurrentSideDataOnRecord(r));
     const otherSidesExist = records.some((r) => hasOtherSidesDataOnRecord(r));
-    const hasMarkedRecords = countMarkedInCa(session) > 0;
 
-    if (!hasMarkedRecords) {
+    if (myRecords.length === 0 && !otherSidesExist) {
       void performDeleteCa(classId, className, dateStr, caNumber, session, false);
       return;
     }
@@ -1864,6 +1933,31 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     }
   };
 
+  // "+ thêm ca" từ 1 dòng học viên: tạo Ca n+1 cho cả lớp trong ngày và mở luôn
+  // thanh chọn trạng thái inline của đúng Ca mới trên dòng học viên đó (giống bên GV).
+  const handleAddCaForStudent = async (st: StudentRow, dateStr: string) => {
+    const classId = cls?.id || st.class_id;
+    if (!classId) return toast.error('Không xác định được lớp học');
+    const key = `addca_${classId}_${dateStr}`;
+    setSavingActionKey(key);
+    try {
+      const created = await classSessionsApi.create(classId, { session_date: dateStr });
+      setCreatedSessions((current) => [...current, created]);
+      const allDay = [...(sessionsByClassAndDate.get(`${classId}_${dateStr}`) || []), created].sort(
+        compareSessionsInDay
+      );
+      const newCaNumber = allDay.findIndex((s) => s.id === created.id) + 1 || allDay.length;
+      setActiveInlinePickerKey(`${st.enrollment_class_id}_${dateStr}_s${newCaNumber}`);
+      toast.success(`Đã thêm Ca ${newCaNumber} cho ngày ${formatSessionDate(dateStr)}`);
+      onRefresh();
+      window.dispatchEvent(new Event('teacher-attendance-updated'));
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể thêm ca học');
+    } finally {
+      setSavingActionKey((prev) => (prev === key ? null : prev));
+    }
+  };
+
   // Bộ lọc nhanh theo trạng thái ô trên Bảng tháng
   const [matrixCellFilter, setMatrixCellFilter] = useState<MatrixCellFilter>('ALL');
 
@@ -1871,12 +1965,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     const counts: AttendanceLegendCounts = {
       conflict: 0,
       pendingOneSide: 0,
+      sessionUnmarked: 0,
       matched: 0,
       adminResolved: 0,
     };
     const matchingStudentIdsByFilter: Record<Exclude<MatrixCellFilter, 'ALL'>, Set<number>> = {
       CONFLICT: new Set<number>(),
       PENDING_ONE_SIDE: new Set<number>(),
+      SESSION_UNMARKED: new Set<number>(),
       MATCHED: new Set<number>(),
       ADMIN_RESOLVED: new Set<number>(),
     };
@@ -1895,6 +1991,9 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           } else if (classified.category === 'PENDING_ONE_SIDE') {
             counts.pendingOneSide++;
             matchingStudentIdsByFilter.PENDING_ONE_SIDE.add(st.enrollment_class_id);
+          } else if (classified.category === 'SESSION_UNMARKED') {
+            counts.sessionUnmarked++;
+            matchingStudentIdsByFilter.SESSION_UNMARKED.add(st.enrollment_class_id);
           } else if (classified.category === 'MATCHED') {
             counts.matched++;
             matchingStudentIdsByFilter.MATCHED.add(st.enrollment_class_id);
@@ -1925,9 +2024,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
         : activeSide === 'CS'
         ? Boolean(rawAtt?.cs_status)
         : isAttendanceFinalized(rawAtt);
-    const shouldEdit = isTeacherOnly && activeTab === 'detailed'
-      ? false
-      : st.is_readonly_for_cs
+    const shouldEdit = st.is_readonly_for_cs
       ? false
       : defaultEditing !== undefined
       ? defaultEditing
@@ -1947,24 +2044,89 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     return `Tháng ${month} / ${year}`;
   }, [currentDate, filterMode, datesList]);
 
+  // Tab 2 (Bảng tháng): hiển thị phân biệt rõ 7 trạng thái quy trình (Chưa tạo ca / Đã mở ca chưa chấm / Mới 1 bên chấm / Hai bên lệch / Đã khớp / Admin chốt / Có ghi chú).
   const renderMatrixDateCell = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
+    const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
+    const formattedDateLabel = new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN');
+
+    if (daySessions.length === 0) {
+      return (
+        <MonthlyEmptyDateCell
+          id={`attendance-cell-${st.enrollment_class_id}-${dateStr}`}
+          studentName={st.full_name}
+          dateLabel={formattedDateLabel}
+          onClick={() => {
+            if (st.is_readonly_for_cs) return;
+            openDrawer(st, dateStr, 1, true);
+          }}
+        />
+      );
+    }
+
+    const nextSessionNumber = daySessions.length + 1;
+
     return (
-      <MonthlyAttendanceCell
+      <div
         id={`attendance-cell-${st.enrollment_class_id}-${dateStr}`}
-        sessions={getSessionsForCell(st.enrollment_class_id, dateStr)}
-        getAttendance={(session) => rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`)}
-        studentName={st.full_name}
-        dateLabel={new Date(`${dateStr}T00:00:00`).toLocaleDateString('vi-VN')}
-        teacherOnlyView={isTeacherOnly}
-        onOpenSession={(sessionNumber) => openDrawer(st, dateStr, sessionNumber)}
-      />
+        className="group/cell flex min-h-9 w-full min-w-[64px] flex-wrap items-center justify-center gap-1 px-1 py-1"
+      >
+        {daySessions.map((session, index) => {
+          const sessionNumber = index + 1;
+          const rawAtt = rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`);
+          return (
+            <MonthlySessionBadge
+              id={`attendance-badge-${st.enrollment_class_id}-${dateStr}-${sessionNumber}`}
+              key={session.id}
+              session={session}
+              sessionNumber={sessionNumber}
+              totalSessionsInDay={daySessions.length}
+              att={rawAtt}
+              studentName={st.full_name}
+              dateLabel={formattedDateLabel}
+              onClick={() => openDrawer(st, dateStr, sessionNumber)}
+            />
+          );
+        })}
+
+        <button
+          id={`attendance-add-session-${st.enrollment_class_id}-${dateStr}`}
+          type="button"
+          disabled={Boolean(st.is_readonly_for_cs)}
+          onClick={() => {
+            if (st.is_readonly_for_cs) return;
+            openDrawer(st, dateStr, nextSessionNumber, true);
+          }}
+          aria-label={`Thêm Ca ${nextSessionNumber} cho ${st.full_name} ngày ${formattedDateLabel}`}
+          title={
+            st.is_readonly_for_cs
+              ? 'Chế độ Chỉ xem (không được thêm ca)'
+              : `Thêm ca tiếp theo (Ca ${nextSessionNumber})`
+          }
+          className="inline-flex h-6 w-5 items-center justify-center rounded-md border border-dashed border-primary/50 text-xs font-extrabold text-primary opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          +
+        </button>
+      </div>
     );
   };
 
-  // Cùng một dropdown cho mọi tài khoản; + chỉ mở menu, chọn trạng thái mới lưu ca.
+  // ===== Tab 1 (Nhập điểm danh) chuẩn progressive disclosure giống bên GV =====
+  const QUICK_INLINE_BUTTONS: Array<{ status: AttendanceStatus; code: string; shortLabel: string }> = [
+    { status: 'ATTENDED', code: '1', shortLabel: 'Có mặt' },
+    { status: 'ABSENT_APPROVED_A', code: 'A', shortLabel: 'Có phép' },
+    { status: 'LEAVE_B', code: 'B', shortLabel: 'Bảo lưu' },
+    { status: 'ABSENT_UNAPPROVED_C', code: 'C', shortLabel: 'Không phép' },
+    { status: 'TEACHER_ABSENT_D', code: 'D', shortLabel: 'GV nghỉ' },
+    { status: 'TECH_ERROR_E', code: 'E', shortLabel: 'Lỗi KT' },
+  ];
+
+  // Cột có thể chấm ở Tab 1: mặc định "—" + "+"; bấm "—" mới bung thanh 6 trạng thái;
+  // chọn xong thu gọn thành chip "Ca n: Mã · Trạng thái". Kèm nút xóa ca (thùng rác).
+  // variant='admin-final': chỉ đọc att.status (kết quả chốt); chưa chốt thì hiện "—"
+  // kèm dòng note trạng thái đối chiếu bên dưới (chờ GV / chờ CSKH / hai bên lệch...).
   const renderQuickInlineStatusStack = (
     st: StudentRow,
     dateStr: string,
@@ -1972,22 +2134,211 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     variant: 'mark' | 'admin-final' = 'mark'
   ) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="text-xs italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
+    const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
+    const totalCa = Math.max(1, daySessions.length);
+    const classId = resolveClassId(st.enrollment_class_id);
+
     return (
-      <AttendanceStatusStack
-        id={`attendance-status-${st.enrollment_class_id}-${dateStr}`}
-        studentName={st.full_name}
-        sessions={getSessionsForCell(st.enrollment_class_id, dateStr)}
-        readStatus={(session) => readStatus(rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`))}
-        disabled={savingSessionId !== null || Boolean(st.is_readonly_for_cs)}
-        onSelect={(session, caNo, status) => handleStatusSelect(st.enrollment_class_id, dateStr, session, status, caNo)}
-        onDelete={(session) => handleClearCell(st.enrollment_class_id, session)}
-        renderMeta={variant === 'admin-final' ? (session) => {
-          const att = rawAttendanceMap.get(`${st.enrollment_class_id}_session_${session.id}`);
-          return <span className="text-[10px] text-text-secondary">{att?.reconciliation_state === 'RESOLVED' ? 'Đã phân xử' : 'Đã khớp'}</span>;
-        } : undefined}
-      />
+      <div className="flex flex-col items-start gap-1.5">
+        {Array.from({ length: totalCa }, (_, idx) => {
+          const caNo = idx + 1;
+          const sess = daySessions[caNo - 1];
+          const att = sess ? rawAttendanceMap.get(`${st.enrollment_class_id}_session_${sess.id}`) : undefined;
+          const curStatus = readStatus(att);
+          const cfg = curStatus ? STATUS_CONFIG[curStatus] : null;
+          const pickerKey = `${st.enrollment_class_id}_${dateStr}_s${caNo}`;
+          const isOpen = activeInlinePickerKey === pickerKey;
+          const isDeletingThisCa = Boolean(sess && savingActionKey === `delca_${sess.id}`);
+          const isAddingCa = savingActionKey === `addca_${classId}_${dateStr}`;
+
+          let reconcileBadge: React.ReactNode = null;
+          if (variant === 'admin-final' && curStatus) {
+            // Đã có kết quả chốt: gắn nhãn nguồn kết quả để Admin phân biệt tự khớp / phân xử
+            reconcileBadge =
+              att?.reconciliation_state === 'RESOLVED' ? (
+                <span className="shrink-0 whitespace-nowrap rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">
+                  Đã phân xử
+                </span>
+              ) : (
+                <span className="shrink-0 whitespace-nowrap rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                  Đã khớp
+                </span>
+              );
+          }
+
+          // Dòng note trạng thái khi Ca chưa được chốt (chỉ dùng cho cột Chốt của Admin)
+          let pendingNote: React.ReactNode = null;
+          if (variant === 'admin-final' && !curStatus) {
+            const tStatus = att?.teacher_status as AttendanceStatus | null | undefined;
+            const csStatus = att?.cs_status as AttendanceStatus | null | undefined;
+            if (!tStatus && !csStatus) {
+              pendingNote = (
+                <span className="whitespace-nowrap text-[10px] italic text-text-muted">
+                  Chưa bên nào chấm
+                </span>
+              );
+            } else if (tStatus && csStatus && tStatus !== csStatus) {
+              pendingNote = (
+                <span className="whitespace-nowrap text-[10px] font-semibold text-rose-600">
+                  Lệch (GV: {STATUS_CONFIG[tStatus].short} · CSKH: {STATUS_CONFIG[csStatus].short}) — cần chốt
+                </span>
+              );
+            } else if (tStatus && !csStatus) {
+              pendingNote = (
+                <span className="whitespace-nowrap text-[10px] font-semibold text-amber-600">
+                  Chờ CSKH chấm (GV: {STATUS_CONFIG[tStatus].short})
+                </span>
+              );
+            } else {
+              pendingNote = (
+                <span className="whitespace-nowrap text-[10px] font-semibold text-amber-600">
+                  Chờ GV chấm (CSKH: {STATUS_CONFIG[(csStatus ?? 'ATTENDED') as AttendanceStatus].short})
+                </span>
+              );
+            }
+          }
+
+          return (
+            <div key={caNo} className="flex flex-col items-start gap-0.5">
+              <div className="flex min-h-7 flex-nowrap items-center gap-1 whitespace-nowrap">
+                {!isOpen ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={savingSessionId !== null || isDeletingThisCa || Boolean(st.is_readonly_for_cs)}
+                      onClick={() => {
+                        if (st.is_readonly_for_cs) return;
+                        setActiveInlinePickerKey(pickerKey);
+                      }}
+                      title={
+                        st.is_readonly_for_cs
+                          ? 'Chế độ Chỉ xem (không được điểm danh)'
+                          : cfg
+                          ? `Ca ${caNo}: ${cfg.label} — bấm để đổi trạng thái`
+                          : `Bấm để chọn trạng thái điểm danh Ca ${caNo} cho ${st.full_name}`
+                      }
+                      className={`inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold transition ${
+                        cfg
+                          ? `${cfg.bg} ${cfg.text} ${cfg.border} shadow-2xs hover:ring-2 hover:ring-primary/40`
+                          : 'min-w-9 border-border/80 bg-white text-slate-600 hover:border-primary/60 hover:bg-primary-soft/30 hover:text-primary'
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
+                    >
+                      {cfg ? (
+                        <>
+                          {totalCa > 1 && <span className="text-[11px] font-extrabold opacity-80">Ca {caNo}:</span>}
+                          <span className="font-extrabold">{cfg.short}</span>
+                          <span>·</span>
+                          <span>{cfg.label}</span>
+                        </>
+                      ) : totalCa > 1 ? (
+                        <>
+                          <span className="text-[11px] font-bold text-slate-500">Ca {caNo}:</span>
+                          <span className="font-extrabold text-slate-400">—</span>
+                        </>
+                      ) : (
+                        <span className="font-extrabold text-slate-500">—</span>
+                      )}
+                    </button>
+
+                    {reconcileBadge}
+
+                    {caNo === totalCa && classId && (
+                      <button
+                        type="button"
+                        disabled={isAddingCa || Boolean(st.is_readonly_for_cs)}
+                        onClick={() => {
+                          if (st.is_readonly_for_cs) return;
+                          handleAddCaForStudent(st, dateStr);
+                        }}
+                        title={
+                          st.is_readonly_for_cs
+                            ? 'Chế độ Chỉ xem (không được thêm ca)'
+                            : `Thêm Ca ${totalCa + 1} trong ngày này`
+                        }
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-dashed border-primary/50 bg-white text-xs font-extrabold text-primary transition hover:border-primary hover:bg-primary-soft disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+
+                    {sess && classId && (
+                      <button
+                        type="button"
+                        disabled={isDeletingThisCa || Boolean(st.is_readonly_for_cs)}
+                        onClick={() => {
+                          if (st.is_readonly_for_cs) return;
+                          requestDeleteCa(classId, st.class_name, dateStr, caNo);
+                        }}
+                        title={
+                          st.is_readonly_for_cs
+                            ? 'Chế độ Chỉ xem (không được xóa ca)'
+                            : countMarkedInCa(sess) === 0
+                            ? `Gỡ bỏ Ca ${caNo} (chưa chấm điểm danh)`
+                            : `Xóa Ca ${caNo} của lớp`
+                        }
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="inline-flex flex-nowrap items-center gap-1 whitespace-nowrap rounded-xl border border-primary/40 bg-white p-1 shadow-xs">
+                    <span className="shrink-0 whitespace-nowrap px-1.5 text-[11px] font-extrabold text-primary">
+                      Ca {caNo}:
+                    </span>
+                    {QUICK_INLINE_BUTTONS.map(({ status, code, shortLabel }) => {
+                      const bCfg = STATUS_CONFIG[status];
+                      const isSelected = curStatus === status;
+                      return (
+                        <button
+                          key={status}
+                          type="button"
+                          disabled={savingSessionId !== null}
+                          onClick={() => {
+                            setActiveInlinePickerKey(null);
+                            void handleStatusSelect(st.enrollment_class_id, dateStr, sess, status, caNo);
+                          }}
+                          title={`${bCfg.label} (Ca ${caNo})`}
+                          className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11px] font-bold transition ${
+                            isSelected
+                              ? `${bCfg.bg} ${bCfg.text} ${bCfg.border} ring-2 ring-primary ring-offset-1`
+                              : 'border-border/80 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                          } disabled:opacity-50`}
+                        >
+                          <span className="font-extrabold">{code}</span>
+                          <span>{shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setActiveInlinePickerKey(null)}
+                      title="Đóng (Esc)"
+                      className="ml-0.5 inline-flex h-6 shrink-0 items-center rounded-md px-1.5 text-[11px] font-bold text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {pendingNote && <div className="pl-0.5 whitespace-nowrap">{pendingNote}</div>}
+
+              {variant === 'admin-final' && isOpen && att && (att.teacher_status || att.cs_status) && (
+                <div className="pl-0.5 whitespace-nowrap text-[10px] text-text-secondary">
+                  Tham chiếu — GV:{' '}
+                  <strong>{att.teacher_status ? `${STATUS_CONFIG[att.teacher_status as AttendanceStatus].short} · ${STATUS_CONFIG[att.teacher_status as AttendanceStatus].label}` : 'chưa chấm'}</strong>
+                  {' · CSKH: '}
+                  <strong>{att.cs_status ? `${STATUS_CONFIG[att.cs_status as AttendanceStatus].short} · ${STATUS_CONFIG[att.cs_status as AttendanceStatus].label}` : 'chưa chấm'}</strong>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     );
   };
 
@@ -1995,14 +2346,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   // + Bài học + Ghi chú GV của từng Ca vào chung một cụm box có viền gọn gàng.
   const renderQuickTeacherStackCell = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
     const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
     if (daySessions.length === 0) {
       return (
         <div className="flex min-h-7 items-center">
-          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-surface px-2.5 py-1 text-[11px] text-text-muted">
-            <span className="font-extrabold text-text-muted">—</span>
+          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-white px-2.5 py-1 text-[11px] text-text-muted">
+            <span className="font-extrabold text-slate-400">—</span>
             <span className="text-[10px] italic">GV chưa chấm</span>
           </div>
         </div>
@@ -2020,11 +2371,11 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           return (
             <div
               key={session.id}
-              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs"
+              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-white px-2.5 py-1.5 shadow-2xs"
             >
               <div className="flex items-center gap-1.5 whitespace-nowrap">
                 {daySessions.length > 1 && (
-                  <span className="shrink-0 whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
+                  <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                     Ca {caNo}
                   </span>
                 )}
@@ -2032,7 +2383,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
                     cfg
                       ? `${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`
-                      : 'border-border/60 bg-surface-muted/80 text-text-muted'
+                      : 'border-border/60 bg-slate-100/80 text-text-muted'
                   }`}
                   title={`Ca ${caNo} (GV): ${cfg?.label || 'Chưa điểm danh'}`}
                 >
@@ -2049,7 +2400,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   )}
                   {att?.teacher_note && (
                     <div className="truncate italic text-text-secondary" title={`Ghi chú GV: ${att.teacher_note}`}>
-                      <span className="not-italic font-semibold text-text-secondary">Ghi chú:</span> "{att.teacher_note}"
+                      <span className="not-italic font-semibold text-slate-600">Ghi chú:</span> "{att.teacher_note}"
                     </div>
                   )}
                 </div>
@@ -2065,7 +2416,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   // role khác hoặc học viên chỉ xem (đã chuyển sang CVHT mới) thì chỉ đọc. Chỉ lưu khi ca đã tồn tại (tránh tạo "ca ma").
   const renderQuickCsNoteStack = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
     const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
     const totalCa = Math.max(1, daySessions.length);
@@ -2112,7 +2463,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             return (
               <div key={caNo} className="flex min-h-7 items-center gap-1.5 whitespace-nowrap">
                 {totalCa > 1 && (
-                  <span className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded border border-border/70 bg-surface-muted px-1.5 text-[10px] font-bold text-text-muted">
+                  <span className="inline-flex h-5 shrink-0 items-center whitespace-nowrap rounded border border-border/70 bg-slate-100 px-1.5 text-[10px] font-bold text-slate-500">
                     Ca {caNo}
                   </span>
                 )}
@@ -2130,7 +2481,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           return (
             <div key={caNo} className="flex min-h-7 items-center gap-1.5">
               {totalCa > 1 && (
-                <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-border/70 bg-surface-muted px-1.5 text-[10px] font-bold text-text-secondary">
+                <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-border/70 bg-slate-100 px-1.5 text-[10px] font-bold text-slate-600">
                   Ca {caNo}
                 </span>
               )}
@@ -2167,7 +2518,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   }
                 }}
                 placeholder={session ? `Ghi chú CSKH Ca ${caNo}...` : 'Thêm ca để ghi chú'}
-                className="h-7 w-full min-w-[140px] rounded-lg border border-border/80 bg-surface px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
+                className="h-7 w-full min-w-[140px] rounded-lg border border-border/80 bg-white px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
               />
             </div>
           );
@@ -2185,7 +2536,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   ) => {
     if (st.enrollment_class_id <= 0) {
       return (
-        <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">
+        <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">
           Chưa xếp lớp
         </span>
       );
@@ -2274,7 +2625,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           return (
             <div key={caNo} className="flex min-h-7 items-center gap-1.5">
               {totalCa > 1 && (
-                <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-border/70 bg-surface-muted px-1.5 text-[10px] font-bold text-text-secondary">
+                <span className="inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-md border border-border/70 bg-slate-100 px-1.5 text-[10px] font-bold text-slate-600">
                   Ca {caNo}
                 </span>
               )}
@@ -2338,7 +2689,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                 className={
                   field === 'lesson_topic'
                     ? 'h-7 w-full min-w-[140px] rounded-lg border border-indigo-300/70 bg-indigo-50/60 px-2.5 text-xs font-semibold text-indigo-900 focus:outline-none focus:ring-2 focus:ring-primary/40'
-                    : 'h-7 w-full min-w-[140px] rounded-lg border border-border/80 bg-surface px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40'
+                    : 'h-7 w-full min-w-[140px] rounded-lg border border-border/80 bg-white px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40'
                 }
               />
             </div>
@@ -2352,14 +2703,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   // điểm danh CSKH + Ghi chú CSKH theo từng Ca vào chung một cụm box tương tự cột GV).
   const renderCSReadonlyCell = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
     const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
     if (daySessions.length === 0) {
       return (
         <div className="flex min-h-7 items-center">
-          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-surface px-2.5 py-1 text-[11px] text-text-muted">
-            <span className="font-extrabold text-text-muted">—</span>
+          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-white px-2.5 py-1 text-[11px] text-text-muted">
+            <span className="font-extrabold text-slate-400">—</span>
             <span className="text-[10px] italic">CSKH chưa chấm</span>
           </div>
         </div>
@@ -2376,11 +2727,11 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
           return (
             <div
               key={session.id}
-              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs"
+              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-white px-2.5 py-1.5 shadow-2xs"
             >
               <div className="flex items-center gap-1.5 whitespace-nowrap">
                 {daySessions.length > 1 && (
-                  <span className="shrink-0 whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
+                  <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
                     Ca {sessionNumber}
                   </span>
                 )}
@@ -2389,7 +2740,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
                     cfg
                       ? `${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`
-                      : 'border-border/60 bg-surface-muted/80 text-text-muted'
+                      : 'border-border/60 bg-slate-100/80 text-text-muted'
                   }`}
                 >
                   <span>{cfg ? `${cfg.short} · ${cfg.label}` : '— · Chưa chấm'}</span>
@@ -2414,13 +2765,13 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
   // Khi chưa có kết quả chốt (att.status trống): chỉ hiện "—" + dòng note trạng thái bên dưới.
   const renderFinalStatusCell = (st: StudentRow, dateStr: string) => {
     if (st.enrollment_class_id <= 0) {
-      return <span className="whitespace-nowrap rounded bg-surface-muted/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
+      return <span className="whitespace-nowrap rounded bg-slate-100/80 px-2 py-0.5 text-[10px] italic text-text-muted">Chưa xếp lớp</span>;
     }
     const daySessions = getSessionsForCell(st.enrollment_class_id, dateStr);
     if (daySessions.length === 0) {
       return (
         <div className="flex flex-col items-start gap-0.5 py-0.5 whitespace-nowrap">
-          <span className="inline-flex h-6 min-w-8 items-center justify-center whitespace-nowrap rounded-md border border-border/60 bg-surface-muted/80 px-2 text-xs font-extrabold text-text-muted">
+          <span className="inline-flex h-6 min-w-8 items-center justify-center whitespace-nowrap rounded-md border border-border/60 bg-slate-100/80 px-2 text-xs font-extrabold text-text-muted">
             —
           </span>
           <span className="pl-0.5 whitespace-nowrap text-[10px] italic text-text-muted">
@@ -2500,7 +2851,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             <div key={session.id} className="flex flex-col items-start gap-0.5 whitespace-nowrap">
               <span
                 title={`Ca ${sessionNumber}: Chưa có điểm danh chốt`}
-                className="inline-flex h-6 min-w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-border/60 bg-surface-muted/80 px-2 text-xs font-extrabold text-text-muted"
+                className="inline-flex h-6 min-w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-border/60 bg-slate-100/80 px-2 text-xs font-extrabold text-text-muted"
               >
                 {daySessions.length > 1 ? `Ca ${sessionNumber}: —` : '—'}
               </span>
@@ -2512,12 +2863,15 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
     );
   };
 
-  const tableToolbar = (<div className={externalViewControls ? "contents" : "flex flex-wrap items-center gap-2.5 border-b border-border/80 bg-slate-50/60 p-3 sm:px-4 text-xs"}>
+  return (
+    <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
+      {/* Unified Table Toolbar for all tabs */}
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-border/80 bg-slate-50/60 p-3 sm:px-4 text-xs">
         {titleHeader}
         <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
           {activeTab === 'quick' && (
             <>
-              {!externalViewControls && <div className="flex h-10 items-center gap-1 rounded-xl border border-border/60 bg-surface p-1">
+              <div className="flex h-10 items-center gap-1 rounded-xl border border-border/60 bg-surface p-1">
                 <button
                   type="button"
                   onClick={handleQuickDatePrev}
@@ -2543,7 +2897,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-              </div>}
+              </div>
 
               {/* CSKH: 1 chạm khớp toàn bộ ca GV đã chấm trong ngày */}
               {activeSide === 'CS' && (
@@ -2562,11 +2916,41 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             </>
           )}
 
-          {!externalViewControls && activeTab === 'detailed' && (
+          {activeTab === 'detailed' && (
             <div className="flex flex-wrap items-center gap-2">
+              {/* Bộ chọn kiểu xem Tab 2: Bảng tháng | Nhật ký bài học */}
+              <div
+                className="inline-flex h-9 items-center p-1 bg-slate-100 rounded-xl border border-slate-200/90 gap-1 text-xs font-semibold"
+                role="tablist"
+                aria-label="Chọn kiểu hiển thị Lịch sử & Bảng tháng"
+              >
+                <button
+                  type="button"
+                  onClick={() => setDetailedViewMode('matrix')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                    detailedViewMode === 'matrix'
+                      ? 'bg-primary text-white shadow-xs font-bold'
+                      : 'bg-white/60 text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  Bảng tháng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDetailedViewMode('log')}
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                    detailedViewMode === 'log'
+                      ? 'bg-primary text-white shadow-xs font-bold'
+                      : 'bg-white/60 text-slate-600 hover:bg-white hover:text-slate-900'
+                  }`}
+                >
+                  Nhật ký bài học
+                </button>
+              </div>
+
               {/* Filter Mode: Theo tuần | Theo tháng */}
               <div
-                className="inline-flex h-9 items-center p-1 bg-surface-muted rounded-xl border border-border/90 gap-1 text-xs font-semibold"
+                className="inline-flex h-9 items-center p-1 bg-slate-100 rounded-xl border border-slate-200/90 gap-1 text-xs font-semibold"
                 role="tablist"
                 aria-label="Chọn phạm vi kỳ hiển thị"
               >
@@ -2576,7 +2960,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                     filterMode === 'week'
                       ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'bg-surface/60 text-text-secondary hover:bg-surface hover:text-text-primary'
+                      : 'bg-white/60 text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   Theo tuần
@@ -2587,7 +2971,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
                     filterMode === 'month'
                       ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'bg-surface/60 text-text-secondary hover:bg-surface hover:text-text-primary'
+                      : 'bg-white/60 text-slate-600 hover:bg-white hover:text-slate-900'
                   }`}
                 >
                   Theo tháng
@@ -2639,7 +3023,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             </div>
           )}
 
-          {!externalViewControls && activeTab === 'stats' && (
+          {activeTab === 'stats' && (
             <div className="flex items-center gap-1 bg-surface-muted p-1 rounded-xl border border-border/60">
               <button
                 type="button"
@@ -2684,18 +3068,10 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             </div>
           )}
         </div>
-      </div>);
-
-  return (
-    <JlptLearningProvider key={`students-${quickDate}`}>
-    <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
-      {/* The parent owns display controls; only standalone matrices keep their own toolbar. */}
-      {!externalViewControls && tableToolbar}
+      </div>
 
       {/* Unified Bulk Action Bar for Tab 1 (quick) & Tab 2 (detailed) */}
-      {selectedStudents.size > 0 &&
-        (activeTab === 'quick' || activeTab === 'detailed') &&
-        !(isTeacherOnly && activeTab === 'detailed') && (
+      {selectedStudents.size > 0 && (activeTab === 'quick' || activeTab === 'detailed') && (
         <div className="flex flex-col gap-2.5 border-b border-primary/20 bg-primary-soft/70 px-4 py-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             {/* Cụm 1: Thông tin chọn & Ca/Ngày áp dụng */}
@@ -2806,7 +3182,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   type="button"
                   onClick={handleBulkMatchSelectedRows}
                   disabled={bulkSaving || bulkMatchableCount === 0}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-surface px-2.5 font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-blue-300 bg-white px-2.5 font-bold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50"
                   title="Sao chép / chốt điểm danh theo trạng thái GV đã chấm cho các dòng đang chọn"
                 >
                   <Check className="h-3.5 w-3.5" />
@@ -2823,7 +3199,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       size="sm"
                       onClick={() => onAssignTeacherForClass(selectedUniqueClassIds[0])}
                       leftIcon={<UserRoundCheck className="w-3.5 h-3.5" />}
-                      className="h-8 px-2.5 text-xs font-bold text-teal-700 border-teal-300 bg-surface hover:bg-teal-50"
+                      className="h-8 px-2.5 text-xs font-bold text-teal-700 border-teal-300 bg-white hover:bg-teal-50"
                     >
                       Phân công GV
                     </Button>
@@ -2834,7 +3210,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       size="sm"
                       onClick={() => onEditClassById(selectedUniqueClassIds[0])}
                       leftIcon={<Edit className="w-3.5 h-3.5" />}
-                      className="h-8 px-2.5 text-xs font-bold bg-surface"
+                      className="h-8 px-2.5 text-xs font-bold bg-white"
                     >
                       Sửa lớp
                     </Button>
@@ -2852,14 +3228,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                 value={bulkLessonTopic}
                 onChange={(e) => setBulkLessonTopic(e.target.value)}
                 placeholder="Bài học chung..."
-                className="h-8 min-w-[180px] flex-1 max-w-xs rounded-lg border border-indigo-300/80 bg-surface px-2.5 text-xs font-semibold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="h-8 min-w-[180px] flex-1 max-w-xs rounded-lg border border-indigo-300/80 bg-white px-2.5 text-xs font-semibold text-indigo-950 focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               <input
                 type="text"
                 value={bulkTeacherNote}
                 onChange={(e) => setBulkTeacherNote(e.target.value)}
                 placeholder="Ghi chú GV chung..."
-                className="h-8 min-w-[180px] flex-1 max-w-xs rounded-lg border border-border/80 bg-surface px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="h-8 min-w-[180px] flex-1 max-w-xs rounded-lg border border-border/80 bg-white px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               <Button
                 variant="primary"
@@ -2880,7 +3256,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                 value={bulkCsNote}
                 onChange={(e) => setBulkCsNote(e.target.value)}
                 placeholder="Ghi chú CSKH chung..."
-                className="h-8 min-w-[220px] flex-1 max-w-sm rounded-lg border border-border/80 bg-surface px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                className="h-8 min-w-[220px] flex-1 max-w-sm rounded-lg border border-border/80 bg-white px-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
               />
               <Button
                 variant="primary"
@@ -2901,67 +3277,67 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
       {/* ========================================================================= */}
       {activeTab === 'quick' && (
         <div className="w-full overflow-x-auto">
-          <table data-table="native" className="w-full text-xs text-left border-collapse">
+          <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
                 {/* Checkbox */}
-                <th scope="col" className="px-2 py-3 border-r border-border/60 w-10 min-w-[40px] text-center bg-surface-muted/90">
+                <th className="px-2 py-3 border-r border-border/60 w-10 min-w-[40px] text-center bg-slate-100/90">
                   <input
                     ref={selectAllCheckboxRef}
                     type="checkbox"
                     checked={allVisibleSelected}
                     onChange={handleToggleSelectAllStudents}
                     disabled={validVisibleStudentIds.length === 0}
-                    className="h-4 w-4 cursor-pointer rounded border-border-strong accent-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
                     title="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
                     aria-label="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
                   />
                 </th>
-                <th scope="col" className="px-2 py-3 border-r border-border/60 w-10 min-w-[40px] text-center bg-surface-muted/90">
+                <th className="px-2 py-3 border-r border-border/60 w-10 min-w-[40px] text-center bg-slate-100/90">
                   #
                 </th>
                 {isColVisible('external_id') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
                   ID
                 </th>
                 )}
                 {isColVisible('full_name') && (
-                <th scope="col" className="px-4 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">
+                <th className="px-4 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">
                   Họ tên HV
                 </th>
                 )}
                 {isColVisible('package_name') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
                   Gói học
                 </th>
                 )}
                 {isColVisible('course_content') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">
                   Nội dung khoá
                 </th>
                 )}
                 {isColVisible('total_sessions') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[90px]">
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[90px]">
                   Tổng số buổi
                 </th>
                 )}
                 {isColVisible('level') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[100px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[100px]">
                   Khoá học
                 </th>
                 )}
                 {isColVisible('email') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">
                   Email
                 </th>
                 )}
                 {isColVisible('model_type') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
                   Mô hình
                 </th>
                 )}
                 {isColVisible('status') && (
-                <th scope="col" className="px-3 py-3 border-r-2 border-border/80 whitespace-nowrap min-w-[110px]">
+                <th className="px-3 py-3 border-r-2 border-border/80 whitespace-nowrap min-w-[110px]">
                   Trạng thái
                 </th>
                 )}
@@ -2978,7 +3354,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   if (isTeacherOnly) {
                     return (
                       <>
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[240px] bg-teal-50/70 text-teal-950">
+                        <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[240px] bg-teal-50/70 text-teal-950">
                           <div className="text-[12px] font-extrabold text-teal-950 whitespace-nowrap">
                             Điểm danh
                           </div>
@@ -2987,7 +3363,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                             <span>{dayOfWeek} {dateFormatted}</span>
                           </div>
                         </th>
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[175px] bg-indigo-50/50 text-indigo-950">
+                        <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[175px] bg-indigo-50/50 text-indigo-950">
                           <div className="text-[12px] font-extrabold text-indigo-950 whitespace-nowrap">
                             Bài học
                           </div>
@@ -2996,7 +3372,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                             <span>{dayOfWeek} {dateFormatted}</span>
                           </div>
                         </th>
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[190px] bg-indigo-50/50 text-indigo-950">
+                        <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[190px] bg-indigo-50/50 text-indigo-950">
                           <div className="text-[12px] font-extrabold text-indigo-950 whitespace-nowrap">
                             Ghi chú GV
                           </div>
@@ -3011,7 +3387,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                   return (
                     <>
-                      <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[180px] bg-surface-muted/90 text-text-secondary">
+                      <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[180px] bg-slate-100/90 text-text-secondary">
                         <div className="text-[12px] font-extrabold text-text-primary whitespace-nowrap">
                           Điểm danh GV &amp; Bài học
                         </div>
@@ -3020,7 +3396,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                           <span>{dayOfWeek} {dateFormatted}</span>
                         </div>
                       </th>
-                      <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[175px] bg-blue-50/90 text-primary border-primary/40">
+                      <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[175px] bg-blue-50/90 text-primary border-primary/40">
                         <div className="text-[12px] font-extrabold text-primary whitespace-nowrap">
                           {isCSOnly ? 'Điểm danh CSKH' : 'Điểm danh & Ghi chú CSKH'}
                         </div>
@@ -3030,7 +3406,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                         </div>
                       </th>
                       {isCSOnly && (
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[170px] bg-indigo-50/70 text-indigo-900">
+                        <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[170px] bg-indigo-50/70 text-indigo-900">
                           <div className="text-[12px] font-extrabold text-indigo-900 whitespace-nowrap">
                             Ghi chú CSKH
                           </div>
@@ -3040,7 +3416,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                           </div>
                         </th>
                       )}
-                      <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[180px] bg-emerald-50/70 text-emerald-900">
+                      <th className="px-3 py-2 border-r border-border/60 text-left whitespace-nowrap min-w-[180px] bg-emerald-50/70 text-emerald-900">
                         <div className="text-[12px] font-extrabold text-emerald-900 whitespace-nowrap">
                           {isAdminOrManage ? 'Điểm danh (Chốt)' : 'Điểm danh chốt'}
                         </div>
@@ -3052,9 +3428,8 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                     </>
                   );
                 })()}
-                {showJlptLearningColumns && <JlptLearningHeaders />}
                 {showClassManageActions && (
-                  <th scope="col" className="px-3 py-3 whitespace-nowrap min-w-[110px]">
+                  <th className="px-3 py-3 text-right whitespace-nowrap min-w-[110px]">
                     Thao tác
                   </th>
                 )}
@@ -3064,7 +3439,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             <tbody>
               {quickVisibleStudents.length === 0 ? (
                 <tr>
-                  <td data-align="center" data-wrap="normal" colSpan={(isCSOnly ? 15 : 14) + (showClassManageActions ? 1 : 0) + (showJlptLearningColumns ? 4 : 0)} className="text-center py-10 text-text-muted">
+                  <td colSpan={(isCSOnly ? 15 : 14) + (showClassManageActions ? 1 : 0)} className="text-center py-10 text-text-muted">
                     {onlyStudentsWithDaySchedule
                       ? 'Không có học viên nào có lịch hoặc ca học trong ngày này.'
                       : 'Không có học viên nào để điểm danh.'}
@@ -3080,18 +3455,18 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   return (
                     <tr
                       key={st.enrollment_class_id}
-                      className={`border-b border-border/60 hover:bg-surface-subtle/80 transition-colors ${
-                        isSelected ? 'bg-primary-soft/40' : idx % 2 === 1 ? 'bg-surface-subtle/30' : 'bg-surface'
+                      className={`border-b border-border/60 hover:bg-slate-50/80 transition-colors ${
+                        isSelected ? 'bg-primary-soft/40' : idx % 2 === 1 ? 'bg-slate-50/30' : 'bg-surface'
                       }`}
                     >
                       {/* Checkbox */}
-                      <td data-align="center" data-wrap="nowrap" className="px-2 py-2.5 border-r border-border/60 text-center">
+                      <td className="px-2 py-2.5 border-r border-border/60 text-center">
                         <input
                           type="checkbox"
                           checked={isSelected}
                           disabled={st.enrollment_class_id <= 0 || Boolean(st.is_readonly_for_cs)}
                           onChange={() => handleToggleSelectStudent(st.enrollment_class_id)}
-                          className="w-3.5 h-3.5 rounded text-primary focus:ring-primary border-border-strong cursor-pointer accent-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="w-3.5 h-3.5 rounded text-primary focus:ring-primary border-slate-300 cursor-pointer accent-primary disabled:opacity-40 disabled:cursor-not-allowed"
                           title={
                             st.is_readonly_for_cs
                               ? 'Chế độ Chỉ xem (Không được điểm danh)'
@@ -3103,20 +3478,20 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       </td>
 
                       {/* STT */}
-                      <td data-align="center" data-wrap="nowrap" className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold">
+                      <td className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold">
                         {(page - 1) * pageSize + idx + 1}
                       </td>
 
                       {/* Cột A: Mã HV */}
                       {isColVisible('external_id') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap">
                         {st.external_id || `HV_${st.student_id}`}
                       </td>
                       )}
 
                       {/* Cột B: Họ tên */}
                       {isColVisible('full_name') && (
-                      <td data-align="left" data-wrap="normal" className="px-4 py-2.5 border-r border-border/60 font-bold text-text-primary whitespace-nowrap">
+                      <td className="px-4 py-2.5 border-r border-border/60 font-bold text-text-primary whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           <span>{st.full_name}</span>
                           {st.is_readonly_for_cs && (
@@ -3133,42 +3508,42 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                       {/* Cột C: Gói học */}
                       {isColVisible('package_name') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
                         {st.package_name || '—'}
                       </td>
                       )}
 
                       {/* Cột D: Nội dung khoá */}
                       {isColVisible('course_content') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
                         {st.course_content || '—'}
                       </td>
                       )}
 
                       {/* Cột E: Tổng số buổi */}
                       {isColVisible('total_sessions') && (
-                      <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
                         {st.total_sessions || 0}
                       </td>
                       )}
 
                       {/* Cột F: Khoá học / Trình độ */}
                       {isColVisible('level') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
                         {st.level || '—'}
                       </td>
                       )}
 
                       {/* Cột G: Email */}
                       {isColVisible('email') && (
-                      <td data-align="left" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
                         {st.email || '—'}
                       </td>
                       )}
 
                       {/* Cột H: Mô hình */}
                       {isColVisible('model_type') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
                         {(() => {
                           const mNorm = formatClassModel(st.model_type);
                           const mStyle = CLASS_MODEL_BADGE_STYLES[mNorm];
@@ -3185,7 +3560,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                       {/* Cột K: Trạng thái */}
                       {isColVisible('status') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r-2 border-border/80 whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r-2 border-border/80 whitespace-nowrap">
                         {(() => {
                           const sCfg =
                             ENROLLMENT_STATUS_BADGE_MAP[st.status] ||
@@ -3202,7 +3577,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       {isTeacherOnly ? (
                         <>
                           {/* Cột 1 (GV): Điểm danh */}
-                          <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 align-middle bg-teal-50/20 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-teal-50/20 whitespace-nowrap">
                             {renderQuickInlineStatusStack(
                               st,
                               quickDate,
@@ -3211,23 +3586,23 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                             )}
                           </td>
                           {/* Cột 2 (GV): Bài học */}
-                          <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
                             {renderQuickTeacherFieldStack(st, quickDate, 'lesson_topic')}
                           </td>
                           {/* Cột 3 (GV): Ghi chú GV */}
-                          <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
                             {renderQuickTeacherFieldStack(st, quickDate, 'teacher_note')}
                           </td>
                         </>
                       ) : (
                         <>
                           {/* Cột 1: Điểm danh GV & Bài học */}
-                          <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 align-middle bg-surface-subtle/40 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-slate-50/40 whitespace-nowrap">
                             {renderQuickTeacherStackCell(st, quickDate)}
                           </td>
 
                           {/* Cột 2: Điểm danh CSKH (với Admin gộp luôn Ghi chú CSKH vào cụm box) */}
-                          <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 align-middle bg-blue-50/20 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-blue-50/20 whitespace-nowrap">
                             {isCSOnly
                               ? renderQuickInlineStatusStack(
                                   st,
@@ -3240,13 +3615,13 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                           {/* Cột 3: Ghi chú CSKH (chỉ hiển thị cột riêng khi đăng nhập vai trò CSKH) */}
                           {isCSOnly && (
-                            <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
+                            <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-indigo-50/15 whitespace-nowrap">
                               {renderQuickCsNoteStack(st, quickDate)}
                             </td>
                           )}
 
                           {/* Cột 4: Điểm danh Chốt / Trạng thái cuối */}
-                          <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 align-middle bg-emerald-50/20 whitespace-nowrap">
+                          <td className="px-2.5 py-2 border-r border-border/60 align-middle bg-emerald-50/20 whitespace-nowrap">
                             {isAdminOrManage
                               ? renderQuickInlineStatusStack(
                                   st,
@@ -3259,16 +3634,8 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                         </>
                       )}
 
-                      {showJlptLearningColumns && <JlptLearningColumns
-                        classId={cls?.id || st.class_id}
-                        enrollmentClassId={st.enrollment_class_id}
-                        sessions={getSessionsForCell(st.enrollment_class_id, quickDate)}
-                        enabled={st.program_type?.toUpperCase() === 'JLPT' || cls?.program_type === 'JLPT'}
-                        readonly={!canWriteJlptRecords || Boolean(st.is_readonly_for_cs)}
-                        attendanceForSession={id => rawAttendanceMap.get(`${st.enrollment_class_id}_session_${id}`)}
-                      />}
                       {showClassManageActions && (
-                        <td data-align="center" data-wrap="nowrap" className="px-3 py-2 text-right whitespace-nowrap">
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
                           {st.class_id && st.class_id > 0 ? (
                             <div className="flex justify-end gap-1">
                               {onAssignTeacherForClass && (
@@ -3288,7 +3655,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => onEditClassById(st.class_id!)}
-                                  leftIcon={<Edit className="w-3.5 h-3.5 text-text-muted hover:text-blue-600" />}
+                                  leftIcon={<Edit className="w-3.5 h-3.5 text-slate-500 hover:text-blue-600" />}
                                   title="Chỉnh sửa thông tin lớp học"
                                   className="h-7 px-1.5"
                                 />
@@ -3308,126 +3675,281 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
         </div>
       )}
 
-      {activeTab === 'detailed' && (
+      {/* ========================================================================= */}
+      {/* TAB 2: CHI TIẾT MA TRẬN THEO THÁNG HOẶC NHẬT KÝ BUỔI HỌC                  */}
+      {/* ========================================================================= */}
+      {activeTab === 'detailed' && detailedViewMode === 'log' && (
+        <div className="w-full overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap w-28">Ngày học</th>
+                <th className="px-2.5 py-3 border-r border-border/60 text-center whitespace-nowrap w-16">Ca</th>
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[160px]">Học viên</th>
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[130px]">Lớp học</th>
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">Giáo viên</th>
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh GV</th>
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[115px]">Điểm danh CSKH</th>
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px]">Trạng thái chốt</th>
+                <th className="px-3 py-3 border-r border-border/60 min-w-[200px]">Bài học &amp; Ghi chú GV</th>
+                <th className="px-3 py-3 border-r border-border/60 min-w-[180px]">Ghi chú CSKH</th>
+                <th className="px-3 py-3 text-center whitespace-nowrap w-24">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {periodSessionLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={11} className="text-center py-10 text-text-muted">
+                    Chưa có buổi học nào phát sinh trong kỳ {viewTitle}.
+                  </td>
+                </tr>
+              ) : (
+                periodSessionLogs
+                  .slice((page - 1) * pageSize, page * pageSize)
+                  .map((row, idx) => {
+                  const { student: st, dateStr, caNumber, att } = row;
+                  const classified = classifySessionAttendance(att);
+                  const tCfg = classified.teacherStatus ? STATUS_CONFIG[classified.teacherStatus] : null;
+                  const csCfg = classified.csStatus ? STATUS_CONFIG[classified.csStatus] : null;
+                  const finalCfg = classified.finalStatus ? STATUS_CONFIG[classified.finalStatus] : null;
+                  const dObj = new Date(`${dateStr}T00:00:00`);
+                  return (
+                    <tr
+                      key={row.key}
+                      className={`border-b border-border/60 hover:bg-slate-50/80 transition-colors ${
+                        idx % 2 === 1 ? 'bg-slate-50/30' : 'bg-surface'
+                      }`}
+                    >
+                      <td className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap font-bold text-text-primary">
+                        <span>{DAY_OF_WEEK_NAMES[dObj.getDay()]}</span>{' '}
+                        <span>{dObj.toLocaleDateString('vi-VN')}</span>
+                      </td>
+                      <td className="px-2.5 py-2.5 border-r border-border/60 text-center whitespace-nowrap font-bold text-slate-700">
+                        Ca {caNumber}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
+                        <div className="font-bold text-text-primary">{st.full_name}</div>
+                        <div className="font-mono text-[10px] text-text-muted">{st.external_id || `HV_${st.student_id}`}</div>
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap font-semibold text-text-primary">
+                        {st.class_name}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap text-text-secondary">
+                        {st.teacher_name || '—'}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
+                        {tCfg ? (
+                          <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${tCfg.bg.replace(/\s*hover:\S+/g, '')} ${tCfg.text} ${tCfg.border}`}>
+                            {tCfg.short} · {tCfg.label}
+                          </span>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
+                        {csCfg ? (
+                          <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${csCfg.bg.replace(/\s*hover:\S+/g, '')} ${csCfg.text} ${csCfg.border}`}>
+                            {csCfg.short} · {csCfg.label}
+                          </span>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
+                        {classified.category === 'ADMIN_RESOLVED' && finalCfg ? (
+                          <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ring-1 ring-violet-500/70 ${finalCfg.bg.replace(/\s*hover:\S+/g, '')} ${finalCfg.text} ${finalCfg.border}`}>
+                            ✓ {finalCfg.short} · Admin đã chốt
+                          </span>
+                        ) : classified.category === 'CONFLICT' ? (
+                          <span className="inline-flex h-6 items-center rounded-md border-2 border-rose-500 bg-rose-50 px-2 text-[10px] font-extrabold text-rose-800">
+                            Lệch (GV: {tCfg?.short || '?'} ≠ CSKH: {csCfg?.short || '?'})
+                          </span>
+                        ) : classified.category === 'MATCHED' && finalCfg ? (
+                          <span className={`inline-flex h-6 items-center gap-1 rounded-md border px-2 text-[10px] font-extrabold ${finalCfg.bg.replace(/\s*hover:\S+/g, '')} ${finalCfg.text} ${finalCfg.border}`}>
+                            {finalCfg.short} · Đã khớp
+                          </span>
+                        ) : classified.category === 'PENDING_ONE_SIDE' ? (
+                          <span className="inline-flex h-6 items-center rounded-md border border-dashed border-amber-400 bg-amber-50 px-2 text-[10px] font-bold text-amber-800">
+                            {classified.provisionalSide === 'GV'
+                              ? `Mới GV chấm (${tCfg?.short}) · Chờ CSKH`
+                              : `Mới CSKH chấm (${csCfg?.short}) · Chờ GV`}
+                          </span>
+                        ) : (
+                          <span className="inline-flex h-6 items-center rounded-md border border-dashed border-slate-400 bg-slate-50 px-2 text-[10px] font-bold text-slate-600">
+                            ? · Đã mở ca, chưa chấm
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60">
+                        {att?.lesson_topic || att?.teacher_note ? (
+                          <div className="space-y-0.5">
+                            {att.lesson_topic && (
+                              <div className="font-semibold text-teal-800">{att.lesson_topic}</div>
+                            )}
+                            {att.teacher_note && (
+                              <div className="italic text-text-secondary">"{att.teacher_note}"</div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 border-r border-border/60">
+                        {att?.cs_note ? (
+                          <span className="italic text-text-secondary">"{att.cs_note}"</span>
+                        ) : (
+                          <span className="text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openDrawer(st, dateStr, caNumber, false)}
+                          className="inline-flex h-7 items-center rounded-lg border border-border bg-white px-2.5 text-xs font-bold text-primary transition hover:border-primary hover:bg-primary-soft"
+                        >
+                          Chi tiết
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'detailed' && detailedViewMode === 'matrix' && (
         <div>
+          <AttendanceMatrixLegendBar
+            activeFilter={matrixCellFilter}
+            onFilterChange={(f) => {
+              setMatrixCellFilter(f);
+              setPage(1);
+            }}
+            counts={matrixLegendStats.counts}
+          />
           <div className="w-full overflow-x-auto">
-          <table data-table="native" className="w-full text-xs text-left border-collapse">
+          <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
                 {/* Checkbox */}
-                <th scope="col" className="px-2 py-3 border-r border-border/60 sticky left-0 bg-slate-100 z-20 w-10 min-w-[40px] text-center">
-                  {!isTeacherOnly && (
-                    <input
-                      ref={(el) => {
-                        if (el) el.indeterminate = someVisibleSelected;
-                      }}
-                      type="checkbox"
-                      checked={allVisibleSelected}
-                      onChange={handleToggleSelectAllStudents}
-                      disabled={validVisibleStudentIds.length === 0}
-                      className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
-                      title="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
-                      aria-label="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
-                    />
-                  )}
+                <th className="px-2 py-3 border-r border-border/60 sticky left-0 bg-slate-100 z-20 w-10 min-w-[40px] text-center">
+                  <input
+                    ref={(el) => {
+                      if (el) el.indeterminate = someVisibleSelected;
+                    }}
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={handleToggleSelectAllStudents}
+                    disabled={validVisibleStudentIds.length === 0}
+                    className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-primary focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+                    title="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
+                    aria-label="Chọn hoặc bỏ chọn tất cả học viên đang hiển thị"
+                  />
                 </th>
                 {/* Sticky 3 Cột định danh nhận diện */}
-                <th scope="col" className="px-2 py-3 border-r border-border/60 sticky left-10 bg-surface-muted z-20 w-10 min-w-[40px] text-center">
+                <th className="px-2 py-3 border-r border-border/60 sticky left-10 bg-slate-100 z-20 w-10 min-w-[40px] text-center">
                   #
                 </th>
                 {isColVisible('external_id') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 sticky left-[80px] bg-surface-muted z-20 whitespace-nowrap w-[110px] min-w-[110px] max-w-[110px] ">
+                <th className="px-3 py-3 border-r border-border/60 sticky left-[80px] bg-slate-100 z-20 whitespace-nowrap w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
                   ID
                 </th>
                 )}
                 {isColVisible('full_name') && (
-                <th scope="col" className={`px-4 py-3 border-r-2 border-border/80 bg-surface-muted z-20 whitespace-nowrap w-[180px] min-w-[180px] max-w-[180px] shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[190px]' : 'left-[80px]'}`}>
+                <th className={`px-4 py-3 border-r-2 border-border/80 bg-slate-100 z-20 whitespace-nowrap w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[190px]' : 'left-[80px]'}`}>
                   Họ tên HV
                 </th>
                 )}
 
                 {/* Cột C -> O: Gói học & Lịch học */}
                 {isColVisible('package_name') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
                   Gói học
                 </th>
                 )}
                 {isColVisible('course_content') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
                   Nội dung khoá
                 </th>
                 )}
                 {isColVisible('total_sessions') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[80px]">
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[80px]">
                   Tổng số buổi
                 </th>
                 )}
                 {isColVisible('level') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
                   Khoá học
                 </th>
                 )}
                 {isColVisible('email') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[150px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[150px]">
                   Email
                 </th>
                 )}
                 {isColVisible('model_type') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[85px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[85px]">
                   Mô hình
                 </th>
                 )}
                 {isColVisible('remaining_sessions') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[95px] bg-amber-50/60 text-amber-900">
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[95px] bg-amber-50/60 text-amber-900">
                   Số buổi còn lại
                 </th>
                 )}
                 {isColVisible('start_date') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[90px]">
                   Ngày bắt đầu học
                 </th>
                 )}
                 {isColVisible('status') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[100px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[100px]">
                   Trạng thái
                 </th>
                 )}
                 {isColVisible('end_date') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
                   Ngày kết thúc/Bảo lưu
                 </th>
                 )}
                 {isColVisible('start_time') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[75px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[75px]">
                   Giờ học
                 </th>
                 )}
                 {isColVisible('schedule_pattern') && (
-                <th scope="col" className="px-3 py-3 border-r-2 border-border/80 whitespace-nowrap min-w-[75px]">
-                  Buổi học
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[75px]">
+                  Lịch học
+                </th>
+                )}
+                {isColVisible('duration_minutes') && (
+                <th className="px-3 py-3 border-r-2 border-border/80 text-center whitespace-nowrap min-w-[80px]">
+                  Thời lượng
                 </th>
                 )}
 
                 {/* Cột U -> X: GV, Lớp & Đã học */}
                 {isColVisible('teacher_name') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[120px]">
                   Giáo viên
                 </th>
                 )}
                 {isColVisible('teacher_code') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[80px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[80px]">
                   Mã GV
                 </th>
                 )}
                 {isColVisible('class_name') && (
-                <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[130px]">
+                <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[130px]">
                   Tên lớp
                 </th>
                 )}
-                <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[95px] bg-emerald-50 text-emerald-900 font-extrabold">
+                <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[95px] bg-emerald-50 text-emerald-900 font-extrabold">
                   Tổng đã học
                 </th>
-                <th scope="col" className="px-3 py-3 border-r-2 border-border/80 text-center whitespace-nowrap min-w-[105px] bg-emerald-100/70 text-emerald-950 font-extrabold">
+                <th className="px-3 py-3 border-r-2 border-border/80 text-center whitespace-nowrap min-w-[105px] bg-emerald-100/70 text-emerald-950 font-extrabold">
                   <div className="text-[10px] text-emerald-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                   <div>Trong tháng</div>
                 </th>
@@ -3440,13 +3962,13 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   const isWeekend = d.getDay() === 0 || d.getDay() === 6;
 
                   return (
-                    <th scope="col"
+                    <th
                       key={dateStr}
                       className={`px-1.5 py-2 border-r border-border/60 text-center min-w-[58px] transition-colors ${
                         isToday
                           ? 'bg-blue-50/90 text-primary border-primary/40'
                           : isWeekend
-                          ? 'bg-surface-muted/50 text-text-muted'
+                          ? 'bg-slate-100/50 text-text-muted'
                           : ''
                       }`}
                     >
@@ -3460,7 +3982,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   );
                 })}
                 {showClassManageActions && (
-                  <th scope="col" className="px-3 py-3 whitespace-nowrap min-w-[110px]">
+                  <th className="px-3 py-3 text-right whitespace-nowrap min-w-[110px]">
                     Thao tác
                   </th>
                 )}
@@ -3470,7 +3992,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             <tbody>
               {matrixFilteredStudents.length === 0 ? (
                 <tr>
-                  <td data-align="center" colSpan={22 + visibleDatesList.length + (showClassManageActions ? 1 : 0)} className="text-center py-10 text-text-muted">
+                  <td colSpan={22 + visibleDatesList.length + (showClassManageActions ? 1 : 0)} className="text-center py-10 text-text-muted">
                     {matrixCellFilter === 'ALL'
                       ? 'Không có học viên nào để điểm danh.'
                       : 'Không có học viên nào có ca học khớp bộ lọc trạng thái đã chọn trong kỳ này.'}
@@ -3494,46 +4016,44 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                   return (
                     <tr
                       key={st.enrollment_class_id}
-                      className={`border-b border-border/60 hover:bg-surface-subtle/80 transition-colors ${
-                        isSelected ? 'bg-primary-soft/40' : idx % 2 === 1 ? 'bg-surface-subtle/30' : 'bg-surface'
+                      className={`border-b border-border/60 hover:bg-slate-50/80 transition-colors ${
+                        isSelected ? 'bg-primary-soft/40' : idx % 2 === 1 ? 'bg-slate-50/30' : 'bg-surface'
                       }`}
                     >
                       {/* Checkbox */}
-                      <td data-align="center" data-wrap="nowrap" className="px-2 py-2.5 border-r border-border/60 text-center sticky left-0 bg-slate-100 z-10">
-                        {!isTeacherOnly && (
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            disabled={st.enrollment_class_id <= 0 || Boolean(st.is_readonly_for_cs)}
-                            onChange={() => handleToggleSelectStudent(st.enrollment_class_id)}
-                            className="w-3.5 h-3.5 rounded text-primary focus:ring-primary border-slate-300 cursor-pointer accent-primary disabled:opacity-40 disabled:cursor-not-allowed"
-                            title={
-                              st.is_readonly_for_cs
-                                ? 'Chế độ Chỉ xem (Không được điểm danh)'
-                                : st.enrollment_class_id <= 0
-                                ? 'Học viên chưa được xếp lớp'
-                                : 'Chọn học viên'
-                            }
-                          />
-                        )}
+                      <td className="px-2 py-2.5 border-r border-border/60 text-center sticky left-0 bg-slate-100 z-10">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          disabled={st.enrollment_class_id <= 0 || Boolean(st.is_readonly_for_cs)}
+                          onChange={() => handleToggleSelectStudent(st.enrollment_class_id)}
+                          className="w-3.5 h-3.5 rounded text-primary focus:ring-primary border-slate-300 cursor-pointer accent-primary disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={
+                            st.is_readonly_for_cs
+                              ? 'Chế độ Chỉ xem (Không được điểm danh)'
+                              : st.enrollment_class_id <= 0
+                              ? 'Học viên chưa được xếp lớp'
+                              : 'Chọn học viên'
+                          }
+                        />
                       </td>
                       {/* STT */}
-                      <td data-align="center" data-wrap="nowrap" className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold sticky left-10 bg-surface-muted z-10">
+                      <td className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold sticky left-10 bg-slate-100 z-10">
                         {(page - 1) * pageSize + idx + 1}
                       </td>
 
                       {/* Mã HV (A) */}
                       {isColVisible('external_id') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap sticky left-[80px] bg-surface-muted z-10 w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap sticky left-[80px] bg-slate-100 z-10 w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
                         {st.external_id || `HV_${st.student_id}`}
                       </td>
                       )}
 
                       {/* Họ và tên (B) */}
                       {isColVisible('full_name') && (
-                      <td data-align="left" data-wrap="normal" className={`px-4 py-2.5 border-r-2 border-border/80 font-bold text-text-primary whitespace-nowrap bg-surface-muted z-10 w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[190px]' : 'left-[80px]'}`}>
+                      <td className={`px-4 py-2.5 border-r-2 border-border/80 font-bold text-text-primary whitespace-nowrap bg-slate-100 z-10 w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[190px]' : 'left-[80px]'}`}>
                         <div className="flex items-center gap-1.5 overflow-hidden">
-                          <span title={String(st.full_name ?? '')} className="truncate">{st.full_name}</span>
+                          <span className="truncate">{st.full_name}</span>
                           {st.is_readonly_for_cs && (
                             <span
                               className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-semibold"
@@ -3548,32 +4068,32 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                       {/* Cột C -> O */}
                       {isColVisible('package_name') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
                         {st.package_name || '—'}
                       </td>
                       )}
                       {isColVisible('course_content') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
                         {st.course_content || '—'}
                       </td>
                       )}
                       {isColVisible('total_sessions') && (
-                      <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
                         {st.total_sessions || 0}
                       </td>
                       )}
                       {isColVisible('level') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
                         {st.level || '—'}
                       </td>
                       )}
                       {isColVisible('email') && (
-                      <td data-align="left" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
                         {st.email || '—'}
                       </td>
                       )}
                       {isColVisible('model_type') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center whitespace-nowrap">
                         {(() => {
                           const mNorm = formatClassModel(st.model_type);
                           const mStyle = CLASS_MODEL_BADGE_STYLES[mNorm];
@@ -3590,7 +4110,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
                       {/* Buổi còn lại (I) - Cảnh báo nợ âm */}
                       {isColVisible('remaining_sessions') && (
-                      <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-extrabold whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center font-extrabold whitespace-nowrap">
                         {isNegativeDebt ? (
                           <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-800 border border-red-300 text-xs font-black shadow-2xs">
                             {remaining}
@@ -3602,12 +4122,12 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       )}
 
                       {isColVisible('start_date') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
                         {st.start_date ? new Date(st.start_date).toLocaleDateString('vi-VN') : '—'}
                       </td>
                       )}
                       {isColVisible('status') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 whitespace-nowrap">
                         {(() => {
                           const sCfg =
                             ENROLLMENT_STATUS_BADGE_MAP[st.status] ||
@@ -3621,41 +4141,46 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       </td>
                       )}
                       {isColVisible('end_date') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
                         {st.end_date ? new Date(st.end_date).toLocaleDateString('vi-VN') : '—'}
                       </td>
                       )}
                       {isColVisible('start_time') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono text-text-secondary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-mono text-text-secondary whitespace-nowrap">
                         {formatScheduleTimeDisplay(st.start_time) || '—'}
                       </td>
                       )}
                       {isColVisible('schedule_pattern') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-semibold text-blue-700 whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-blue-700 whitespace-nowrap">
                         {st.schedule_pattern || '—'}
+                      </td>
+                      )}
+                      {isColVisible('duration_minutes') && (
+                      <td className="px-3 py-2.5 border-r-2 border-border/80 text-center text-text-muted whitespace-nowrap">
+                        {st.duration_minutes ? `${st.duration_minutes}p` : '—'}
                       </td>
                       )}
 
                       {/* Cột U -> X: GV, Lớp & Đã học */}
                       {isColVisible('teacher_name') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 text-text-primary font-semibold whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-text-primary font-semibold whitespace-nowrap">
                         {st.teacher_name || '—'}
                       </td>
                       )}
                       {isColVisible('teacher_code') && (
-                      <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono text-text-muted whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-mono text-text-muted whitespace-nowrap">
                         {st.teacher_code || '—'}
                       </td>
                       )}
                       {isColVisible('class_name') && (
-                      <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-primary whitespace-nowrap">
+                      <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-primary whitespace-nowrap">
                         {st.class_name || '—'}
                       </td>
                       )}
-                      <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-extrabold text-emerald-800 bg-emerald-50/40">
+                      <td className="px-3 py-2.5 border-r border-border/60 text-center font-extrabold text-emerald-800 bg-emerald-50/40">
                         {prevAttended + currentAttended}
                       </td>
-                      <td data-align="right" data-wrap="nowrap" className="px-2 py-2.5 border-r-2 border-border/80 text-center font-extrabold text-emerald-800 bg-emerald-100/30">
+                      <td className="px-2 py-2.5 border-r-2 border-border/80 text-center font-extrabold text-emerald-800 bg-emerald-100/30">
                         {stat?.monthAttended || 0}
                       </td>
 
@@ -3663,7 +4188,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                       {visibleDatesList.map((d) => {
                         const dateStr = toDateString(d);
                         return (
-                          <td data-align="center" data-wrap="nowrap"
+                          <td
                             key={dateStr}
                             className="px-1 py-1 border-r border-border/60 text-center"
                           >
@@ -3672,7 +4197,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                         );
                       })}
                       {showClassManageActions && (
-                        <td data-align="center" data-wrap="nowrap" className="px-3 py-2 text-right whitespace-nowrap">
+                        <td className="px-3 py-2 text-right whitespace-nowrap">
                           {st.class_id && st.class_id > 0 ? (
                             <div className="flex justify-end gap-1">
                               {onAssignTeacherForClass && (
@@ -3692,7 +4217,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => onEditClassById(st.class_id!)}
-                                  leftIcon={<Edit className="w-3.5 h-3.5 text-text-muted hover:text-blue-600" />}
+                                  leftIcon={<Edit className="w-3.5 h-3.5 text-slate-500 hover:text-blue-600" />}
                                   title="Chỉnh sửa thông tin lớp học"
                                   className="h-7 px-1.5"
                                 />
@@ -3710,16 +4235,6 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
             </tbody>
           </table>
           </div>
-          {!isTeacherOnly && (
-            <AttendanceMatrixLegendBar
-              activeFilter={matrixCellFilter}
-              onFilterChange={(f) => {
-                setMatrixCellFilter(f);
-                setPage(1);
-              }}
-              counts={matrixLegendStats.counts}
-            />
-          )}
         </div>
       )}
 
@@ -3807,97 +4322,97 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
           {/* Table: Cột A -> H + Y -> AH */}
           <div className="w-full overflow-x-auto rounded-xl border border-border/80">
-            <table data-table="native" className="w-full text-xs text-left border-collapse">
+            <table className="w-full text-xs text-left border-collapse">
               <thead>
                 <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">
-                  <th scope="col" className="px-2 py-3 border-r border-border/60 sticky left-0 bg-surface-muted z-20 w-10 min-w-[40px] text-center">
+                  <th className="px-2 py-3 border-r border-border/60 sticky left-0 bg-slate-100 z-20 w-10 min-w-[40px] text-center">
                     #
                   </th>
                   {isColVisible('external_id') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 sticky left-10 bg-surface-muted z-20 whitespace-nowrap w-[110px] min-w-[110px] max-w-[110px] ">
+                  <th className="px-3 py-3 border-r border-border/60 sticky left-10 bg-slate-100 z-20 whitespace-nowrap w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
                     ID
                   </th>
                   )}
                   {isColVisible('full_name') && (
-                  <th scope="col" className={`px-4 py-3 border-r-2 border-border/80 bg-surface-muted z-20 whitespace-nowrap w-[180px] min-w-[180px] max-w-[180px] shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[150px]' : 'left-10'}`}>
+                  <th className={`px-4 py-3 border-r-2 border-border/80 bg-slate-100 z-20 whitespace-nowrap w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[150px]' : 'left-10'}`}>
                     Họ tên HV
                   </th>
                   )}
                   {isColVisible('package_name') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
+                  <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
                     Gói học
                   </th>
                   )}
                   {isColVisible('course_content') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
+                  <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[110px]">
                     Nội dung khoá
                   </th>
                   )}
                   {isColVisible('total_sessions') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[90px]">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[90px]">
                     Tổng số buổi
                   </th>
                   )}
                   {isColVisible('level') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
+                  <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[95px]">
                     Khoá học
                   </th>
                   )}
                   {isColVisible('email') && (
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[150px]">
+                  <th className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[150px]">
                     Email
                   </th>
                   )}
                   {isColVisible('model_type') && (
-                  <th scope="col" className="px-3 py-3 border-r-2 border-border/80 whitespace-nowrap min-w-[85px]">
+                  <th className="px-3 py-3 border-r-2 border-border/80 whitespace-nowrap min-w-[85px]">
                     Mô hình
                   </th>
                   )}
 
                   {/* Cột Y -> AH: Thống kê toàn bộ & theo tháng khớp Sheet 3 */}
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[105px] bg-emerald-50 text-emerald-900 font-extrabold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[105px] bg-emerald-50 text-emerald-900 font-extrabold">
                     <div className="text-[10px] text-emerald-700 uppercase font-semibold">{currentDate.getFullYear()}</div>
                     <div>Tổng số buổi đã học</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[125px] bg-amber-50/70 text-amber-900 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[125px] bg-amber-50/70 text-amber-900 font-bold">
                     Tổng số buổi HV nghỉ có phép
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[125px] bg-rose-50/70 text-rose-900 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[125px] bg-rose-50/70 text-rose-900 font-bold">
                     Tổng số buổi HV nghỉ không phép
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r-2 border-border/80 text-center whitespace-nowrap min-w-[110px] bg-red-100/70 text-red-900 font-bold">
+                  <th className="px-3 py-3 border-r-2 border-border/80 text-center whitespace-nowrap min-w-[110px] bg-red-100/70 text-red-900 font-bold">
                     Tổng số buổi GV nghỉ
                   </th>
 
                   {/* Tháng thống kê AC -> AH khớp Sheet 3 */}
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-emerald-100/70 text-emerald-950 font-extrabold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-emerald-100/70 text-emerald-950 font-extrabold">
                     <div className="text-[10px] text-emerald-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi đã học</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px] bg-amber-100/70 text-amber-950 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px] bg-amber-100/70 text-amber-950 font-bold">
                     <div className="text-[10px] text-amber-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi xin nghỉ có phép</div>
                     <div className="text-[10px] text-amber-800 font-extrabold">A</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-blue-100/70 text-blue-950 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-blue-100/70 text-blue-950 font-bold">
                     <div className="text-[10px] text-blue-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi bảo lưu</div>
                     <div className="text-[10px] text-blue-800 font-extrabold">B</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px] bg-rose-100/70 text-rose-950 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[120px] bg-rose-100/70 text-rose-950 font-bold">
                     <div className="text-[10px] text-rose-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi nghỉ sai quy định</div>
                     <div className="text-[10px] text-rose-800 font-extrabold">C</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-red-200/70 text-red-950 font-bold">
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-red-200/70 text-red-950 font-bold">
                     <div className="text-[10px] text-red-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi GV xin nghỉ</div>
                     <div className="text-[10px] text-red-800 font-extrabold">D</div>
                   </th>
-                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-slate-200/70 text-text-primary font-bold">
-                    <div className="text-[10px] text-text-primary uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
+                  <th className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[110px] bg-slate-200/70 text-slate-900 font-bold">
+                    <div className="text-[10px] text-slate-800 uppercase font-semibold">Tháng {currentDate.getMonth() + 1}</div>
                     <div>Số buổi lỗi kĩ thuật</div>
-                    <div className="text-[10px] text-text-primary font-extrabold">E</div>
+                    <div className="text-[10px] text-slate-800 font-extrabold">E</div>
                   </th>
                 </tr>
               </thead>
@@ -3905,7 +4420,7 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
               <tbody>
                 {students.length === 0 ? (
                   <tr>
-                    <td data-align="center" colSpan={19} className="text-center py-10 text-text-muted">
+                    <td colSpan={19} className="text-center py-10 text-text-muted">
                       Không có học viên nào.
                     </td>
                   </tr>
@@ -3919,50 +4434,50 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                     return (
                       <tr
                         key={st.enrollment_class_id}
-                        className={`border-b border-border/60 hover:bg-surface-subtle/80 transition-colors ${
-                          idx % 2 === 1 ? 'bg-surface-subtle/30' : 'bg-surface'
+                        className={`border-b border-border/60 hover:bg-slate-50/80 transition-colors ${
+                          idx % 2 === 1 ? 'bg-slate-50/30' : 'bg-surface'
                         }`}
                       >
-                        <td data-align="center" data-wrap="nowrap" className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold sticky left-0 bg-surface-muted z-10">
+                        <td className="px-2 py-2.5 border-r border-border/60 text-center text-text-muted font-bold sticky left-0 bg-slate-100 z-10">
                           {(page - 1) * pageSize + idx + 1}
                         </td>
                         {isColVisible('external_id') && (
-                        <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap sticky left-10 bg-surface-muted z-10 w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
+                        <td className="px-3 py-2.5 border-r border-border/60 font-mono font-bold text-text-primary whitespace-nowrap sticky left-10 bg-slate-100 z-10 w-[110px] min-w-[110px] max-w-[110px] overflow-hidden">
                           {st.external_id || `HV_${st.student_id}`}
                         </td>
                         )}
                         {isColVisible('full_name') && (
-                        <td data-align="left" data-wrap="normal" className={`px-4 py-2.5 border-r-2 border-border/80 font-bold text-text-primary whitespace-nowrap bg-surface-muted z-10 w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[150px]' : 'left-10'}`}>
+                        <td className={`px-4 py-2.5 border-r-2 border-border/80 font-bold text-text-primary whitespace-nowrap bg-slate-100 z-10 w-[180px] min-w-[180px] max-w-[180px] overflow-hidden shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] sticky ${isColVisible('external_id') ? 'left-[150px]' : 'left-10'}`}>
                           {st.full_name}
                         </td>
                         )}
                         {isColVisible('package_name') && (
-                        <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
+                        <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-text-secondary whitespace-nowrap">
                           {st.package_name || '—'}
                         </td>
                         )}
                         {isColVisible('course_content') && (
-                        <td data-align="left" data-wrap="normal" className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
+                        <td className="px-3 py-2.5 border-r border-border/60 text-text-secondary whitespace-nowrap">
                           {st.course_content || '—'}
                         </td>
                         )}
                         {isColVisible('total_sessions') && (
-                        <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
+                        <td className="px-3 py-2.5 border-r border-border/60 text-center font-bold text-text-primary">
                           {st.total_sessions || 0}
                         </td>
                         )}
                         {isColVisible('level') && (
-                        <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
+                        <td className="px-3 py-2.5 border-r border-border/60 font-semibold text-teal-800 whitespace-nowrap">
                           {st.level || '—'}
                         </td>
                         )}
                         {isColVisible('email') && (
-                        <td data-align="left" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
+                        <td className="px-3 py-2.5 border-r border-border/60 text-text-muted whitespace-nowrap">
                           {st.email || '—'}
                         </td>
                         )}
                         {isColVisible('model_type') && (
-                        <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r-2 border-border/80 text-center whitespace-nowrap">
+                        <td className="px-3 py-2.5 border-r-2 border-border/80 text-center whitespace-nowrap">
                           {(() => {
                             const mNorm = formatClassModel(st.model_type);
                             const mStyle = CLASS_MODEL_BADGE_STYLES[mNorm];
@@ -3978,36 +4493,36 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
                         )}
 
                         {/* Cột Y -> AB */}
-                        <td data-align="right" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 text-center font-black text-emerald-800 bg-emerald-50/40">
+                        <td className="px-3 py-2.5 border-r border-border/60 text-center font-black text-emerald-800 bg-emerald-50/40">
                           {(st.attended_previous_years || 0) + (stat?.totalAttended || 0)}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-amber-800 bg-amber-50/20">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-amber-800 bg-amber-50/20">
                           {stat?.totalAbsentA || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-rose-800 bg-rose-50/20">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-rose-800 bg-rose-50/20">
                           {stat?.totalAbsentC || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r-2 border-border/80 text-center font-bold text-red-900 bg-red-100/20">
+                        <td className="px-2.5 py-2.5 border-r-2 border-border/80 text-center font-bold text-red-900 bg-red-100/20">
                           {stat?.totalTeacherD || 0}
                         </td>
 
                         {/* Cột AC -> AH */}
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-extrabold text-emerald-800 bg-emerald-100/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-extrabold text-emerald-800 bg-emerald-100/30">
                           {stat?.monthAttended || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-amber-800 bg-amber-100/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-amber-800 bg-amber-100/30">
                           {stat?.monthAbsentA || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-blue-800 bg-blue-100/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-blue-800 bg-blue-100/30">
                           {stat?.monthLeaveB || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-rose-800 bg-rose-100/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-rose-800 bg-rose-100/30">
                           {stat?.monthAbsentC || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-red-900 bg-red-200/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-red-900 bg-red-200/30">
                           {stat?.monthTeacherD || 0}
                         </td>
-                        <td data-align="right" data-wrap="nowrap" className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-text-primary bg-slate-200/30">
+                        <td className="px-2.5 py-2.5 border-r border-border/60 text-center font-bold text-slate-800 bg-slate-200/30">
                           {stat?.monthTechE || 0}
                         </td>
                       </tr>
@@ -4022,12 +4537,15 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
       {/* Legend & Pagination Footer */}
       {(() => {
+        const isLogView = activeTab === 'detailed' && detailedViewMode === 'log';
         const effectivePageSize = pageSize;
-        const totalRows = serverPagination
+        const totalRows = isLogView
+          ? periodSessionLogs.length
+          : serverPagination
           ? (externalTotalCount ?? students.length)
           : activeTab === 'quick'
           ? quickVisibleStudents.length
-          : activeTab === 'detailed'
+          : activeTab === 'detailed' && detailedViewMode === 'matrix'
           ? matrixFilteredStudents.length
           : students.length;
         const totalPages = Math.max(1, Math.ceil(totalRows / effectivePageSize));
@@ -4037,21 +4555,19 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
 
         return (
           <div className="p-3.5 px-4 border-t border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-4 text-xs text-text-secondary">
-            {activeTab !== 'detailed' && (
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-bold text-text-primary">Chú thích mã:</span>
-                {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
-                  <div key={key} className="flex items-center gap-1.5">
-                    <span
-                      className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg} ${opt.text} ${opt.border}`}
-                    >
-                      {key === 'ATTENDED' ? '1' : opt.short}
-                    </span>
-                    <span>{opt.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-bold text-text-primary">Chú thích mã:</span>
+              {Object.entries(STATUS_CONFIG).map(([key, opt]) => (
+                <div key={key} className="flex items-center gap-1.5">
+                  <span
+                    className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-extrabold border ${opt.bg} ${opt.text} ${opt.border}`}
+                  >
+                    {key === 'ATTENDED' ? '1' : opt.short}
+                  </span>
+                  <span>{opt.label}</span>
+                </div>
+              ))}
+            </div>
 
             {totalRows > 0 && (
               <div className="ml-auto flex flex-wrap items-center gap-3">
@@ -4186,17 +4702,14 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
         }
         side={activeSide}
         defaultEditing={drawerState?.defaultEditing}
-        teacherHistoryReadonly={isTeacherOnly && activeTab === 'detailed'}
-        canEditTeacherFields={activeSide === 'TEACHER' && activeTab !== 'detailed'}
+        canEditTeacherFields={activeSide === 'TEACHER'}
         canEditCsFields={activeSide === 'CS' && !drawerState?.student.is_readonly_for_cs}
         canMarkStatus={
-          activeTab !== 'detailed' && (
-            activeSide === 'TEACHER' ||
-            activeSide === 'ADMIN' ||
-            (activeSide === 'CS' && !drawerState?.student.is_readonly_for_cs)
-          )
+          activeSide === 'TEACHER' ||
+          activeSide === 'ADMIN' ||
+          (activeSide === 'CS' && !drawerState?.student.is_readonly_for_cs)
         }
-        canDeleteSession={activeTab !== 'detailed' && !drawerState?.student.is_readonly_for_cs}
+        canDeleteSession={!drawerState?.student.is_readonly_for_cs}
         saving={savingSessionId !== null}
         onSaveStatusAndNotes={async ({ session, sessionNumber, status, lesson_topic, teacher_note, cs_note }) => {
           if (!drawerState) return;
@@ -4277,6 +4790,5 @@ export const AttendanceMatrix: React.FC<AttendanceMatrixProps> = ({
         }}
       />
     </div>
-    </JlptLearningProvider>
   );
 };

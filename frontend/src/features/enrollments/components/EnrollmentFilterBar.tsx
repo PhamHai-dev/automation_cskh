@@ -1,17 +1,16 @@
-import type { ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useMemo } from 'react';
 import {
   EnrollmentFilterState,
+  CourseCategory,
   FilterOperator,
-  INITIAL_ENROLLMENT_FILTERS,
   KAIWA_LEVEL_OPTIONS,
+  JNPT_LEVEL_OPTIONS,
 } from '../types/enrollmentFilter.types';
 import { Button } from '../../../components/ui/Button';
-import { ActiveFilterChip, FilterBar } from '../../../components/common/FilterBar';
-import { AdvancedFilterDrawer } from '../../../components/common/AdvancedFilterDrawer';
 import {
   Search,
   SlidersHorizontal,
+  RotateCcw,
   Users,
   Calendar,
   Layers,
@@ -28,48 +27,8 @@ export interface EnrollmentFilterBarProps {
   teachersList: string[];
   teacherCodesList: string[];
   classesList: string[];
-  programFilter: ProgramFilter;
-  onProgramChange: (program: ProgramFilter) => void;
-  resultCount?: number;
   isCS?: boolean;
-  isTeacher?: boolean;
-  contextControls?: React.ReactNode;
-  contextChips?: ActiveFilterChip[];
 }
-
-const countAdvancedFilters = (state: EnrollmentFilterState): number => {
-  let count = 0;
-
-  if (state.courseLevel) count++;
-  if (
-    (state.totalSessionsOp === 'EXACT' && state.totalSessionsExact !== '') ||
-    (state.totalSessionsOp === 'RANGE' && (state.totalSessionsMin !== '' || state.totalSessionsMax !== ''))
-  ) count++;
-  if (
-    (state.attendedSessionsOp === 'EXACT' && state.attendedSessionsExact !== '') ||
-    (state.attendedSessionsOp === 'RANGE' && (state.attendedSessionsMin !== '' || state.attendedSessionsMax !== ''))
-  ) count++;
-  if (
-    (state.remainingSessionsOp === 'EXACT' && state.remainingSessionsExact !== '') ||
-    (state.remainingSessionsOp === 'RANGE' && (state.remainingSessionsMin !== '' || state.remainingSessionsMax !== ''))
-  ) count++;
-  if (state.teacherName) count++;
-  if (state.teacherCode) count++;
-  if (state.className) count++;
-  if (state.selectedSale) count++;
-  if (
-    (state.startDateOp === 'EXACT' && state.startDateExact) ||
-    (state.startDateOp === 'RANGE' && (state.startDateFrom || state.startDateTo))
-  ) count++;
-  if (
-    (state.endDateOp === 'EXACT' && state.endDateExact) ||
-    (state.endDateOp === 'RANGE' && (state.endDateFrom || state.endDateTo))
-  ) count++;
-  if (state.schedulePattern) count++;
-  if (state.startTime) count++;
-
-  return count;
-};
 
 export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
   filters,
@@ -80,36 +39,9 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
   teachersList,
   teacherCodesList,
   classesList,
-  programFilter,
-  onProgramChange,
-  resultCount,
   isCS = false,
-  isTeacher = false,
-  contextControls,
-  contextChips = [],
 }) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [draftFilters, setDraftFilters] = useState<EnrollmentFilterState>(filters);
-
-  const advancedFilters = showAdvanced ? draftFilters : filters;
-  const openAdvancedFilters = () => {
-    setDraftFilters(filters);
-    setShowAdvanced(true);
-  };
-  const closeAdvancedFilters = () => {
-    setDraftFilters(filters);
-    setShowAdvanced(false);
-  };
-  const applyAdvancedFilters = () => {
-    onChange(() => draftFilters);
-    setShowAdvanced(false);
-  };
-  const setAdvancedField = <K extends keyof EnrollmentFilterState>(
-    field: K,
-    val: EnrollmentFilterState[K]
-  ) => {
-    setDraftFilters((previous) => ({ ...previous, [field]: val }));
-  };
 
   // Helper to update individual filter field
   const setField = <K extends keyof EnrollmentFilterState>(
@@ -119,156 +51,154 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
     onChange((prev) => ({ ...prev, [field]: val }));
   };
 
-  const advancedActiveCount = useMemo(() => countAdvancedFilters(filters), [filters]);
-  const draftAdvancedActiveCount = useMemo(
-    () => countAdvancedFilters(draftFilters),
-    [draftFilters],
-  );
+  // Count active filters
+  const { totalActiveCount, advancedActiveCount } = useMemo(() => {
+    let advancedCount = 0;
+    let totalCount = 0;
 
-  const clearAdvancedDraft = () => {
-    setDraftFilters((previous) => ({
-      ...previous,
-      courseLevel: INITIAL_ENROLLMENT_FILTERS.courseLevel,
-      totalSessionsOp: INITIAL_ENROLLMENT_FILTERS.totalSessionsOp,
-      totalSessionsExact: INITIAL_ENROLLMENT_FILTERS.totalSessionsExact,
-      totalSessionsMin: INITIAL_ENROLLMENT_FILTERS.totalSessionsMin,
-      totalSessionsMax: INITIAL_ENROLLMENT_FILTERS.totalSessionsMax,
-      attendedSessionsOp: INITIAL_ENROLLMENT_FILTERS.attendedSessionsOp,
-      attendedSessionsExact: INITIAL_ENROLLMENT_FILTERS.attendedSessionsExact,
-      attendedSessionsMin: INITIAL_ENROLLMENT_FILTERS.attendedSessionsMin,
-      attendedSessionsMax: INITIAL_ENROLLMENT_FILTERS.attendedSessionsMax,
-      remainingSessionsOp: INITIAL_ENROLLMENT_FILTERS.remainingSessionsOp,
-      remainingSessionsExact: INITIAL_ENROLLMENT_FILTERS.remainingSessionsExact,
-      remainingSessionsMin: INITIAL_ENROLLMENT_FILTERS.remainingSessionsMin,
-      remainingSessionsMax: INITIAL_ENROLLMENT_FILTERS.remainingSessionsMax,
-      teacherName: INITIAL_ENROLLMENT_FILTERS.teacherName,
-      teacherCode: INITIAL_ENROLLMENT_FILTERS.teacherCode,
-      className: INITIAL_ENROLLMENT_FILTERS.className,
-      selectedSale: INITIAL_ENROLLMENT_FILTERS.selectedSale,
-      startDateOp: INITIAL_ENROLLMENT_FILTERS.startDateOp,
-      startDateExact: INITIAL_ENROLLMENT_FILTERS.startDateExact,
-      startDateFrom: INITIAL_ENROLLMENT_FILTERS.startDateFrom,
-      startDateTo: INITIAL_ENROLLMENT_FILTERS.startDateTo,
-      endDateOp: INITIAL_ENROLLMENT_FILTERS.endDateOp,
-      endDateExact: INITIAL_ENROLLMENT_FILTERS.endDateExact,
-      endDateFrom: INITIAL_ENROLLMENT_FILTERS.endDateFrom,
-      endDateTo: INITIAL_ENROLLMENT_FILTERS.endDateTo,
-      schedulePattern: INITIAL_ENROLLMENT_FILTERS.schedulePattern,
-      startTime: INITIAL_ENROLLMENT_FILTERS.startTime,
-    }));
-  };
+    if (filters.searchQuery) totalCount++;
+    if (filters.packageName) totalCount++;
+    if (filters.statusFilter) totalCount++;
+    if (filters.modelFilter) totalCount++;
 
+    if (filters.courseCategory !== 'ALL') {
+      advancedCount++;
+      totalCount++;
+    }
+    if (filters.courseLevel) {
+      advancedCount++;
+      totalCount++;
+    }
 
-  const levelOptions = programFilter === 'KAIWA' ? KAIWA_LEVEL_OPTIONS : [];
-
-  const clearField = <K extends keyof EnrollmentFilterState>(field: K) => {
-    setField(field, INITIAL_ENROLLMENT_FILTERS[field]);
-  };
-
-  const activeChips = useMemo<ActiveFilterChip[]>(() => {
-    const chips: ActiveFilterChip[] = [];
-    const clearFields = (fields: (keyof EnrollmentFilterState)[]) => {
-      onChange((previous) => {
-        const next = { ...previous };
-        fields.forEach((field) => {
-          (next as Record<keyof EnrollmentFilterState, EnrollmentFilterState[keyof EnrollmentFilterState]>)[field] =
-            INITIAL_ENROLLMENT_FILTERS[field];
-        });
-        return next;
-      });
-    };
-    const formatRange = (minimum: string, maximum: string, unit = '') => {
-      if (minimum && maximum) return `${minimum}–${maximum}${unit}`;
-      if (minimum) return `≥ ${minimum}${unit}`;
-      return `≤ ${maximum}${unit}`;
-    };
-    const addNumericChip = (
-      id: string,
-      label: string,
-      operator: FilterOperator,
-      exact: string,
-      minimum: string,
-      maximum: string,
-      fields: (keyof EnrollmentFilterState)[],
-    ) => {
-      const value = operator === 'EXACT' && exact !== '' ? `= ${exact}` : formatRange(minimum, maximum);
-      if ((operator === 'EXACT' && exact !== '') || (operator === 'RANGE' && (minimum !== '' || maximum !== ''))) {
-        chips.push({ id, label, value, onRemove: () => clearFields(fields) });
+    // Total sessions
+    if (filters.totalSessionsOp === 'EXACT') {
+      if (filters.totalSessionsExact !== '') {
+        advancedCount++;
+        totalCount++;
       }
-    };
-    const addDateChip = (
-      id: string,
-      label: string,
-      operator: FilterOperator,
-      exact: string,
-      from: string,
-      to: string,
-      fields: (keyof EnrollmentFilterState)[],
-    ) => {
-      const value = operator === 'EXACT' && exact ? exact : formatRange(from, to);
-      if ((operator === 'EXACT' && exact) || (operator === 'RANGE' && (from || to))) {
-        chips.push({ id, label, value, onRemove: () => clearFields(fields) });
+    } else {
+      if (filters.totalSessionsMin !== '' || filters.totalSessionsMax !== '') {
+        advancedCount++;
+        totalCount++;
       }
-    };
+    }
 
-    if (filters.searchQuery) chips.push({ id: 'search', label: 'Tìm kiếm', value: filters.searchQuery, onRemove: () => clearField('searchQuery') });
-    if (filters.packageName) chips.push({ id: 'package', label: 'Gói học', value: filters.packageName, onRemove: () => clearField('packageName') });
-    if (filters.statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: filters.statusFilter, onRemove: () => clearField('statusFilter') });
-    if (filters.modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: filters.modelFilter, onRemove: () => clearField('modelFilter') });
-    if (filters.courseLevel) chips.push({ id: 'level', label: 'Trình độ Kaiwa', value: filters.courseLevel, tone: 'kaiwa', onRemove: () => clearField('courseLevel') });
-    addNumericChip('total-sessions', 'Tổng số buổi', filters.totalSessionsOp, filters.totalSessionsExact, filters.totalSessionsMin, filters.totalSessionsMax, ['totalSessionsOp', 'totalSessionsExact', 'totalSessionsMin', 'totalSessionsMax']);
-    addNumericChip('attended-sessions', 'Số buổi đã học', filters.attendedSessionsOp, filters.attendedSessionsExact, filters.attendedSessionsMin, filters.attendedSessionsMax, ['attendedSessionsOp', 'attendedSessionsExact', 'attendedSessionsMin', 'attendedSessionsMax']);
-    addNumericChip('remaining-sessions', 'Số buổi còn lại', filters.remainingSessionsOp, filters.remainingSessionsExact, filters.remainingSessionsMin, filters.remainingSessionsMax, ['remainingSessionsOp', 'remainingSessionsExact', 'remainingSessionsMin', 'remainingSessionsMax']);
-    if (filters.teacherName) chips.push({ id: 'teacher', label: 'Giáo viên', value: filters.teacherName, onRemove: () => clearField('teacherName') });
-    if (filters.teacherCode) chips.push({ id: 'teacher-code', label: 'Mã GV', value: filters.teacherCode, onRemove: () => clearField('teacherCode') });
-    if (filters.className) chips.push({ id: 'class', label: 'Lớp', value: filters.className, onRemove: () => clearField('className') });
-    if (filters.selectedSale) chips.push({ id: 'sale', label: 'Sale', value: filters.selectedSale, onRemove: () => clearField('selectedSale') });
-    addDateChip('start-date', 'Ngày bắt đầu', filters.startDateOp, filters.startDateExact, filters.startDateFrom, filters.startDateTo, ['startDateOp', 'startDateExact', 'startDateFrom', 'startDateTo']);
-    addDateChip('end-date', 'Ngày kết thúc', filters.endDateOp, filters.endDateExact, filters.endDateFrom, filters.endDateTo, ['endDateOp', 'endDateExact', 'endDateFrom', 'endDateTo']);
-    if (filters.schedulePattern) chips.push({ id: 'schedule', label: 'Lịch học', value: filters.schedulePattern, onRemove: () => clearField('schedulePattern') });
-    if (filters.startTime) chips.push({ id: 'start-time', label: 'Giờ học', value: filters.startTime, onRemove: () => clearField('startTime') });
-    return chips;
-  }, [filters, onChange]);
+    // Attended sessions
+    if (filters.attendedSessionsOp === 'EXACT') {
+      if (filters.attendedSessionsExact !== '') {
+        advancedCount++;
+        totalCount++;
+      }
+    } else {
+      if (filters.attendedSessionsMin !== '' || filters.attendedSessionsMax !== '') {
+        advancedCount++;
+        totalCount++;
+      }
+    }
+
+    // Remaining sessions
+    if (filters.remainingSessionsOp === 'EXACT') {
+      if (filters.remainingSessionsExact !== '') {
+        advancedCount++;
+        totalCount++;
+      }
+    } else {
+      if (filters.remainingSessionsMin !== '' || filters.remainingSessionsMax !== '') {
+        advancedCount++;
+        totalCount++;
+      }
+    }
+
+    if (filters.teacherName) {
+      advancedCount++;
+      totalCount++;
+    }
+    if (filters.teacherCode) {
+      advancedCount++;
+      totalCount++;
+    }
+    if (filters.className) {
+      advancedCount++;
+      totalCount++;
+    }
+    if (filters.selectedSale) {
+      advancedCount++;
+      totalCount++;
+    }
+
+    // Start date
+    if (filters.startDateOp === 'EXACT') {
+      if (filters.startDateExact) {
+        advancedCount++;
+        totalCount++;
+      }
+    } else {
+      if (filters.startDateFrom || filters.startDateTo) {
+        advancedCount++;
+        totalCount++;
+      }
+    }
+
+    // End date
+    if (filters.endDateOp === 'EXACT') {
+      if (filters.endDateExact) {
+        advancedCount++;
+        totalCount++;
+      }
+    } else {
+      if (filters.endDateFrom || filters.endDateTo) {
+        advancedCount++;
+        totalCount++;
+      }
+    }
+
+    if (filters.schedulePattern) {
+      advancedCount++;
+      totalCount++;
+    }
+    if (filters.startTime) {
+      advancedCount++;
+      totalCount++;
+    }
+
+    return { totalActiveCount: totalCount, advancedActiveCount: advancedCount };
+  }, [filters]);
+
+  const hasAnyFilter = totalActiveCount > 0;
+
+  // Level options based on current category
+  const levelOptions = useMemo(() => {
+    if (filters.courseCategory === 'KAIWA') return KAIWA_LEVEL_OPTIONS;
+    if (filters.courseCategory === 'JNPT') return JNPT_LEVEL_OPTIONS;
+    return [...KAIWA_LEVEL_OPTIONS, ...JNPT_LEVEL_OPTIONS];
+  }, [filters.courseCategory]);
 
   return (
-    <FilterBar variant="learning" chips={[...activeChips, ...contextChips]} onClear={onReset}
-      resultSummary={typeof resultCount === 'number' ? `${resultCount.toLocaleString('vi-VN')} kết quả` : undefined}
-      viewControls={contextControls}>
-      {/* TẦNG 1: TÌM KIẾM & ĐIỀU KIỆN LỌC */}
+    <div className="mb-4 rounded-2xl border border-border/80 bg-surface p-3 sm:p-4 shadow-soft transition-all">
+      {/* ------------------------------------------------------------- */}
+      {/* TẦNG 1: QUICK SEARCH & BASIC FILTERS                          */}
+      {/* ------------------------------------------------------------- */}
+      <div className="flex flex-wrap items-center gap-2.5">
         {/* Search input: ID, Name, Phone, Email */}
-        <div className="learning-filter-search relative">
+        <div className="relative min-w-[200px] flex-1">
           <input
             type="text"
-            placeholder="Mã HV, họ tên, SĐT, email..."
+            placeholder="Tìm theo Mã HV, Họ tên, SĐT, Email..."
             value={filters.searchQuery}
             onChange={(e) => setField('searchQuery', e.target.value)}
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface pl-9 pr-3 text-xs font-semibold text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-10 w-full rounded-xl border border-border/80 bg-surface pl-9 pr-3 text-xs font-semibold text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
             aria-label="Tìm kiếm học viên"
           />
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
+          <Search className="absolute left-3 top-3 h-4 w-4 text-text-muted" aria-hidden="true" />
         </div>
-
-        {/* Ngữ cảnh chương trình đứng ngay sau tìm kiếm. */}
-        <div className="min-w-[132px] shrink-0">
-          <select
-            value={programFilter}
-            onChange={(event) => onProgramChange(event.target.value as ProgramFilter)}
-            aria-label="Ngữ cảnh chương trình"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="KAIWA">Kaiwa</option>
-            <option value="JLPT">JLPT</option>
-          </select>
-        </div>
-
 
         {/* Tìm kiếm / Lọc Gói học */}
-        <div className="min-w-[138px] flex-initial">
+        <div className="min-w-[150px] flex-initial">
           <select
             value={filters.packageName}
             onChange={(e) => setField('packageName', e.target.value)}
             aria-label="Lọc theo Gói học"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-10 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
             <option value="">Tất cả Gói học</option>
             {packagesList.map((pkg) => (
@@ -280,12 +210,12 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
         </div>
 
         {/* Lọc Trạng thái ghi danh */}
-        <div className="min-w-[128px] flex-initial">
+        <div className="min-w-[140px] flex-initial">
           <select
             value={filters.statusFilter}
             onChange={(e) => setField('statusFilter', e.target.value)}
             aria-label="Lọc theo trạng thái"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-10 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
             <option value="">Tất cả trạng thái</option>
             <option value="STUDYING">Đang học</option>
@@ -299,12 +229,12 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
         </div>
 
         {/* Lọc Mô hình lớp */}
-        <div className="min-w-[115px] flex-initial">
+        <div className="min-w-[125px] flex-initial">
           <select
             value={filters.modelFilter}
             onChange={(e) => setField('modelFilter', e.target.value)}
             aria-label="Lọc theo mô hình"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="h-10 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
             <option value="">Tất cả mô hình</option>
             <option value="1:1">Mô hình 1:1</option>
@@ -318,8 +248,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           type="button"
           variant={showAdvanced ? 'primary' : 'outline'}
           size="sm"
-          onClick={openAdvancedFilters}
-          className="h-9 shrink-0 gap-1.5 px-3 text-xs font-bold"
+          onClick={() => setShowAdvanced((prev) => !prev)}
+          className="h-10 shrink-0 gap-1.5 px-3 text-xs font-bold"
           leftIcon={<SlidersHorizontal className="h-4 w-4" />}
           rightIcon={showAdvanced ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         >
@@ -331,21 +261,26 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           )}
         </Button>
 
-
+        {/* Nút Xóa bộ lọc */}
+        {hasAnyFilter && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onReset}
+            className="h-10 shrink-0 px-2.5 text-xs text-text-muted hover:text-danger"
+            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+          >
+            Xóa lọc ({totalActiveCount})
+          </Button>
+        )}
+      </div>
 
       {/* ------------------------------------------------------------- */}
-      {/* TẦNG 2: RESPONSIVE ADVANCED FILTER DRAWER                     */}
+      {/* TẦNG 2: ADVANCED FILTERS PANEL (Mở rộng theo nhóm)            */}
       {/* ------------------------------------------------------------- */}
-      <AdvancedFilterDrawer
-        open={showAdvanced}
-        onClose={closeAdvancedFilters}
-        onApply={applyAdvancedFilters}
-        applyLabel={`Áp dụng${draftAdvancedActiveCount > 0 ? ` • ${draftAdvancedActiveCount} điều kiện` : ''}`}
-        activeCount={draftAdvancedActiveCount}
-        onReset={clearAdvancedDraft}
-        title="Bộ lọc học tập nâng cao"
-      >
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {showAdvanced && (
+        <div className="mt-4 grid grid-cols-1 gap-4 border-t border-border/80 pt-4 lg:grid-cols-3">
           {/* ========================================================= */}
           {/* KHỐI 1: KHÓA HỌC & TIẾN ĐỘ BUỔI HỌC                       */}
           {/* ========================================================= */}
@@ -356,25 +291,47 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {/* Ngữ cảnh chương trình được chọn ở hàng chính; Kaiwa có thêm trình độ độc lập. */}
-              {programFilter === 'KAIWA' && (
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold text-text-secondary">
-                    Trình độ Kaiwa
-                  </label>
+              {/* Lọc Khóa học: Kaiwa 1->6, JNPT 1->6 */}
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold text-text-secondary">
+                  Trình độ / Khóa học cụ thể
+                </label>
+                <div className="flex gap-2">
                   <select
-                    value={advancedFilters.courseLevel}
-                    onChange={(e) => setAdvancedField('courseLevel', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
-                    aria-label="Trình độ Kaiwa"
+                    value={filters.courseCategory}
+                    onChange={(e) => {
+                      setField('courseCategory', e.target.value as CourseCategory);
+                      setField('courseLevel', '');
+                    }}
+                    className="h-9 w-2/5 rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
+                    aria-label="Nhóm khóa học"
                   >
-                    <option value="">Tất cả trình độ Kaiwa</option>
+                    <option value="ALL">Tất cả nhóm</option>
+                    <option value="KAIWA">Kaiwa (1–6)</option>
+                    <option value="JNPT">JNPT / JLPT</option>
+                  </select>
+
+                  <select
+                    value={filters.courseLevel}
+                    onChange={(e) => setField('courseLevel', e.target.value)}
+                    className="h-9 w-3/5 rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
+                    aria-label="Khóa học cụ thể"
+                  >
+                    <option value="">
+                      {filters.courseCategory === 'KAIWA'
+                        ? 'Tất cả Kaiwa 1–6'
+                        : filters.courseCategory === 'JNPT'
+                        ? 'Tất cả JNPT 1–6'
+                        : 'Chọn cấp độ cụ thể...'}
+                    </option>
                     {levelOptions.map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
                     ))}
                   </select>
                 </div>
-              )}
+              </div>
 
               {/* Lọc Tổng số buổi */}
               <div>
@@ -383,8 +340,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Tổng số buổi
                   </label>
                   <select
-                    value={advancedFilters.totalSessionsOp}
-                    onChange={(e) => setAdvancedField('totalSessionsOp', e.target.value as FilterOperator)}
+                    value={filters.totalSessionsOp}
+                    onChange={(e) => setField('totalSessionsOp', e.target.value as FilterOperator)}
                     className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
                     aria-label="Toán tử Tổng số buổi"
                   >
@@ -393,13 +350,13 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   </select>
                 </div>
 
-                {advancedFilters.totalSessionsOp === 'EXACT' ? (
+                {filters.totalSessionsOp === 'EXACT' ? (
                   <input
                     type="number"
                     min="0"
                     placeholder="Nhập số buổi chính xác (vd: 30)"
-                    value={advancedFilters.totalSessionsExact}
-                    onChange={(e) => setAdvancedField('totalSessionsExact', e.target.value)}
+                    value={filters.totalSessionsExact}
+                    onChange={(e) => setField('totalSessionsExact', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                   />
                 ) : (
@@ -408,8 +365,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                       type="number"
                       min="0"
                       placeholder="Tối thiểu"
-                      value={advancedFilters.totalSessionsMin}
-                      onChange={(e) => setAdvancedField('totalSessionsMin', e.target.value)}
+                      value={filters.totalSessionsMin}
+                      onChange={(e) => setField('totalSessionsMin', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                     <span className="text-text-muted">—</span>
@@ -417,8 +374,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                       type="number"
                       min="0"
                       placeholder="Tối đa"
-                      value={advancedFilters.totalSessionsMax}
-                      onChange={(e) => setAdvancedField('totalSessionsMax', e.target.value)}
+                      value={filters.totalSessionsMax}
+                      onChange={(e) => setField('totalSessionsMax', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                   </div>
@@ -432,8 +389,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Số buổi đã học
                   </label>
                   <select
-                    value={advancedFilters.attendedSessionsOp}
-                    onChange={(e) => setAdvancedField('attendedSessionsOp', e.target.value as FilterOperator)}
+                    value={filters.attendedSessionsOp}
+                    onChange={(e) => setField('attendedSessionsOp', e.target.value as FilterOperator)}
                     className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
                     aria-label="Toán tử Số buổi đã học"
                   >
@@ -442,13 +399,13 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   </select>
                 </div>
 
-                {advancedFilters.attendedSessionsOp === 'EXACT' ? (
+                {filters.attendedSessionsOp === 'EXACT' ? (
                   <input
                     type="number"
                     min="0"
                     placeholder="Nhập số buổi chính xác (vd: 10)"
-                    value={advancedFilters.attendedSessionsExact}
-                    onChange={(e) => setAdvancedField('attendedSessionsExact', e.target.value)}
+                    value={filters.attendedSessionsExact}
+                    onChange={(e) => setField('attendedSessionsExact', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                   />
                 ) : (
@@ -457,8 +414,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                       type="number"
                       min="0"
                       placeholder="Tối thiểu"
-                      value={advancedFilters.attendedSessionsMin}
-                      onChange={(e) => setAdvancedField('attendedSessionsMin', e.target.value)}
+                      value={filters.attendedSessionsMin}
+                      onChange={(e) => setField('attendedSessionsMin', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                     <span className="text-text-muted">—</span>
@@ -466,8 +423,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                       type="number"
                       min="0"
                       placeholder="Tối đa"
-                      value={advancedFilters.attendedSessionsMax}
-                      onChange={(e) => setAdvancedField('attendedSessionsMax', e.target.value)}
+                      value={filters.attendedSessionsMax}
+                      onChange={(e) => setField('attendedSessionsMax', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                   </div>
@@ -481,8 +438,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Số buổi còn lại
                   </label>
                   <select
-                    value={advancedFilters.remainingSessionsOp}
-                    onChange={(e) => setAdvancedField('remainingSessionsOp', e.target.value as FilterOperator)}
+                    value={filters.remainingSessionsOp}
+                    onChange={(e) => setField('remainingSessionsOp', e.target.value as FilterOperator)}
                     className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
                     aria-label="Toán tử Số buổi còn lại"
                   >
@@ -491,12 +448,12 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   </select>
                 </div>
 
-                {advancedFilters.remainingSessionsOp === 'EXACT' ? (
+                {filters.remainingSessionsOp === 'EXACT' ? (
                   <input
                     type="number"
                     placeholder="Nhập số buổi chính xác (vd: 0, 5, -2...)"
-                    value={advancedFilters.remainingSessionsExact}
-                    onChange={(e) => setAdvancedField('remainingSessionsExact', e.target.value)}
+                    value={filters.remainingSessionsExact}
+                    onChange={(e) => setField('remainingSessionsExact', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                   />
                 ) : (
@@ -504,16 +461,16 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     <input
                       type="number"
                       placeholder="Tối thiểu"
-                      value={advancedFilters.remainingSessionsMin}
-                      onChange={(e) => setAdvancedField('remainingSessionsMin', e.target.value)}
+                      value={filters.remainingSessionsMin}
+                      onChange={(e) => setField('remainingSessionsMin', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                     <span className="text-text-muted">—</span>
                     <input
                       type="number"
                       placeholder="Tối đa"
-                      value={advancedFilters.remainingSessionsMax}
-                      onChange={(e) => setAdvancedField('remainingSessionsMax', e.target.value)}
+                      value={filters.remainingSessionsMax}
+                      onChange={(e) => setField('remainingSessionsMax', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
                     />
                   </div>
@@ -532,15 +489,14 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {!isTeacher && <>
               {/* Lọc Giáo viên */}
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-text-secondary">
                   Giáo viên phụ trách
                 </label>
                 <select
-                  value={advancedFilters.teacherName}
-                  onChange={(e) => setAdvancedField('teacherName', e.target.value)}
+                  value={filters.teacherName}
+                  onChange={(e) => setField('teacherName', e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
                 >
                   <option value="">Tất cả giáo viên</option>
@@ -558,8 +514,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   Mã giáo viên
                 </label>
                 <select
-                  value={advancedFilters.teacherCode}
-                  onChange={(e) => setAdvancedField('teacherCode', e.target.value)}
+                  value={filters.teacherCode}
+                  onChange={(e) => setField('teacherCode', e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
                 >
                   <option value="">Tất cả mã GV</option>
@@ -570,7 +526,6 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   ))}
                 </select>
               </div>
-              </>}
 
               {/* Lọc Tên lớp */}
               <div>
@@ -578,8 +533,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   Tên lớp
                 </label>
                 <select
-                  value={advancedFilters.className}
-                  onChange={(e) => setAdvancedField('className', e.target.value)}
+                  value={filters.className}
+                  onChange={(e) => setField('className', e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
                 >
                   <option value="">Tất cả lớp học</option>
@@ -598,8 +553,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Nhân viên Sale phụ trách
                   </label>
                   <select
-                    value={advancedFilters.selectedSale}
-                    onChange={(e) => setAdvancedField('selectedSale', e.target.value)}
+                    value={filters.selectedSale}
+                    onChange={(e) => setField('selectedSale', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2 text-xs font-semibold text-text-primary outline-none focus:border-primary"
                   >
                     <option value="">Tất cả Sale</option>
@@ -631,8 +586,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Ngày bắt đầu học
                   </label>
                   <select
-                    value={advancedFilters.startDateOp}
-                    onChange={(e) => setAdvancedField('startDateOp', e.target.value as FilterOperator)}
+                    value={filters.startDateOp}
+                    onChange={(e) => setField('startDateOp', e.target.value as FilterOperator)}
                     className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
                     aria-label="Toán tử Ngày bắt đầu"
                   >
@@ -641,11 +596,11 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   </select>
                 </div>
 
-                {advancedFilters.startDateOp === 'EXACT' ? (
+                {filters.startDateOp === 'EXACT' ? (
                   <input
                     type="date"
-                    value={advancedFilters.startDateExact}
-                    onChange={(e) => setAdvancedField('startDateExact', e.target.value)}
+                    value={filters.startDateExact}
+                    onChange={(e) => setField('startDateExact', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                     aria-label="Đúng ngày bắt đầu"
                   />
@@ -653,16 +608,16 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   <div className="flex items-center gap-2">
                     <input
                       type="date"
-                      value={advancedFilters.startDateFrom}
-                      onChange={(e) => setAdvancedField('startDateFrom', e.target.value)}
+                      value={filters.startDateFrom}
+                      onChange={(e) => setField('startDateFrom', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                       aria-label="Ngày bắt đầu từ"
                     />
                     <span className="text-text-muted">—</span>
                     <input
                       type="date"
-                      value={advancedFilters.startDateTo}
-                      onChange={(e) => setAdvancedField('startDateTo', e.target.value)}
+                      value={filters.startDateTo}
+                      onChange={(e) => setField('startDateTo', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                       aria-label="Ngày bắt đầu đến"
                     />
@@ -677,8 +632,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                     Ngày kết thúc / Bảo lưu
                   </label>
                   <select
-                    value={advancedFilters.endDateOp}
-                    onChange={(e) => setAdvancedField('endDateOp', e.target.value as FilterOperator)}
+                    value={filters.endDateOp}
+                    onChange={(e) => setField('endDateOp', e.target.value as FilterOperator)}
                     className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
                     aria-label="Toán tử Ngày kết thúc"
                   >
@@ -687,11 +642,11 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   </select>
                 </div>
 
-                {advancedFilters.endDateOp === 'EXACT' ? (
+                {filters.endDateOp === 'EXACT' ? (
                   <input
                     type="date"
-                    value={advancedFilters.endDateExact}
-                    onChange={(e) => setAdvancedField('endDateExact', e.target.value)}
+                    value={filters.endDateExact}
+                    onChange={(e) => setField('endDateExact', e.target.value)}
                     className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                     aria-label="Đúng ngày kết thúc"
                   />
@@ -699,16 +654,16 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                   <div className="flex items-center gap-2">
                     <input
                       type="date"
-                      value={advancedFilters.endDateFrom}
-                      onChange={(e) => setAdvancedField('endDateFrom', e.target.value)}
+                      value={filters.endDateFrom}
+                      onChange={(e) => setField('endDateFrom', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                       aria-label="Ngày kết thúc từ"
                     />
                     <span className="text-text-muted">—</span>
                     <input
                       type="date"
-                      value={advancedFilters.endDateTo}
-                      onChange={(e) => setAdvancedField('endDateTo', e.target.value)}
+                      value={filters.endDateTo}
+                      onChange={(e) => setField('endDateTo', e.target.value)}
                       className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
                       aria-label="Ngày kết thúc đến"
                     />
@@ -724,8 +679,8 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                 <input
                   type="text"
                   placeholder="Nhập lịch học (vd: 246, 357, LKCD...)"
-                  value={advancedFilters.schedulePattern}
-                  onChange={(e) => setAdvancedField('schedulePattern', e.target.value)}
+                  value={filters.schedulePattern}
+                  onChange={(e) => setField('schedulePattern', e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none placeholder:text-text-muted focus:border-primary"
                 />
               </div>
@@ -738,15 +693,15 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                 <input
                   type="text"
                   placeholder="Nhập giờ học (vd: 20h00, 19:30...)"
-                  value={advancedFilters.startTime}
-                  onChange={(e) => setAdvancedField('startTime', e.target.value)}
+                  value={filters.startTime}
+                  onChange={(e) => setField('startTime', e.target.value)}
                   className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none placeholder:text-text-muted focus:border-primary"
                 />
               </div>
             </div>
           </div>
         </div>
-      </AdvancedFilterDrawer>
-    </FilterBar>
+      )}
+    </div>
   );
 };

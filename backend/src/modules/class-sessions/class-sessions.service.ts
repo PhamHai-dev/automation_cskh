@@ -87,7 +87,7 @@ export class ClassSessionsService {
     }
     const classExists = await prisma.class.findUnique({ where: { id: classId } });
     if (!classExists) throw new AppError(404, 'Không tìm thấy lớp học');
-    if (!data.idempotency_key || !data.enrollment_class_id) throw new AppError(400, 'Thiếu khóa yêu cầu hoặc ghi danh lớp');
+    if (!data.idempotency_key || !data.enrollment_class_id || !data.attendance_status) throw new AppError(400, 'Thiếu khóa yêu cầu, ghi danh lớp hoặc trạng thái điểm danh');
     return this.repository.createIdempotent(classId, { ...data, teacher_id: userId, status: 'COMPLETED' }, userId);
   }
 

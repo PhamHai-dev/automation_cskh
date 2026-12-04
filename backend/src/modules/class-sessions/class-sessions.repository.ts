@@ -146,10 +146,10 @@ export class ClassSessionsRepository {
             // record. teacher_status stays null so a failed/retried mark never leaves a
             // false ATTENDED teacher claim. status is a required non-null enum column, so
             // it holds a placeholder until the first mark reconciles it.
-            status: AttendanceStatus.ATTENDED,
-            teacher_status: null,
+            status: data.attendance_status as AttendanceStatus,
+            teacher_status: data.attendance_status as AttendanceStatus,
             cs_status: null,
-            reconciliation_state: ReconciliationState.PENDING_TEACHER,
+            reconciliation_state: ReconciliationState.PENDING_CS,
             source: AttendanceSource.MANUAL,
             created_by_id: userId,
           } } } : {}),

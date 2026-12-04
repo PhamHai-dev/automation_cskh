@@ -14,6 +14,7 @@ export interface CreateClassSessionDTO {
    */
   idempotency_key?: string;
   enrollment_class_id?: number;
+  attendance_status?: 'ATTENDED' | 'ABSENT_APPROVED_A' | 'LEAVE_B' | 'ABSENT_UNAPPROVED_C' | 'TEACHER_ABSENT_D' | 'TECH_ERROR_E';
 }
 
 export interface UpdateClassSessionDTO {

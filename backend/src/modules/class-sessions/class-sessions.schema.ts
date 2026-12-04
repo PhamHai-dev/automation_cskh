@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ClassSessionStatus, ClassSessionType } from '@prisma/client';
+import { AttendanceStatus, ClassSessionStatus, ClassSessionType } from '@prisma/client';
 
 const SESSION_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SESSION_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -43,6 +43,7 @@ export const createActualClassSessionSchema = z
     body: z.object({
       idempotency_key: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/, 'Khóa ý định chỉ chứa chữ, số, dấu gạch dưới hoặc gạch ngang'),
       enrollment_class_id: z.number().int().positive(),
+      attendance_status: z.nativeEnum(AttendanceStatus),
       session_date: actualDate,
       start_time: optionalTime,
       end_time: optionalTime,
