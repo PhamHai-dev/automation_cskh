@@ -7,14 +7,23 @@ import dotenv from 'dotenv';
 // This keeps `node backend/dist/server.js` and IDE launchers consistent with
 // `npm run dev` executed from backend/.
 const envFile = process.env.NODE_ENV === 'test' ? '.env.test' : '.env';
+const inheritedPort = process.env.PORT;
 const envCandidates = [
-  path.resolve(__dirname, '../..'), // src/config -> backend, or dist/config -> repository root
-  path.resolve(__dirname, '../../backend'), // compiled dist/config -> backend
+  path.resolve(process.cwd(), 'backend'),
+  path.resolve(__dirname, '../..'),
+  path.resolve(__dirname, '../../backend'),
 ];
 const backendRoot = envCandidates.find((root) => fs.existsSync(path.join(root, envFile)));
 if (backendRoot) {
-  dotenv.config({ path: path.join(backendRoot, envFile) });
+  // The product must use the backend project configuration even when a
+  // parent shell or service has a stale DATABASE_URL (for example prisma://).
+  dotenv.config({ path: path.join(backendRoot, envFile), override: true });
 }
+if (!process.env.DATABASE_URL?.startsWith('mysql://')) {
+  const explicitBackendEnv = path.resolve(__dirname, '../..', envFile);
+  dotenv.config({ path: explicitBackendEnv, override: true });
+}
+if (inheritedPort) process.env.PORT = inheritedPort;
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
