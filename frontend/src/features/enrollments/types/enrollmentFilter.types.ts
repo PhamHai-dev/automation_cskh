@@ -1,5 +1,4 @@
 export type FilterOperator = 'RANGE' | 'EXACT';
-export type CourseCategory = 'ALL' | 'KAIWA' | 'JNPT';
 
 export interface EnrollmentFilterState {
   // Tìm kiếm chung
@@ -7,7 +6,6 @@ export interface EnrollmentFilterState {
 
   // 1. Gói học & Khóa học
   packageName: string;
-  courseCategory: CourseCategory;
   courseLevel: string; // Chỉ áp dụng cho trình độ Kaiwa; JLPT không có nguồn level độc lập.
 
   // 2. Tiến độ buổi học
@@ -54,7 +52,6 @@ export interface EnrollmentFilterState {
 export const INITIAL_ENROLLMENT_FILTERS: EnrollmentFilterState = {
   searchQuery: '',
   packageName: '',
-  courseCategory: 'ALL',
   courseLevel: '',
 
   totalSessionsOp: 'RANGE',
@@ -101,5 +98,3 @@ export const KAIWA_LEVEL_OPTIONS = [
   'Kaiwa 5',
   'Kaiwa 6',
 ];
-
-export const JNPT_LEVEL_OPTIONS = ['N5', 'N4', 'N3', 'N2', 'N1'];
