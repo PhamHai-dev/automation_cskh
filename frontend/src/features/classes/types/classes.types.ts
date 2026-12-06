@@ -274,7 +274,6 @@ export interface CreateClassSessionDTO {
   teacher_id?: number;
   session_type?: ClassSessionType;
   session_title?: string | null;
-  status?: ClassSessionStatus;
 }
 
 export interface UpdateClassSessionDTO extends Partial<CreateClassSessionDTO> {

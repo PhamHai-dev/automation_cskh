@@ -70,7 +70,7 @@ export const DRAWER_STATUS_CONFIG: Record<AttendanceStatus, AttendanceDrawerStat
     label: 'Lỗi kỹ thuật',
     short: 'E',
     bg: 'bg-slate-200 hover:bg-slate-300',
-    text: 'text-text-primary font-extrabold',
+    text: 'text-slate-800 font-extrabold',
     border: 'border-slate-400',
   },
 };
@@ -102,7 +102,6 @@ export interface AttendanceSessionDrawerProps {
   canMarkStatus: boolean;
   canDeleteSession?: boolean;
   defaultEditing?: boolean;
-  teacherHistoryReadonly?: boolean;
   saving?: boolean;
   onSaveStatusAndNotes: (params: {
     session: ClassSession | undefined;
@@ -141,7 +140,6 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
   canMarkStatus,
   canDeleteSession = false,
   defaultEditing = false,
-  teacherHistoryReadonly = false,
   saving = false,
   onSaveStatusAndNotes,
   onSaveNotesOnly,
@@ -204,10 +202,10 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
   useEffect(() => {
     if (!isOpen) return;
     const initialHasSession = Boolean(daySessions[selectedSessionNumber - 1]);
-    setIsEditing(teacherHistoryReadonly ? false : Boolean(defaultEditing || !initialHasSession));
+    setIsEditing(Boolean(defaultEditing || !initialHasSession));
     setMaxCaCount(Math.max(1, daySessions.length, selectedSessionNumber));
     setDraftsByCa(buildInitialDrafts());
-  }, [isOpen, dateStr, studentName, teacherHistoryReadonly]);
+  }, [isOpen, dateStr, studentName]);
 
   // Đồng bộ dữ liệu mới từ server cho những Ca chưa bị người dùng chỉnh sửa (dirty = false)
   useEffect(() => {
@@ -398,22 +396,22 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
         className="relative z-10 flex h-full w-full max-w-[440px] flex-col bg-surface shadow-2xl border-l border-border animate-in slide-in-from-right duration-200"
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-border bg-surface-subtle/80 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-border bg-slate-50/80 px-5 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="truncate text-base font-extrabold text-text-primary">
                 {studentName}
               </span>
               {studentCode && (
-                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] font-bold text-text-secondary">
+                <span className="rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-700">
                   {studentCode}
                 </span>
               )}
             </div>
             {(className || classCode) && (
               <div className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary">
-                <Users className="h-3.5 w-3.5 text-text-muted shrink-0" />
-                <span className="font-semibold text-text-secondary">{className}</span>
+                <Users className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                <span className="font-semibold text-slate-700">{className}</span>
                 {classCode && (
                   <span className="font-mono text-[11px] text-text-muted">({classCode})</span>
                 )}
@@ -438,7 +436,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
         </div>
 
         {/* Thanh chọn Ca học trong ngày */}
-        <div className="border-b border-border/80 bg-surface px-5 py-3">
+        <div className="border-b border-border/80 bg-white px-5 py-3">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
               Chọn ca học trong ngày{' '}
@@ -449,8 +447,8 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
               )}
             </span>
             {activeSession && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-text-secondary">
-                <Clock className="h-3 w-3 text-text-muted" />
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                <Clock className="h-3 w-3 text-slate-400" />
                 <span>
                   Buổi #{activeSession.session_number}
                   {activeSession.start_time ? ` · ${activeSession.start_time}` : ''}
@@ -480,14 +478,14 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold transition ${
                     isSelected
                       ? 'border-primary bg-primary text-white shadow-xs'
-                      : 'border-border bg-surface-subtle text-text-primary hover:bg-surface-muted'
+                      : 'border-border bg-slate-50 text-text-primary hover:bg-slate-100'
                   }`}
                 >
                   <span>Ca {caNo}</span>
                   {cfg ? (
                     <span
                       className={`inline-flex h-4 min-w-4 items-center justify-center rounded px-1 text-[10px] font-extrabold ${
-                        isSelected ? 'bg-surface/25 text-white' : `${cfg.bg} ${cfg.text}`
+                        isSelected ? 'bg-white/25 text-white' : `${cfg.bg} ${cfg.text}`
                       }`}
                     >
                       {cfg.short}
@@ -498,12 +496,12 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     <span
                       className={`inline-flex h-4 min-w-4 items-center justify-center rounded border border-dashed px-1 text-[10px] font-bold ${
                         isSelected
-                          ? 'border-white/60 bg-surface/15 text-white'
-                          : 'border-slate-400 bg-surface text-text-muted'
+                          ? 'border-white/60 bg-white/15 text-white'
+                          : 'border-slate-400 bg-white text-slate-500'
                       }`}
-                      title="Chưa điểm danh"
+                      title="Ca đã tạo nhưng chưa chấm điểm danh"
                     >
-                      –
+                      ?
                     </span>
                   )}
                   {isEditing && draftForCa?.dirty && (
@@ -540,27 +538,10 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
             <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900">
               <span className="font-bold">Đang tạo Ca {selectedSessionNumber} mới:</span> Chọn trạng thái điểm danh rồi bấm <strong>Lưu thông tin</strong> ở cuối khung.
             </div>
-          ) : teacherHistoryReadonly ? (
-            <div className="rounded-xl border border-teal-200/80 bg-teal-50/40 p-3">
-              <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800">
-                Trạng thái của tôi · Ca {selectedSessionNumber}
-              </div>
-              <div className="mt-2">
-                {teacherCfg ? (
-                  <span className={`inline-flex h-7 items-center rounded-md border px-2.5 text-xs font-extrabold ${teacherCfg.bg.replace(/\s*hover:\S+/g, '')} ${teacherCfg.text} ${teacherCfg.border}`}>
-                    {teacherCfg.short} · {teacherCfg.label}
-                  </span>
-                ) : (
-                  <span className="inline-flex h-7 items-center rounded-md border border-dashed border-slate-400 bg-white px-2.5 text-xs font-bold text-slate-600">
-                    – · Chưa điểm danh
-                  </span>
-                )}
-              </div>
-            </div>
           ) : (
-            <div className="rounded-xl border border-border bg-surface-subtle/90 p-3 space-y-2">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-text-secondary">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
                   Tóm tắt trạng thái Ca {selectedSessionNumber}
                 </span>
                 {att?.reconciliation_state === 'RESOLVED' ? (
@@ -584,28 +565,28 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     Mới CSKH chấm ({csCfg.short}) — Chờ GV chấm
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-400 bg-surface px-2 py-0.5 text-[10px] font-bold text-text-secondary">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-400 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
                     ? Đã mở ca — Cả GV & CSKH đều chưa chấm
                   </span>
                 )}
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <div className="rounded-lg border border-border bg-surface px-2.5 py-1.5">
-                  <div className="text-[10px] font-semibold text-text-muted">Giáo viên</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] font-semibold text-slate-500">Giáo viên</div>
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {teacherCfg ? `${teacherCfg.short} · ${teacherCfg.label}` : 'Chưa chấm'}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-surface px-2.5 py-1.5">
-                  <div className="text-[10px] font-semibold text-text-muted">CSKH</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] font-semibold text-slate-500">CSKH</div>
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {csCfg ? `${csCfg.short} · ${csCfg.label}` : 'Chưa chấm'}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-surface px-2.5 py-1.5">
-                  <div className="text-[10px] font-semibold text-text-muted">Kết quả chốt</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                  <div className="text-[10px] font-semibold text-slate-500">Kết quả chốt</div>
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {adminFinalCfg ? `${adminFinalCfg.short} · ${adminFinalCfg.label}` : 'Chưa chốt'}
                   </div>
                 </div>
@@ -620,7 +601,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
             <div className="flex items-center justify-between gap-2 border-b border-teal-200/60 pb-2.5">
               <div className="flex items-center gap-1.5 text-xs font-extrabold text-teal-950">
                 <BookOpen className="h-4 w-4 text-teal-600 shrink-0" />
-                <span>{teacherHistoryReadonly ? `Thông tin của tôi (Ca ${selectedSessionNumber})` : `1. Giáo viên (Ca ${selectedSessionNumber})`}</span>
+                <span>1. Giáo viên (Ca {selectedSessionNumber})</span>
               </div>
               {(() => {
                 const displaySt =
@@ -632,11 +613,11 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   <span
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`}
                   >
-                      {teacherHistoryReadonly ? '' : 'GV: '}{cfg.short} · {cfg.label}
+                    GV: {cfg.short} · {cfg.label}
                   </span>
                 ) : (
                   <Badge variant="neutral" size="sm">
-                    {teacherHistoryReadonly ? '– · Chưa điểm danh' : 'GV: — · Chưa chấm'}
+                    GV: — · Chưa chấm
                   </Badge>
                 );
               })()}
@@ -644,7 +625,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
 
             {side === 'TEACHER' && canMarkStatus && isEditing && (
               <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                   Chọn trạng thái điểm danh Giáo viên
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
@@ -665,7 +646,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                         } ${cfg.bg} ${cfg.text} ${cfg.border} disabled:opacity-50`}
                       >
                         <span className="flex items-center gap-2">
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-surface/70 text-[11px] font-black">
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-white/70 text-[11px] font-black">
                             {code}
                           </span>
                           <span>{label}</span>
@@ -681,7 +662,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
             {canEditTeacherFields && isEditing ? (
               <div className="space-y-2.5">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-text-secondary">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Nội dung bài học (Ca {selectedSessionNumber})
                   </label>
                   <input
@@ -689,11 +670,11 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     value={currentDraft.lessonTopic}
                     onChange={(e) => updateCurrentDraft({ lessonTopic: e.target.value })}
                     placeholder="VD: Bài 5 - Ngữ pháp N4, Kaiwa chủ đề Gia đình..."
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-3 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                    className="h-9 w-full rounded-lg border border-border bg-white px-3 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-text-secondary">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Ghi chú của Giáo viên (Ca {selectedSessionNumber})
                   </label>
                   <textarea
@@ -701,15 +682,15 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     value={currentDraft.teacherNote}
                     onChange={(e) => updateCurrentDraft({ teacherNote: e.target.value })}
                     placeholder="Nhận xét buổi học, bài tập về nhà, thái độ học tập..."
-                    className="w-full rounded-lg border border-border bg-surface p-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+                    className="w-full rounded-lg border border-border bg-white p-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
                   />
                 </div>
               </div>
             ) : (
               <div className="space-y-2 text-xs">
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Trạng thái điểm danh GV</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {teacherCfg ? (
                       <span>{teacherCfg.short} · {teacherCfg.label}</span>
                     ) : (
@@ -717,13 +698,13 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     )}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Nội dung bài học</div>
                   <div className="mt-0.5 font-semibold text-teal-800">
                     {att?.lesson_topic || <span className="font-normal italic text-text-muted">Chưa ghi bài học</span>}
                   </div>
                 </div>
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Ghi chú buổi học (GV)</div>
                   <div className="mt-0.5 text-text-secondary">
                     {att?.teacher_note ? (
@@ -740,38 +721,36 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
           {/* ================================================================= */}
           {/* BOX 2: THÔNG TIN CSKH (Điểm danh CSKH + Ghi chú CSKH)              */}
           {/* ================================================================= */}
-          {(teacherHistoryReadonly ? Boolean(att?.cs_note) : side !== 'TEACHER' || att?.cs_status || att?.cs_note) && (
+          {(side !== 'TEACHER' || att?.cs_status || att?.cs_note) && (
             <div className="rounded-xl border border-blue-200/80 bg-blue-50/30 p-3.5 space-y-3">
-              {!teacherHistoryReadonly && (
-                <div className="flex items-center justify-between gap-2 border-b border-blue-200/60 pb-2.5">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-blue-950">
-                    <UserCheck className="h-4 w-4 text-blue-600 shrink-0" />
-                    <span>2. CSKH (Ca {selectedSessionNumber})</span>
-                  </div>
-                  {(() => {
-                    const displaySt =
-                      side === 'CS' && isEditing
-                        ? currentDraft.status ?? (att?.cs_status as AttendanceStatus | undefined)
-                        : (att?.cs_status as AttendanceStatus | undefined);
-                    const cfg = displaySt ? DRAWER_STATUS_CONFIG[displaySt] : null;
-                    return cfg ? (
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`}
-                      >
-                        CSKH: {cfg.short} · {cfg.label}
-                      </span>
-                    ) : (
-                      <Badge variant="neutral" size="sm">
-                        CSKH: — · Chưa chấm
-                      </Badge>
-                    );
-                  })()}
+              <div className="flex items-center justify-between gap-2 border-b border-blue-200/60 pb-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-blue-950">
+                  <UserCheck className="h-4 w-4 text-blue-600 shrink-0" />
+                  <span>2. CSKH (Ca {selectedSessionNumber})</span>
                 </div>
-              )}
+                {(() => {
+                  const displaySt =
+                    side === 'CS' && isEditing
+                      ? currentDraft.status ?? (att?.cs_status as AttendanceStatus | undefined)
+                      : (att?.cs_status as AttendanceStatus | undefined);
+                  const cfg = displaySt ? DRAWER_STATUS_CONFIG[displaySt] : null;
+                  return cfg ? (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`}
+                    >
+                      CSKH: {cfg.short} · {cfg.label}
+                    </span>
+                  ) : (
+                    <Badge variant="neutral" size="sm">
+                      CSKH: — · Chưa chấm
+                    </Badge>
+                  );
+                })()}
+              </div>
 
-              {!teacherHistoryReadonly && (side === 'CS' && canMarkStatus && isEditing ? (
+              {side === 'CS' && canMarkStatus && isEditing ? (
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Chọn trạng thái điểm danh CSKH
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -792,7 +771,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                           } ${cfg.bg} ${cfg.text} ${cfg.border} disabled:opacity-50`}
                         >
                           <span className="flex items-center gap-2">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-surface/70 text-[11px] font-black">
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-white/70 text-[11px] font-black">
                               {code}
                             </span>
                             <span>{label}</span>
@@ -804,9 +783,9 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2 text-xs">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2 text-xs">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Trạng thái điểm danh CSKH</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {csCfg ? (
                       <span>{csCfg.short} · {csCfg.label}</span>
                     ) : (
@@ -814,11 +793,11 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     )}
                   </div>
                 </div>
-              ))}
+              )}
 
               {canEditCsFields && isEditing ? (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-text-secondary">
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
                     Ghi chú của CSKH (Ca {selectedSessionNumber})
                   </label>
                   <textarea
@@ -826,11 +805,11 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     value={currentDraft.csNote}
                     onChange={(e) => updateCurrentDraft({ csNote: e.target.value })}
                     placeholder="Ghi chú xác nhận từ phụ huynh/học viên, lý do nghỉ..."
-                    className="w-full rounded-lg border border-border bg-surface p-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
+                    className="w-full rounded-lg border border-border bg-white p-2.5 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
                   />
                 </div>
               ) : (
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2 text-xs">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2 text-xs">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Ghi chú CSKH</div>
                   <div className="mt-0.5 text-text-secondary">
                     {att?.cs_note ? (
@@ -847,7 +826,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
           {/* ================================================================= */}
           {/* BOX 3: THÔNG TIN ADMIN / ĐIỂM DANH CHỐT & ĐỐI SOÁT                 */}
           {/* ================================================================= */}
-          {!teacherHistoryReadonly && side !== 'TEACHER' && (
+          {side !== 'TEACHER' && (
             <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/30 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2 border-b border-emerald-200/60 pb-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
@@ -876,7 +855,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
 
               {side === 'ADMIN' && canMarkStatus && isEditing ? (
                 <div>
-                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+                  <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Chọn trạng thái điểm danh chốt (Admin)
                   </label>
                   <div className="grid grid-cols-2 gap-1.5">
@@ -897,7 +876,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                           } ${cfg.bg} ${cfg.text} ${cfg.border} disabled:opacity-50`}
                         >
                           <span className="flex items-center gap-2">
-                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-surface/70 text-[11px] font-black">
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-white/70 text-[11px] font-black">
                               {code}
                             </span>
                             <span>{label}</span>
@@ -909,9 +888,9 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   </div>
                 </div>
               ) : (
-                <div className="rounded-lg border border-border/60 bg-surface px-3 py-2 text-xs">
+                <div className="rounded-lg border border-border/60 bg-white px-3 py-2 text-xs">
                   <div className="text-[10px] font-bold uppercase text-text-muted">Kết quả điểm danh chốt</div>
-                  <div className="mt-0.5 font-bold text-text-primary">
+                  <div className="mt-0.5 font-bold text-slate-800">
                     {adminFinalCfg ? (
                       <span>{adminFinalCfg.short} · {adminFinalCfg.label}</span>
                     ) : (
@@ -922,7 +901,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
               )}
 
               {/* Dòng trạng thái đối chiếu 2 bên */}
-              <div className="rounded-lg border border-border/60 bg-surface px-3 py-2 text-xs">
+              <div className="rounded-lg border border-border/60 bg-white px-3 py-2 text-xs">
                 <div className="text-[10px] font-bold uppercase text-text-muted">Trạng thái đối soát</div>
                 <div className="mt-0.5 font-semibold">
                   {!att || (!att.teacher_status && !att.cs_status && !adminFinalCfg) ? (
@@ -947,7 +926,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                 </div>
                 {att?.resolution_note && (
                   <div className="mt-1.5 border-t border-border/50 pt-1.5 text-[11px] text-text-secondary">
-                    <span className="font-semibold text-text-secondary">Ghi chú phân xử: </span>
+                    <span className="font-semibold text-slate-700">Ghi chú phân xử: </span>
                     <span>{att.resolution_note}</span>
                   </div>
                 )}
@@ -970,75 +949,67 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   }
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-                title="Xóa dữ liệu điểm danh trong phạm vi của bạn"
+                title="Xóa dữ liệu điểm danh của bạn ở ca này (nếu ca chưa có bên nào khác chấm sẽ tự gỡ bỏ ca)"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>{canDeleteSession ? `Xóa ca / điểm danh Ca ${selectedSessionNumber}` : 'Xóa điểm danh'}</span>
+                <span>Xóa ca / điểm danh Ca {selectedSessionNumber}</span>
               </button>
             </div>
           )}
         </form>
 
         {/* Footer (chuẩn hóa duy nhất 1 nút Sửa ở đây; khi đang sửa thì hiện Hủy sửa + Lưu thông tin) */}
-        <div className={`flex items-center gap-2 border-t border-border bg-slate-50 px-5 py-3.5 ${teacherHistoryReadonly ? 'justify-end' : 'justify-between'}`}>
-          {teacherHistoryReadonly ? (
-            <Button variant="outline" size="sm" type="button" onClick={onClose}>
-              Đóng
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-slate-50 px-5 py-3.5">
+          {isEditing && daySessions.length > 0 && !defaultEditing ? (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={handleCancelEdit}
+              disabled={saving}
+            >
+              Hủy sửa
             </Button>
           ) : (
-            <>
-              {isEditing && daySessions.length > 0 && !defaultEditing ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  onClick={handleCancelEdit}
-                  disabled={saving}
-                >
-                  Hủy sửa
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={saving}>
-                  Đóng
-                </Button>
-              )}
+            <Button variant="outline" size="sm" type="button" onClick={onClose} disabled={saving}>
+              Đóng
+            </Button>
+          )}
 
-              {canEditAnything ? (
-                isEditing ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="button"
-                    disabled={saving}
-                    onClick={() => void handleSaveAll()}
-                    leftIcon={<Check className="h-4 w-4" />}
-                  >
-                    {saving ? 'Đang lưu...' : 'Lưu thông tin'}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="button"
-                    onClick={() => setIsEditing(true)}
-                    leftIcon={<Edit3 className="h-3.5 w-3.5" />}
-                  >
-                    Sửa thông tin
-                  </Button>
-                )
-              ) : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  type="button"
-                  disabled
-                  leftIcon={<Edit3 className="h-3.5 w-3.5" />}
-                  title="Chế độ Chỉ xem (không có quyền chỉnh sửa)"
-                >
-                  Sửa thông tin
-                </Button>
-              )}
-            </>
+          {canEditAnything ? (
+            isEditing ? (
+              <Button
+                variant="primary"
+                size="sm"
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveAll()}
+                leftIcon={<Check className="h-4 w-4" />}
+              >
+                {saving ? 'Đang lưu...' : 'Lưu thông tin'}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                type="button"
+                onClick={() => setIsEditing(true)}
+                leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+              >
+                Sửa thông tin
+              </Button>
+            )
+          ) : (
+            <Button
+              variant="primary"
+              size="sm"
+              type="button"
+              disabled
+              leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+              title="Chế độ Chỉ xem (không có quyền chỉnh sửa)"
+            >
+              Sửa thông tin
+            </Button>
           )}
         </div>
       </div>
