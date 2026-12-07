@@ -162,6 +162,7 @@ const detectTemplateMode = (enr?: Enrollment): StudyReportTemplateMode => {
   const savedReport = (enr?.program_metadata as any)?.study_report;
   const programUpper = (enr?.program_type || '').toUpperCase();
   if (programUpper === 'JLPT') return 'JLPT';
+  if (programUpper === 'KAIWA') return 'KAIWA';
   if (
     Array.isArray(savedReport?.jlpt_daily_reports) &&
     savedReport.jlpt_daily_reports.length > 0 &&
@@ -198,20 +199,21 @@ export const StudentStudyReportPage: React.FC = () => {
       !user?.roles?.includes('MANAGE')
   );
   const fromPath = (location.state as { from?: string } | null)?.from;
+  const studentReturnPath = fromPath && /^\/students(?:\/care-reports)?(?:\?program=(?:JLPT|KAIWA))?$/.test(fromPath)
+    ? fromPath : undefined;
+  const requestedEnrollmentId = Number(new URLSearchParams(location.search).get('enrollmentId'));
   const backTarget =
     fromPath === '/teacher/student-info' || isTeacherOnly
       ? '/teacher/student-info'
       : fromPath?.startsWith('/dashboard')
       ? fromPath
-      : fromPath === '/students'
-      ? '/students'
-      : '/students/care-reports';
+      : studentReturnPath ?? '/students/care-reports';
   const backLabel =
     backTarget === '/teacher/student-info'
       ? 'Quay lại Thông tin HV & Buổi học'
       : backTarget.startsWith('/dashboard')
       ? 'Quay lại Dashboard Chuyên cần HV'
-      : backTarget === '/students'
+      : backTarget.split('?')[0] === '/students'
       ? 'Quay lại Hồ sơ học viên'
       : 'Quay lại Báo cáo & Chăm sóc HV';
 
@@ -221,72 +223,83 @@ export const StudentStudyReportPage: React.FC = () => {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [report, setReport] = useState<StudyReportData>(() => createInitialReportData());
   const [selectedEnrollmentId, setSelectedEnrollmentId] = useState<number | null>(null);
-  const [templateMode, setTemplateMode] = useState<StudyReportTemplateMode>('KAIWA');
   const [hydratedSnapshot, setHydratedSnapshot] = useState<string>(() =>
     JSON.stringify(createInitialReportData())
   );
 
-  const [jlptReportRow, setJlptReportRow] = useState<JlptAttendanceReportRow | null>(null);
-
-  const fetchJlptReport = async (studentId: number, enrollmentId?: number | null) => {
-    try {
-      const res = await studentsApi.getJlptAttendanceReport({
-        student_id: studentId,
-        pageSize: 20,
-      });
-      const list = res.data || [];
-      const matched =
-        (enrollmentId ? list.find((r) => r.enrollment_id === enrollmentId) : null) ||
-        list[0] ||
-        null;
-      if (matched) {
-        setJlptReportRow(matched);
-      }
-    } catch {
-      // ignore if student has no JLPT enrollment
-    }
-  };
+  const [loadedJlptRow, setJlptReportRow] = useState<JlptAttendanceReportRow | null>(null);
+  const [finishedJlptEnrollmentId, setFinishedJlptEnrollmentId] = useState<number | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
     const fetchDetail = async () => {
       if (!id) return;
       try {
         setLoading(true);
-        const data = await studentsApi.get(Number(id));
+        setStudent(null);
+        const data = await studentsApi.get(Number(id), controller.signal);
+        if (controller.signal.aborted) return;
         setStudent(data);
         const list = data.enrollments ?? [];
-        const defaultEnrId = list.length === 1 ? list[0].id : null;
+        const defaultEnrId = list.find((enrollment) => enrollment.id === requestedEnrollmentId)?.id
+          ?? (list.length === 1 ? list[0].id : null);
         setSelectedEnrollmentId(defaultEnrId);
-        await fetchJlptReport(Number(id), defaultEnrId);
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         toast.error(
           err.response?.data?.error?.message ||
             'Không thể tải báo cáo học tập của học viên'
         );
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
     fetchDetail();
-  }, [id]);
-
-  useEffect(() => {
-    if (!student || selectedEnrollmentId == null) return;
-    const enr = student.enrollments?.find((e) => e.id === selectedEnrollmentId);
-    if (!enr) return;
-    const next = hydrateReportFromEnrollment(enr);
-    setReport(next);
-    const mode = detectTemplateMode(enr);
-    setTemplateMode(mode);
-    setHydratedSnapshot(JSON.stringify(next));
-    fetchJlptReport(student.id, enr.id);
-  }, [student, selectedEnrollmentId]);
+    return () => controller.abort();
+  }, [id, requestedEnrollmentId]);
 
   const enrollments = student?.enrollments ?? [];
   const selectedEnrollment =
     selectedEnrollmentId != null
       ? enrollments.find((e) => e.id === selectedEnrollmentId)
       : undefined;
+  const templateMode = detectTemplateMode(selectedEnrollment);
+  const jlptReportRow = loadedJlptRow?.enrollment_id === selectedEnrollment?.id ? loadedJlptRow : null;
+  useEffect(() => {
+    const next = hydrateReportFromEnrollment(selectedEnrollment);
+    setReport(next);
+    setHydratedSnapshot(JSON.stringify(next));
+    setJlptReportRow(null);
+    setFinishedJlptEnrollmentId(null);
+    if (!student || !selectedEnrollment || templateMode !== 'JLPT') return;
+
+    const controller = new AbortController();
+    const loadReport = async () => {
+      try {
+        let page = 1;
+        let totalPages = 1;
+        do {
+          const result = await studentsApi.getJlptAttendanceReport({
+            student_id: student.id, page, pageSize: 100,
+          }, controller.signal);
+          if (controller.signal.aborted) return;
+          const row = result.data.find((entry) => entry.enrollment_id === selectedEnrollment.id);
+          if (row) {
+            setJlptReportRow(row);
+            return;
+          }
+          totalPages = result.meta.totalPages;
+          page++;
+        } while (page <= totalPages);
+      } catch {
+        if (!controller.signal.aborted) toast.error('Không thể tải chuyên cần của ghi danh JLPT này.');
+      } finally {
+        if (!controller.signal.aborted) setFinishedJlptEnrollmentId(selectedEnrollment.id);
+      }
+    };
+    loadReport();
+    return () => controller.abort();
+  }, [student, selectedEnrollment, templateMode]);
   const isReadonlyForCs = Boolean(
     jlptReportRow?.is_readonly ||
       (isCSOnly &&
@@ -315,9 +328,6 @@ export const StudentStudyReportPage: React.FC = () => {
       ...payload,
     });
     setJlptReportRow(updated);
-    if (payload.exchange_info !== undefined) {
-      setReport((prev) => ({ ...prev, exchange_with_student: payload.exchange_info || '' }));
-    }
     setSavedAt(new Date().toLocaleTimeString('vi-VN'));
     toast.success('Đã cập nhật');
   };
@@ -340,7 +350,7 @@ export const StudentStudyReportPage: React.FC = () => {
         program_type: (enr.program_type as any) || templateMode,
         program_metadata: nextMeta,
         exchange_info: report.exchange_with_student,
-        study_report_url: `/students/${student.id}/study-report`,
+        study_report_url: `/students/${student.id}/study-report?enrollmentId=${enr.id}`,
       });
 
       setSavedAt(new Date().toLocaleTimeString('vi-VN'));
@@ -410,43 +420,8 @@ export const StudentStudyReportPage: React.FC = () => {
     ec?.class?.class_teachers?.[0]?.teacher?.name ||
     (ec?.class as any)?.teacher_name ||
     '—';
-  const courseCode = getEnrollmentPackageLabel(enr);
+  const packageLabel = getEnrollmentPackageLabel(enr);
   const studentCode = student.external_id || `HV_${student.id}`;
-
-  const fallbackJlptRow: JlptAttendanceReportRow = jlptReportRow || {
-    student_id: student.id,
-    enrollment_id: enr?.id || 0,
-    external_id: student.external_id || null,
-    is_readonly: isReadonlyForCs,
-    class_code: ec?.class?.class_code || ec?.class?.class_name || '',
-    full_name: student.full_name,
-    attended_sessions: 0,
-    total_marked_sessions: 0,
-    attendance_rate: null,
-    average_exam_score: null,
-    homework_completed_sessions: 0,
-    max_consecutive_absent: 0,
-    absent_warning: '',
-    max_consecutive_no_homework: 0,
-    no_homework_warning: '',
-    exchange_info: enr?.exchange_info || '',
-    status: enr?.status || 'STUDYING',
-    status_label: 'Đang học',
-    cvht_code: enr?.cs?.staff_code || '',
-    cs_id: enr?.cs_id || null,
-    cs_name: enr?.cs?.name || null,
-    course_track: courseCode,
-    last_exam_name: '',
-    last_exam_session: null,
-    sessions_since_last_exam: null,
-    next_exam_name: '',
-    next_exam_session: null,
-    sessions_until_next_exam: null,
-    exam_schedule_warning: '',
-    test_scores: {},
-    overrides: {},
-    nkht_sessions: [],
-  };
 
   const renderShortSessionSection = (
     title: string,
@@ -847,7 +822,7 @@ export const StudentStudyReportPage: React.FC = () => {
     <PageContainer>
       <PageHeader
         title={`Báo cáo học tập — ${student.full_name}`}
-        description={`${studentCode} · Khóa ${courseCode} · Giáo viên: ${teacher}`}
+        description={`${studentCode} · Gói học ${packageLabel} · Giáo viên: ${teacher}`}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             <Button
@@ -921,7 +896,13 @@ export const StudentStudyReportPage: React.FC = () => {
         <div className="py-16 text-center text-sm text-text-muted bg-surface rounded-2xl border border-border/80 shadow-soft">
           Vui lòng chọn gói ghi danh
         </div>
-      ) : templateMode === 'JLPT' ? (
+      ) : templateMode === 'JLPT' && !jlptReportRow ? (
+        <div className="py-16 text-center text-sm text-text-muted bg-surface rounded-2xl border border-border/80">
+          {finishedJlptEnrollmentId === selectedEnrollmentId
+            ? 'Chưa có dữ liệu chuyên cần cho ghi danh này.'
+            : 'Đang tải chuyên cần JLPT…'}
+        </div>
+      ) : jlptReportRow ? (
         <div className="space-y-5 mb-10">
           {/* Tổng quan Chuyên cần & Lộ trình Kiểm tra JLPT */}
           <div className="space-y-3">
@@ -930,14 +911,14 @@ export const StudentStudyReportPage: React.FC = () => {
                 Tổng quan Chuyên cần &amp; Lộ trình Kiểm tra JLPT
               </h2>
               <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-                {fallbackJlptRow.class_code && (
+                {jlptReportRow.class_code && (
                   <span className="px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold">
-                    Lớp: {fallbackJlptRow.class_code}
+                    Lớp: {jlptReportRow.class_code}
                   </span>
                 )}
-                {fallbackJlptRow.cvht_code && (
+                {jlptReportRow.cvht_code && (
                   <span className="px-2.5 py-0.5 rounded-md bg-violet-50 text-violet-800 border border-violet-200 font-semibold">
-                    CVHT: {fallbackJlptRow.cvht_code}
+                    CVHT: {jlptReportRow.cvht_code}
                   </span>
                 )}
               </div>
@@ -946,7 +927,7 @@ export const StudentStudyReportPage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
               {/* Thẻ 1: A. CHUYÊN CẦN */}
               {(() => {
-                const rawRate = fallbackJlptRow.attendance_rate;
+                const rawRate = jlptReportRow.attendance_rate;
                 const hasRate =
                   rawRate !== null &&
                   rawRate !== undefined &&
@@ -995,9 +976,9 @@ export const StudentStudyReportPage: React.FC = () => {
                         Số buổi tham gia / Tổng đã điểm danh
                       </div>
                       <div className="text-xl font-extrabold text-text-primary mt-0.5">
-                        {fallbackJlptRow.attended_sessions ?? 0}{' '}
+                        {jlptReportRow.attended_sessions ?? 0}{' '}
                         <span className="text-sm font-semibold text-text-muted">
-                          / {fallbackJlptRow.total_marked_sessions ?? 0} buổi
+                          / {jlptReportRow.total_marked_sessions ?? 0} buổi
                         </span>
                       </div>
                     </div>
@@ -1044,9 +1025,9 @@ export const StudentStudyReportPage: React.FC = () => {
                       Điểm KT trung bình
                     </div>
                     <div className="text-lg font-extrabold text-blue-700 mt-0.5">
-                      {fallbackJlptRow.average_exam_score !== null &&
-                      fallbackJlptRow.average_exam_score !== undefined
-                        ? fallbackJlptRow.average_exam_score
+                      {jlptReportRow.average_exam_score !== null &&
+                      jlptReportRow.average_exam_score !== undefined
+                        ? jlptReportRow.average_exam_score
                         : '—'}
                     </div>
                   </div>
@@ -1056,7 +1037,7 @@ export const StudentStudyReportPage: React.FC = () => {
                       Số buổi đã làm bài
                     </div>
                     <div className="text-lg font-extrabold text-text-primary mt-0.5">
-                      {fallbackJlptRow.homework_completed_sessions ?? 0}{' '}
+                      {jlptReportRow.homework_completed_sessions ?? 0}{' '}
                       <span className="text-xs font-semibold text-text-muted">
                         buổi
                       </span>
@@ -1065,9 +1046,9 @@ export const StudentStudyReportPage: React.FC = () => {
                 </div>
 
                 <div className="text-[11px] text-text-muted">
-                  Trạng thái học:{' '}
+                  Trạng thái ghi danh{' '}
                   <strong className="text-text-primary">
-                    {fallbackJlptRow.status_label || fallbackJlptRow.status || 'Đang học'}
+                    {jlptReportRow.status_label || jlptReportRow.status || 'Đang học'}
                   </strong>
                 </div>
               </div>
@@ -1088,12 +1069,12 @@ export const StudentStudyReportPage: React.FC = () => {
                         Vắng liên tiếp tối đa:
                       </span>
                       <strong className="text-sm font-extrabold text-text-primary">
-                        {fallbackJlptRow.max_consecutive_absent ?? 0} buổi
+                        {jlptReportRow.max_consecutive_absent ?? 0} buổi
                       </strong>
                     </div>
-                    {fallbackJlptRow.absent_warning ? (
+                    {jlptReportRow.absent_warning ? (
                       <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200 text-[11px] font-semibold">
-                        {fallbackJlptRow.absent_warning}
+                        {jlptReportRow.absent_warning}
                       </div>
                     ) : (
                       <div className="text-[11px] text-emerald-700 font-medium">
@@ -1108,12 +1089,12 @@ export const StudentStudyReportPage: React.FC = () => {
                         Không BTVN liên tiếp:
                       </span>
                       <strong className="text-sm font-extrabold text-text-primary">
-                        {fallbackJlptRow.max_consecutive_no_homework ?? 0} buổi
+                        {jlptReportRow.max_consecutive_no_homework ?? 0} buổi
                       </strong>
                     </div>
-                    {fallbackJlptRow.no_homework_warning ? (
+                    {jlptReportRow.no_homework_warning ? (
                       <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-semibold">
-                        {fallbackJlptRow.no_homework_warning}
+                        {jlptReportRow.no_homework_warning}
                       </div>
                     ) : (
                       <div className="text-[11px] text-emerald-700 font-medium">
@@ -1132,28 +1113,28 @@ export const StudentStudyReportPage: React.FC = () => {
                     <span>Lộ trình Kiểm tra</span>
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-violet-50 text-violet-800 border border-violet-200 font-mono font-bold text-[11px]">
-                    Khóa: {fallbackJlptRow.course_track || '—'}
+                    Nhóm khóa JLPT: {jlptReportRow.course_track || '—'}
                   </span>
                 </div>
 
                 <div className="space-y-2 text-xs">
                   <div className="rounded-xl bg-surface-subtle border border-border/70 p-2">
                     <div className="text-[11px] text-text-muted">KT gần nhất</div>
-                    {fallbackJlptRow.last_exam_name ? (
+                    {jlptReportRow.last_exam_name ? (
                       <div className="font-bold text-text-primary mt-0.5">
-                        {fallbackJlptRow.last_exam_name}
-                        {fallbackJlptRow.last_exam_session !== null &&
-                          fallbackJlptRow.last_exam_session !== undefined && (
+                        {jlptReportRow.last_exam_name}
+                        {jlptReportRow.last_exam_session !== null &&
+                          jlptReportRow.last_exam_session !== undefined && (
                             <span className="font-normal text-text-secondary">
                               {' '}
-                              • Buổi {fallbackJlptRow.last_exam_session}
+                              • Buổi {jlptReportRow.last_exam_session}
                             </span>
                           )}
-                        {fallbackJlptRow.sessions_since_last_exam !== null &&
-                          fallbackJlptRow.sessions_since_last_exam !==
+                        {jlptReportRow.sessions_since_last_exam !== null &&
+                          jlptReportRow.sessions_since_last_exam !==
                             undefined && (
                             <span className="block text-[11px] font-normal text-text-muted">
-                              Cách đây {fallbackJlptRow.sessions_since_last_exam} buổi
+                              Cách đây {jlptReportRow.sessions_since_last_exam} buổi
                             </span>
                           )}
                       </div>
@@ -1164,21 +1145,21 @@ export const StudentStudyReportPage: React.FC = () => {
 
                   <div className="rounded-xl bg-surface-subtle border border-border/70 p-2">
                     <div className="text-[11px] text-text-muted">KT tiếp theo</div>
-                    {fallbackJlptRow.next_exam_name ? (
+                    {jlptReportRow.next_exam_name ? (
                       <div className="font-bold text-text-primary mt-0.5">
-                        {fallbackJlptRow.next_exam_name}
-                        {fallbackJlptRow.next_exam_session !== null &&
-                          fallbackJlptRow.next_exam_session !== undefined && (
+                        {jlptReportRow.next_exam_name}
+                        {jlptReportRow.next_exam_session !== null &&
+                          jlptReportRow.next_exam_session !== undefined && (
                             <span className="font-normal text-text-secondary">
                               {' '}
-                              • Buổi {fallbackJlptRow.next_exam_session}
+                              • Buổi {jlptReportRow.next_exam_session}
                             </span>
                           )}
-                        {fallbackJlptRow.sessions_until_next_exam !== null &&
-                          fallbackJlptRow.sessions_until_next_exam !==
+                        {jlptReportRow.sessions_until_next_exam !== null &&
+                          jlptReportRow.sessions_until_next_exam !==
                             undefined && (
                             <span className="block text-[11px] font-semibold text-blue-700">
-                              Còn {fallbackJlptRow.sessions_until_next_exam} buổi nữa
+                              Còn {jlptReportRow.sessions_until_next_exam} buổi nữa
                             </span>
                           )}
                       </div>
@@ -1189,7 +1170,7 @@ export const StudentStudyReportPage: React.FC = () => {
                 </div>
 
                 <div className="pt-0.5">
-                  {renderExamWarningBadge(fallbackJlptRow.exam_schedule_warning)}
+                  {renderExamWarningBadge(jlptReportRow.exam_schedule_warning)}
                 </div>
               </div>
             </div>
@@ -1198,7 +1179,7 @@ export const StudentStudyReportPage: React.FC = () => {
           {/* Bảng Chuyên cần HV 22 cột để chỉnh sửa trực tiếp (inline edit) */}
           <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
             <JlptChuyenCanTable
-              rows={[fallbackJlptRow]}
+              rows={[jlptReportRow]}
               onUpdateRow={handleInlineUpdateJlptRow}
             />
           </div>
@@ -1251,9 +1232,9 @@ export const StudentStudyReportPage: React.FC = () => {
               <tr>
                 <td data-align="left" colSpan={2} className="border border-slate-400 px-4 py-2 text-xs">
                   <span className="mb-1 block font-semibold text-text-secondary sm:mb-0 sm:inline-block sm:w-48">
-                    - Khóa học:
+                    - Gói học:
                   </span>
-                  <strong className="text-text-primary">{courseCode}</strong>
+                  <strong className="text-text-primary">{packageLabel}</strong>
                 </td>
               </tr>
               <tr>

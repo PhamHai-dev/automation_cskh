@@ -4,6 +4,7 @@ import { AttendanceStatus, CareLogOutcome, ClassModelType, EnrollmentStatus } fr
 import { classifyClassModel } from './model-mapper';
 import { detectJlptMonthBlocks } from './attendance-sheet.util';
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
+import { detectJlptProfileLayout, type CURRENT_JLPT_PROFILE_LAYOUT } from './jlpt-profile-layout';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const JSZip = require('jszip');
@@ -708,6 +709,7 @@ export function parseJlptSheetRows(
   if (!ws) return [];
 
   const settingsMap = careOnly ? null : parseJlptSettingsSheet(workbook, settingSheetName);
+  const layout = detectJlptProfileLayout(ws.getRow(headerRow));
 
   const results: NormalizedSheetRow[] = [];
   const syncKeyCounter = new Map<string, number>();
@@ -769,13 +771,14 @@ export function parseJlptSheetRows(
     const startTime = extractStartTime(row.getCell(20).value);
     const schedulePattern = extractSchedulePattern(row.getCell(21).value);
     const teacherName = cellText(row.getCell(22)) || null;
-    const classCode = cleanClassIdentifier(cellText(row.getCell(23)));
-    const rawClassName = cleanClassIdentifier(cellText(row.getCell(24)));
+    const teacherCode = layout.teacherCode ? cellText(row.getCell(layout.teacherCode)) || null : null;
+    const classCode = cleanClassIdentifier(cellText(row.getCell(layout.classCode)));
+    const rawClassName = cleanClassIdentifier(cellText(row.getCell(layout.className)));
     const className = rawClassName || null;
     const hasAssignedClass = Boolean(classCode || className);
     const status = mapEnrollmentStatus(rawStatus, hasAssignedClass);
 
-    const care = careOnly ? parseJlptCareColumns(row) : null;
+    const care = careOnly ? parseJlptCareColumns(row, layout) : null;
     const programMetadata: Record<string, unknown> = care?.programMetadata ?? {};
     if (!careOnly) {
       if (expectedStartDate) programMetadata.expected_start_date = expectedStartDate;
@@ -826,7 +829,7 @@ export function parseJlptSheetRows(
       startTime,
       schedulePattern,
       teacherName,
-      teacherCode: teacherName,
+      teacherCode,
       classCode,
       className,
       exchangeInfo: care?.exchangeInfo ?? null,
@@ -843,42 +846,43 @@ export function parseJlptSheetRows(
   return results;
 }
 
-function parseJlptCareColumns(row: ExcelJS.Row) {
+function parseJlptCareColumns(row: ExcelJS.Row, layout: typeof CURRENT_JLPT_PROFILE_LAYOUT) {
   const careText = (col: number) => {
     const text = cellText(row.getCell(col));
     return text && text !== '-' ? text : null;
   };
   const careLogs: NormalizedCareLogItem[] = [];
-  [1, 15, 25, 30, 35, 40].forEach((session, index) => {
-    const content = careText(31 + index);
-    if (content) careLogs.push({ after_session_number: session, content, outcome: inferCareLogOutcome(content) });
-  });
+  for (const [session, column] of Object.entries(layout.milestones)) {
+    const content = careText(column);
+    if (content) careLogs.push({ after_session_number: Number(session), content, outcome: inferCareLogOutcome(content) });
+  }
   const programMetadata: Record<string, unknown> = {};
-  const metadataColumns: Record<number, string> = {
-    27: 'satisfaction_score_b18', 29: 'exam_status', 48: 'renewal_note', 49: 'latest_class_code',
-    50: 'paid_month', 51: 'exam_registration', 52: 'exam_result',
-  };
-  for (const [col, key] of Object.entries(metadataColumns)) {
-    const value = careText(Number(col));
+  const { care } = layout;
+  const metadataKeys = [
+    'satisfaction_score_b18', 'exam_status', 'renewal_note', 'latest_class_code',
+    'paid_month', 'exam_registration', 'exam_result',
+  ] as const;
+  for (const key of metadataKeys) {
+    const value = careText(care[key]);
     if (value) programMetadata[key] = value;
   }
-  const examScore = extractCellValue(row.getCell(28).value);
+  const examScore = extractCellValue(row.getCell(care.exam_score).value);
   if (examScore != null && String(examScore).trim() && String(examScore).trim() !== '-') {
     programMetadata.exam_score = examScore;
   }
-  for (const [key, firstCol, count] of [['test_scores', 38, 7], ['special_support', 45, 3]] as const) {
+  for (const [key, { first, count }] of [['test_scores', layout.tests], ['special_support', layout.support]] as const) {
     const values: Record<string, string> = {};
     for (let index = 0; index < count; index++) {
-      const value = careText(firstCol + index);
+      const value = careText(first + index);
       if (value) values[`l${index + 1}`] = value;
     }
     if (Object.keys(values).length) programMetadata[key] = values;
   }
   return {
-    exchangeInfo: careText(25),
-    callbackNote: careText(26),
-    hotIssueNote: careText(30),
-    postCourseCare: careText(37),
+    exchangeInfo: careText(care.exchange_info),
+    callbackNote: careText(care.callback_note),
+    hotIssueNote: careText(care.hot_issue_note),
+    postCourseCare: careText(care.post_course_care),
     careLogs,
     programMetadata,
   };

@@ -69,7 +69,7 @@ export function SyncPreviewTable({ items, sheetName, selectedKeys, onToggle, onT
             </th>
             <th scope="col" className="px-3 py-3 w-40">Học viên / lớp</th>
             <th scope="col" className="px-3 py-3 w-36">Tab / ô nguồn</th>
-            <th scope="col" className="px-3 py-3 w-28">Trường</th>
+            <th scope="col" className="px-3 py-3 w-28">Trường trên Web</th>
             <th scope="col" className="px-3 py-3">Giá trị trên Sheet</th>
             <th scope="col" className="px-3 py-3">Web hiện tại</th>
             <th scope="col" className="px-3 py-3">Ghi vào Web</th>
@@ -104,11 +104,15 @@ export function SyncPreviewTable({ items, sheetName, selectedKeys, onToggle, onT
                     <div className="font-semibold text-text-primary">{name}</div>
                     <div className="text-text-muted">{[item.externalId, item.classCode].filter(Boolean).join(' · ')}</div>
                   </td>
-                  <td data-align="left" data-wrap="normal" rowSpan={fieldRows.length} className="px-3 py-3 align-top break-words">
-                    <div>{[tab, sourceAddress].filter(Boolean).join(' · ') || '—'}</div>
-                    {session && <div className="text-text-muted mt-1">{session}</div>}
-                  </td>
                 </>}
+                <td data-align="left" data-wrap="normal" className="px-3 py-3 align-top break-words">
+                  <div>
+                    {(field?.sourceCell ? [field.sourceCell.sheet, field.sourceCell.address] : [tab, sourceAddress])
+                      .filter(Boolean).join(' · ') || '—'}
+                  </div>
+                  {(field?.sourceCell?.header || session) &&
+                    <div className="text-text-muted mt-1">{field?.sourceCell?.header || session}</div>}
+                </td>
                 <td data-align="left" data-wrap="normal" className="px-3 py-3 align-top break-words font-medium">{field?.fieldLabel || field?.field || '—'}</td>
                 <td data-align="left" data-wrap="normal" className="px-3 py-3 align-top break-words whitespace-pre-wrap">{field ? formatValue(field.sourceValue === undefined ? field.after : field.sourceValue, false) : '—'}</td>
                 <td data-align="left" data-wrap="normal" className="px-3 py-3 align-top break-words whitespace-pre-wrap text-text-secondary">{field ? formatValue(field.before, true) : '—'}</td>

@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, FileSpreadsheet, Upload, AlertTriangle, UserCheck, Scale, Loader2, Link2, History } from 'lucide-react';
@@ -404,7 +405,7 @@ export const ImportWizard: React.FC<Props> = ({ onImportComplete }) => {
         Dữ liệu hợp lệ sẽ được ghi đè hoặc thêm mới trực tiếp vào hệ thống. Các dòng có yêu cầu điều chuyển sẽ được tạo yêu cầu chờ duyệt.
       </div>
       <div className="flex justify-between">
-        <Button id="recheck-mapping-button" variant="outline" onClick={() => setStep(2)}>Sửa ánh xạ</Button>
+        <Button id="recheck-mapping-button" variant="outline" leftIcon={<EditIcon />} onClick={() => setStep(2)}>Sửa ánh xạ</Button>
         <Button id="confirm-import-button" variant="primary" isLoading={busy} onClick={confirm}>
           Xác nhận ghi đè & thêm mới
         </Button>

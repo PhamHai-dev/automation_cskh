@@ -14,17 +14,17 @@ export const JLPT_CARE_ENROLLMENT_INCLUDE = {
 export type JlptCareEnrollment = Prisma.EnrollmentGetPayload<{ include: typeof JLPT_CARE_ENROLLMENT_INCLUDE }>;
 
 const CARE_FIELDS = {
-  exchange_info: 'Thông tin trao đổi',
+  exchange_info: 'Trao đổi với học viên',
   callback_note: 'Lịch hẹn gọi',
   hot_issue_note: 'Điểm nóng',
   post_course_care: 'Chăm sóc sau kết thúc',
 };
 
 const METADATA_LABELS: Record<string, string> = {
-  satisfaction_score_b18: 'Mức hài lòng B18', exam_score: 'Điểm thi', exam_status: 'Trạng thái thi',
+  satisfaction_score_b18: 'Điểm hài lòng (B18)', exam_score: 'Điểm thi thật', exam_status: 'Tình trạng thi thật',
   test_scores: 'Điểm kiểm tra', special_support: 'Hỗ trợ đặc biệt', renewal_note: 'Tái tục',
-  latest_class_code: 'Mã lớp gần nhất', paid_month: 'Tháng nộp phí',
-  exam_registration: 'Đăng ký thi', exam_result: 'Kết quả thi',
+  latest_class_code: 'Mã lớp gần nhất', paid_month: 'Tháng nộp học phí',
+  exam_registration: 'Tình trạng đăng ký thi', exam_result: 'Tình trạng thi',
 };
 
 type CareValues = Partial<Record<keyof typeof CARE_FIELDS, string | null>>;
@@ -38,6 +38,14 @@ type CareSnapshot = {
 const jsonObject = (value: unknown): Prisma.JsonObject =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Prisma.JsonObject : {};
 const normalized = (value: string | null | undefined) => value?.trim().toUpperCase() || '';
+
+export function readJlptExamStatuses(value: unknown) {
+  const metadata = jsonObject(value);
+  if (!Object.hasOwn(metadata, 'exam_status') && Object.hasOwn(metadata, 'exam_status_final')) {
+    return { exam_status: metadata.exam_result ?? null, exam_result: metadata.exam_status_final ?? null };
+  }
+  return { exam_status: metadata.exam_status ?? null, exam_result: metadata.exam_result ?? null };
+}
 
 export function matchJlptCareEnrollment(row: NormalizedSheetRow, candidates: JlptCareEnrollment[]) {
   if (!row.externalId) return undefined;
@@ -70,7 +78,7 @@ export function getJlptCareChanges(row: NormalizedSheetRow, enrollment: JlptCare
   };
   const before: CareSnapshot = { fields: {}, metadata: {}, logs: [] };
   const after: CareSnapshot = { fields: {}, metadata: {}, logs: [] };
-  const diffs: Array<{ field: string; label: string; before: unknown; after: unknown }> = [];
+  const diffs: Array<{ field: string; label: string; before: unknown; after: unknown; sourceValue?: unknown }> = [];
 
   for (const field of Object.keys(CARE_FIELDS) as Array<keyof typeof CARE_FIELDS>) {
     const value = values[field];
@@ -81,16 +89,26 @@ export function getJlptCareChanges(row: NormalizedSheetRow, enrollment: JlptCare
   }
 
   const metadata = jsonObject(enrollment.program_metadata);
+  const examStatuses = readJlptExamStatuses(metadata);
   for (const [field, label] of Object.entries(METADATA_LABELS)) {
     if (!Object.hasOwn(row.programMetadata, field)) continue;
     const source = row.programMetadata[field] as Prisma.JsonValue;
     const value = field === 'test_scores' || field === 'special_support'
       ? { ...jsonObject(metadata[field]), ...jsonObject(source) }
       : source;
-    if (isDeepStrictEqual(metadata[field], value)) continue;
+    const previous = field === 'exam_status' || field === 'exam_result' ? examStatuses[field] : metadata[field];
+    if (isDeepStrictEqual(previous, value)) continue;
     before.metadata[field] = { present: Object.hasOwn(metadata, field), value: metadata[field] ?? null };
     after.metadata[field] = { present: true, value };
-    diffs.push({ field, label, before: metadata[field] ?? null, after: value });
+    diffs.push({ field, label, before: previous ?? null, after: value, sourceValue: source });
+  }
+  if (!Object.hasOwn(metadata, 'exam_status') && Object.hasOwn(metadata, 'exam_status_final') &&
+    (after.metadata.exam_status || after.metadata.exam_result)) {
+    for (const field of ['exam_status', 'exam_result'] as const) {
+      if (after.metadata[field]) continue;
+      before.metadata[field] = { present: Object.hasOwn(metadata, field), value: metadata[field] ?? null };
+      after.metadata[field] = { present: true, value: examStatuses[field] };
+    }
   }
 
   const logs = row.careLogs.flatMap(log => {
@@ -98,7 +116,8 @@ export function getJlptCareChanges(row: NormalizedSheetRow, enrollment: JlptCare
     const previous = existing ? { content: existing.content, outcome: existing.outcome } : null;
     const next = { content: log.content, outcome: log.outcome };
     if (isDeepStrictEqual(previous, next)) return [];
-    diffs.push({ field: `care_log_${log.after_session_number}`, label: `Chăm sóc buổi ${log.after_session_number}`,
+    diffs.push({ field: `care_log_${log.after_session_number}`, label: log.after_session_number === 40
+      ? 'Nội dung CS cuối khóa' : `Nội dung CS sau buổi ${log.after_session_number}`,
       before: previous?.content ?? null, after: next.content });
     return [{ session: log.after_session_number, id: existing?.id, before: previous, after: next }];
   });

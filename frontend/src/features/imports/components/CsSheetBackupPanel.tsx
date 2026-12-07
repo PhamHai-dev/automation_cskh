@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -21,12 +22,10 @@ import { SheetBackupAdminConfigCard } from '../../../pages/admin/components/Shee
 import { BackupConfigModal } from './BackupConfigModal';
 import { JlptBackupPreviewModal } from './JlptBackupPreviewModal';
 import {
-  AlertTriangle,
   CalendarCheck,
   CheckCircle2,
   ChevronDown,
   ClipboardPaste,
-  Database,
   Download,
   ExternalLink,
   FileSpreadsheet,
@@ -36,9 +35,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Settings,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -382,30 +379,19 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
     return counts;
   }, [configs]);
 
-  // Overview status metrics for the status overview line
-  const overviewMetrics = useMemo(() => {
+  const backupSummary = useMemo(() => {
     let linkedCount = 0;
-    let autoOnCount = 0;
-    let successCount = 0;
-    let failedCount = 0;
     let latestBackupAt: string | null = null;
 
     for (const c of configs) {
       if (c.target_spreadsheet_url && c.target_spreadsheet_url.trim()) linkedCount++;
-      if (c.enabled) autoOnCount++;
-      if (c.last_status === 'SUCCESS') successCount++;
-      if (c.last_status === 'FAILED') failedCount++;
       if (c.last_backup_at && (!latestBackupAt || c.last_backup_at > latestBackupAt)) {
         latestBackupAt = c.last_backup_at;
       }
     }
 
     return {
-      total: configs.length,
       linkedCount,
-      autoOnCount,
-      successCount,
-      failedCount,
       latestTime: latestBackupAt ? formatDateParts(latestBackupAt).time : null,
     };
   }, [configs]);
@@ -719,7 +705,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
     subTab === 'history'
       ? 'Theo dõi lịch sử các phiên chạy sao lưu, số lượng dòng/ô cập nhật và tải file Excel (.xlsx)'
       : subTab === 'connection'
-      ? 'Cấu hình Google Service Account JSON và ánh xạ cột dữ liệu Web → Sheet sao lưu'
+      ? 'Cấu hình Google Service Account JSON để kết nối Google Sheet sao lưu.'
       : '';
 
   return (
@@ -843,16 +829,9 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
        * ========================================================================== */}
       {subTab === 'configs' && (
         <div className="space-y-3.5">
-          {/* 2. Dòng tổng quan trạng thái */}
-          <div className="data-summary" aria-label="Tổng quan sao lưu">
-            <span className="data-summary-card is-total"><i><Database /></i><span>Tổng nguồn<strong>{overviewMetrics.total}</strong></span></span>
-            <span className="data-summary-card is-auto"><i><Sparkles /></i><span>Tự động bật<strong>{overviewMetrics.autoOnCount}</strong></span></span>
-            <span className="data-summary-card is-success"><i><CheckCircle2 /></i><span>Thành công<strong>{overviewMetrics.successCount}</strong></span></span>
-            <span className="data-summary-card is-warning"><i><AlertTriangle /></i><span>Có lỗi<strong>{overviewMetrics.failedCount}</strong></span></span>
-          </div>
           <div className="data-summary-meta" aria-label="Thông tin sao lưu bổ sung">
-            <span>Đã gắn Google Sheet: <strong>{overviewMetrics.linkedCount}</strong></span>
-            {overviewMetrics.latestTime && <span>Lần sao lưu gần nhất: <strong>{overviewMetrics.latestTime}</strong></span>}
+            <span>Đã gắn Google Sheet: <strong>{backupSummary.linkedCount}</strong></span>
+            {backupSummary.latestTime && <span>Lần sao lưu gần nhất: <strong>{backupSummary.latestTime}</strong></span>}
           </div>
           <DataGroups label="Lọc nhóm sao lưu" value={flowFilter} onChange={setFlowFilter}
             items={FLOW_TABS.filter(tab => canManage || (tab.key !== 'ADMIN' && tab.key !== 'REPORT')).map(tab => ({ value: tab.key, label: tab.label, icon: tab.icon, count: flowCounts[tab.key] ?? 0, tone: tab.key.toLowerCase() }))} />
@@ -1020,7 +999,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
                             </div>
                           </td>
                             <td data-align="center" data-wrap="nowrap"><div className="data-row-actions"><Button size="sm" variant="outline" isLoading={runningId === String(cfg.id)} onClick={() => { void handleRunOne(cfg); }} leftIcon={<Play className="w-4 h-4" />}>Sao lưu ngay</Button><DataRowMenu label={cfg.name} actions={[
-    { label: 'Cấu hình', icon: <Settings className="w-4 h-4" />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } },
+    { label: 'Cấu hình', icon: <EditIcon />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } },
     { label: 'Tải file Excel', icon: <Download className="w-4 h-4" />, disabled: downloadingId === cfg.id, onClick: () => { void handleDownloadExcel(cfg); } },
     { label: 'Xem lịch sử', icon: <History className="w-4 h-4" />, onClick: () => { setHistorySearch(cfg.cs_user?.staff_code || cfg.name); changeSubTab('history'); } },
     ...(canManage && !isAdminSystem ? [{ label: 'Xóa nguồn', icon: <Trash2 className="w-4 h-4" />, danger: true, onClick: () => { void handleDeleteConfig(cfg); } }] : []),
@@ -1357,7 +1336,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
       {/* ==========================================================================
        * TRANG 3: CẤU HÌNH & KẾT NỐI
        * ========================================================================== */}
-      {subTab === 'connection' && <SheetBackupAdminConfigCard />}
+      {subTab === 'connection' && <SheetBackupAdminConfigCard showColumnMapping={false} />}
 
       {/* MODAL 1: CẤU HÌNH / THÊM NGUỒN BACKUP */}
       <BackupConfigModal

@@ -30,7 +30,7 @@ Invalid pagination, boolean, enum, or filter values return `400 VALIDATION_ERROR
 
 - Role: `TEACHER`.
 - Scope: chỉ cập nhật hồ sơ của chính tài khoản đang đăng nhập.
-- Chỉ chấp nhận `phone` và `email`; mã giáo viên, họ tên, phân loại, trạng thái và tài khoản đăng nhập là read-only.
+- Chỉ chấp nhận `phone` và `email`. Chương trình, trình độ giảng dạy và các thông tin hồ sơ khác chỉ đọc ở endpoint này.
 - Body phải có ít nhất một field; field ngoài contract bị từ chối.
 - Thay đổi được ghi `AuditLog`.
 
@@ -40,5 +40,12 @@ Invalid pagination, boolean, enum, or filter values return `400 VALIDATION_ERROR
 - `POST /api/v1/teachers`
 - `PATCH /api/v1/teachers/{teacherId}`
 - `POST /api/v1/teachers/{teacherId}/account`
+
+Admin và Manage có thể thiết lập hai trường tùy chọn khi tạo hoặc sửa hồ sơ.
+
+- `teaching_program` nhận `KAIWA`, `JLPT`, `KAIWA_AND_JLPT` hoặc `null`.
+- `teaching_level` nhận văn bản tối đa 191 ký tự sau khi bỏ khoảng trắng hai đầu, ví dụ `Kaiwa 3 + JLPT N2`. Gửi `null` để xóa trường.
+
+Khi PATCH, các trường vắng mặt trong request được giữ nguyên. Hai trường được trả trong hồ sơ giáo viên, kể cả khi có giá trị `null`. `teacher_type` tiếp tục quản lý phân loại giáo viên Việt Nam, Nhật Bản hoặc Khác.
 
 Teacher là User role `TEACHER`; thông tin nghiệp vụ riêng nằm trong TeacherProfile.

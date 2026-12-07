@@ -1,6 +1,7 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Check, X, Edit3, Loader2 } from 'lucide-react';
+import { ChevronDown, Check, X, Loader2 } from 'lucide-react';
 
 export interface CareOption {
   id: string;
@@ -406,7 +407,7 @@ export const CareSelectCell: React.FC<CareSelectCellProps> = ({
                 <span className="text-[10px] text-text-muted italic">Enter để lưu • Esc để hủy</span>
               )}
               <div className="flex items-center gap-1 text-[10px] text-text-muted ml-auto">
-                <Edit3 className="w-2.5 h-2.5" />
+                <EditIcon className="w-2.5 h-2.5" />
                 <span>Hỗ trợ gõ tự do</span>
               </div>
             </div>

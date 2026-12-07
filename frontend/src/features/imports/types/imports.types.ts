@@ -245,6 +245,7 @@ export interface SyncFieldDiffItem {
   before: unknown;
   after: unknown;
   sourceValue?: unknown;
+  sourceCell?: { sheet: string; address: string; header: string };
   entityType?: 'STUDENT' | 'ENROLLMENT' | 'ATTENDANCE' | 'STUDY_REPORT' | string;
 }
 

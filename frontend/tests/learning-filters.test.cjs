@@ -17,6 +17,27 @@ for (const extension of ['.tsx', '.ts']) {
 const source = file => fs.readFileSync(path.join(root, 'src', file), 'utf8');
 const { FilterBar } = req('./src/components/common/FilterBar.tsx');
 const { DEFAULT_PROGRAM_FILTER, normalizeProgramFilter } = req('./src/lib/program-filter.ts');
+const { STUDENT_TAB1_COLUMNS, STUDENT_TAB2_COLUMNS, mergeVisibility } = req('./src/features/preferences/columns.ts');
+
+test('profile and care column preferences cannot expose the other program’s fields', () => {
+  const jlpt = mergeVisibility(STUDENT_TAB1_COLUMNS, { course_content: true }, 'JLPT', { level: true, course_teacher_type: true });
+  assert.equal(jlpt.course_content, false);
+  assert.equal(jlpt.course_teacher_type, false);
+  assert.equal(jlpt.level, false);
+  assert.equal(jlpt.status, true);
+  assert.equal(jlpt.student_source_status, true);
+  assert.equal(jlpt.package_name, true);
+  assert.equal(jlpt.teacher_code, true);
+
+  const kaiwaCare = mergeVisibility(STUDENT_TAB2_COLUMNS, { exam_status: true }, 'KAIWA', { care_session_40: true });
+  const jlptCare = mergeVisibility(STUDENT_TAB2_COLUMNS, {}, 'JLPT', { care_session_3: true });
+  assert.equal(kaiwaCare.exam_status, false);
+  assert.equal(kaiwaCare.care_session_40, false);
+  assert.equal(jlptCare.care_session_3, false);
+  assert.equal(jlptCare.study_report_url, true);
+  assert.equal(jlptCare.test_score_l11, true);
+  assert.equal(kaiwaCare.test_score_l11, false);
+});
 
 test('old all-program links open Kaiwa and explicit JLPT links still work', () => {
   assert.equal(DEFAULT_PROGRAM_FILTER, 'KAIWA');

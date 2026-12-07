@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -13,7 +14,6 @@ import {
   CalendarDays,
   Check,
   Clock,
-  Edit3,
   FileText,
   Plus,
   Trash2,
@@ -1021,7 +1021,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                     size="sm"
                     type="button"
                     onClick={() => setIsEditing(true)}
-                    leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                    leftIcon={<EditIcon className="h-3.5 w-3.5" />}
                   >
                     Sửa thông tin
                   </Button>
@@ -1032,7 +1032,7 @@ export const AttendanceSessionDrawer: React.FC<AttendanceSessionDrawerProps> = (
                   size="sm"
                   type="button"
                   disabled
-                  leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+                  leftIcon={<EditIcon className="h-3.5 w-3.5" />}
                   title="Chế độ Chỉ xem (không có quyền chỉnh sửa)"
                 >
                   Sửa thông tin

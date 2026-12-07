@@ -8,6 +8,7 @@ export interface ProgramMetadata {
   satisfaction_score_b18?: string | null;
   exam_registration?: string | null;
   exam_status?: string | null;
+  exam_status_final?: string | null;
   exam_score?: string | number | null;
   exam_result?: string | null;
   test_scores?: Record<string, string | number | null>;

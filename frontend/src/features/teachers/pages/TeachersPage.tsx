@@ -1,7 +1,9 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { teachersApi } from '../api/teachers.api';
-import { Teacher, CreateTeacherDTO, UpdateTeacherDTO } from '../types/teachers.types';
+import { TEACHING_PROGRAM_LABELS } from '../types/teachers.types';
+import type { Teacher, TeacherTeachingProgram, CreateTeacherDTO, UpdateTeacherDTO } from '../types/teachers.types';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { DataTable, Column } from '../../../components/common/DataTable';
@@ -15,7 +17,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { invalidateQueries } from '../../../hooks/useQuery';
 import { useTeachers } from '../hooks/useTeachers';
-import { Edit, Plus, Search, UserPlus, Key } from 'lucide-react';
+import { Plus, Search, UserPlus, Key } from 'lucide-react';
 
 const TEACHER_TYPE_LABELS: Record<string, string> = {
   VIETNAMESE: 'Giáo viên Việt',
@@ -108,6 +110,8 @@ export const TeachersPage: React.FC = () => {
     phone: '',
     email: '',
     teacher_type: 'VIETNAMESE' as 'VIETNAMESE' | 'JAPANESE' | 'OTHER',
+    teaching_program: '' as TeacherTeachingProgram | '',
+    teaching_level: '',
     active: true,
   });
 
@@ -120,6 +124,8 @@ export const TeachersPage: React.FC = () => {
         phone: teacher.phone || '',
         email: teacher.email || '',
         teacher_type: teacher.teacher_type || 'VIETNAMESE',
+        teaching_program: teacher.teaching_program || '',
+        teaching_level: teacher.teaching_level || '',
         active: teacher.active,
       });
     } else {
@@ -130,6 +136,8 @@ export const TeachersPage: React.FC = () => {
         phone: '',
         email: '',
         teacher_type: 'VIETNAMESE',
+        teaching_program: '',
+        teaching_level: '',
         active: true,
       });
     }
@@ -163,6 +171,8 @@ export const TeachersPage: React.FC = () => {
           phone: formData.phone,
           email: formData.email,
           teacher_type: formData.teacher_type,
+          teaching_program: formData.teaching_program || null,
+          teaching_level: formData.teaching_level.trim() || null,
           active: formData.active,
         };
         await teachersApi.update(editingTeacher.id, payload);
@@ -174,6 +184,8 @@ export const TeachersPage: React.FC = () => {
           phone: formData.phone,
           email: formData.email,
           teacher_type: formData.teacher_type,
+          teaching_program: formData.teaching_program || null,
+          teaching_level: formData.teaching_level.trim() || null,
           active: formData.active,
         };
         await teachersApi.create(payload);
@@ -239,6 +251,15 @@ export const TeachersPage: React.FC = () => {
       },
     },
     {
+      align: 'left' as const, wrap: true, header: 'Chương trình dạy',
+      cell: (item) => item.teaching_program ? TEACHING_PROGRAM_LABELS[item.teaching_program] : '—',
+    },
+    {
+      align: 'left' as const, wrap: true, header: 'Trình độ giảng dạy',
+      accessorKey: 'teaching_level',
+      cell: (item) => item.teaching_level || '—',
+    },
+    {
       align: 'center' as const, wrap: false, header: 'Số điện thoại',
       accessorKey: 'phone',
       cell: (item) => item.phone || '—',
@@ -296,7 +317,7 @@ export const TeachersPage: React.FC = () => {
             }}
             title="Chỉnh sửa thông tin"
           >
-            <Edit className="w-4 h-4 text-text-muted hover:text-blue-600" />
+            <EditIcon />
           </Button>
         </div>
       ),
@@ -461,6 +482,27 @@ export const TeachersPage: React.FC = () => {
                 { value: 'JAPANESE', label: 'Giáo viên Bản ngữ' },
                 { value: 'OTHER', label: 'Khác' },
               ]}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Chương trình dạy"
+              value={formData.teaching_program}
+              onChange={(e) => setFormData({
+                ...formData,
+                teaching_program: e.target.value as TeacherTeachingProgram | '',
+              })}
+              options={[
+                { value: '', label: 'Chưa xác định' },
+                ...Object.entries(TEACHING_PROGRAM_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+            />
+            <Input
+              label="Trình độ giảng dạy"
+              value={formData.teaching_level}
+              maxLength={191}
+              onChange={(e) => setFormData({ ...formData, teaching_level: e.target.value })}
             />
           </div>
 

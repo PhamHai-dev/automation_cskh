@@ -39,6 +39,24 @@ test('sync preview renders Sheet, current Web and planned Web values in distinct
   assert.equal(isSyncPreviewSelectable({ ...item, selectable: false }), false);
 });
 
+test('each profile preview field shows its own Sheet heading next to the Web label', () => {
+  const source = (address, header) => ({ sheet: 'Data JLPT_Inhouse', address, header });
+  const item = {
+    itemKey: 'JLPT:1', fullName: 'Học viên thử', rowNumber: 3, classification: 'UPDATE',
+    fieldDiffs: [
+      { field: 'package_code', fieldLabel: 'Gói học', sourceCell: source('J3', 'Gói SP'), before: null, after: 'N4CB' },
+      { field: 'active_state', fieldLabel: 'Trạng thái', sourceCell: source('O3', 'Tình trạng'), sourceValue: 'Deative', before: 'Active', after: 'Deactive' },
+    ],
+    warnings: [], errors: [],
+  };
+  const html = renderToStaticMarkup(React.createElement(SyncPreviewTable, {
+    items: [item], selectedKeys: new Set(), onToggle() {}, onToggleAll() {}, allSelected: false, hasSelectableItems: true,
+  }));
+  assert.match(html, /Data JLPT_Inhouse · J3<\/div>.*?Gói SP<\/div><\/td><td[^>]*>Gói học<\/td>/);
+  assert.match(html, /Data JLPT_Inhouse · O3<\/div>.*?Tình trạng<\/div><\/td><td[^>]*>Trạng thái<\/td>/);
+  assert.match(html, />Deative<\/td><td[^>]*>Active<\/td><td[^>]*>Deactive<\/td>/);
+});
+
 test('group selector exposes selected state, counts, tones and all groups', () => {
   const html = renderToStaticMarkup(React.createElement(DataGroups, { label: 'Groups', value: 'ALL', onChange() {}, items: [{ value: 'ALL', label: 'All sources', count: 24, tone: 'all' }, { value: 'REPORT', label: 'Reports', count: 4, tone: 'report' }] }));
   assert.match(html, /aria-pressed="true"/);
@@ -185,12 +203,24 @@ test('sync content does not duplicate the sidebar navigation tabs', () => {
   assert.doesNotMatch(code, /<span>Ánh xạ CSKH &amp; Kết nối<\/span>/);
 });
 
-test('both data pages expose premium KPI cards and flow-colored rows', () => {
+test('source lists show filters and flow-colored rows without overview cards', () => {
   const sync = source('GoogleSheetSyncPanel.tsx');
   const backup = source('CsSheetBackupPanel.tsx');
   for (const code of [sync, backup]) {
-    for (const token of ['data-summary-card is-total', 'data-summary-card is-auto', 'data-summary-card is-success', 'data-summary-card is-warning', 'data-flow=']) assert.ok(code.includes(token), token);
+    assert.doesNotMatch(code, /data-summary-card/);
+    assert.match(code, /<DataGroups/);
+    assert.match(code, /data-flow=/);
   }
+});
+
+test('backup connection page hides column mapping while Admin settings retain it', () => {
+  const backup = source('CsSheetBackupPanel.tsx');
+  const card = fs.readFileSync(path.join(__dirname, '../src/pages/admin/components/SheetBackupAdminConfigCard.tsx'), 'utf8');
+  const admin = fs.readFileSync(path.join(__dirname, '../src/pages/admin/AdminConfigPage.tsx'), 'utf8');
+  assert.match(backup, /<SheetBackupAdminConfigCard showColumnMapping=\{false\} \/>/);
+  assert.match(card, /showColumnMapping = true/);
+  assert.match(card, /showColumnMapping && <Card/);
+  assert.match(admin, /<SheetBackupAdminConfigCard \/>/);
 });
 
 test('data source tables are flat columns without per-row dropdown details', () => {

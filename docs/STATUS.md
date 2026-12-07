@@ -1,5 +1,33 @@
 # Project Status
 
+## Mẫu nguồn tổng JLPT cập nhật — 2026-12-07
+
+- Mẫu mới của `Data JLPT_Inhouse` có Mã GV W, Mã lớp X, Tên lớp Y và vùng chăm sóc Z–BE. Parser và Preview nhận cả mẫu cũ. Báo cáo HV JLPT hiển thị các lần kiểm tra 1–11.
+- Mẫu mới tiếp tục tra tổng số buổi từ `Setting` và dùng điểm danh Web cho số buổi đã học, còn lại.
+
+## Cột Học viên và Báo cáo HV theo chương trình — 2026-12-07
+
+- Web dùng chung nhãn **Gói học**, **Trạng thái HV** và **Trạng thái** cho Kaiwa/JLPT. Bộ lọc và báo cáo theo trạng thái ghi danh JLPT có nhãn riêng.
+- Bảng, menu cột và form hiển thị trường phù hợp với chương trình. Báo cáo mở theo ghi danh. Bản xem trước đồng bộ hiển thị ô nguồn và nhãn Web theo từng trường có ánh xạ.
+
+## Danh sách giáo viên đang dạy — 2026-12-07
+
+- Hồ sơ giáo viên có Chương trình dạy và Trình độ giảng dạy. API QA đã trả đủ hai trường cho 112 hồ sơ nhập từ 115 dòng Excel. Cơ sở dữ liệu QA hiện có 118 hồ sơ.
+
+## Thao tác chỉnh sửa — 2026-12-07
+
+- Nút chỉnh sửa trên các trang dùng biểu tượng Pencil màu xanh. Quản lý giáo viên của lớp nằm trong hộp Chỉnh sửa lớp → Giáo viên.
+
+## Danh sách nguồn Đồng bộ và Sao lưu — 2026-12-07
+
+- Danh sách nguồn bỏ bốn thẻ thống kê tổng quan.
+- Cấu hình và kết nối của Sao lưu hiển thị Google Service Account. Ánh xạ cột được quản lý trong Cấu hình hệ thống.
+
+## Nhập điểm danh và nhật ký JLPT — 2026-12-07
+
+- Nhập điểm danh hiển thị riêng kết quả GV và CSKH theo ca ở cả hai chế độ xem. Ô chưa có kết quả dùng dấu `—`.
+- Admin có thể nhập tiêu chí trực tiếp khi lớp và ca đủ điều kiện. Nếu ghi danh JLPT thuộc lớp còn gán Kaiwa, bảng hiển thị lý do ngay tại cột Chuẩn bị bài. Kiểm tra chỉ đọc trên cơ sở dữ liệu QA xác nhận tình trạng này ở các lớp trong ảnh.
+
 ## Chuyên cần trong file giáo viên JLPT — 2026-12-04
 
 - `X` có ghi chú và `0.5X` cần duyệt. Khi đồng bộ, các mục đã chọn giữ điểm danh hiện tại cho đến khi có quyết định A/C. `X` trống ghi chú ghi C.
@@ -43,7 +71,7 @@
 
 ## Tách luồng hồ sơ và chăm sóc JLPT — 2026-12-01
 
-- Hồ sơ JLPT đọc `A:X`. Nguồn Nội dung chăm sóc JLPT đọc `Y:AZ` và cập nhật ghi danh đã có sau khi xác nhận. Nguồn **Nội dung chăm sóc Kaiwa** đọc tab `1.Chăm sóc`.
+- Hồ sơ JLPT đọc `A:Y` ở mẫu có Mã GV và `A:X` ở mẫu cũ. Nguồn Nội dung chăm sóc JLPT đọc `Z:BE` hoặc `Y:AZ` tương ứng và cập nhật ghi danh đã có sau khi xác nhận. Nguồn **Nội dung chăm sóc Kaiwa** đọc tab `1.Chăm sóc`.
 - Hai cấu hình nguồn tổng học viên kết nối Google Sheets hỗ trợ chạy tự động. Xem [phase đồng bộ JLPT](phases/enhancement-jlpt-legacy-sync-backup.md).
 
 ## Bộ lọc chương trình — 2026-12-01

@@ -225,12 +225,16 @@ TeacherProfile (
   user_id -> User,
   teacher_code? UNIQUE,             -- Mã GV, vd GV33
   teacher_type?[vietnamese|japanese|other],
+  teaching_program?[KAIWA|JLPT|KAIWA_AND_JLPT],
+  teaching_level?,                   -- Trình độ phụ trách, vd Kaiwa 3 + JLPT N2
   active,
   created_at,
   updated_at,
   UNIQUE(user_id)
 )
 ```
+
+`teaching_program` và `teaching_level` là thông tin hồ sơ lấy từ cột “Loại GV” và “Trình độ” của danh sách giáo viên đang dạy. Cả hai có thể để trống. Quan hệ phân công vẫn dựa vào `ClassTeacher`.
 
 > Không lưu `teacher_id` trực tiếp trên Student/Enrollment vì giáo viên gắn với lớp và có thể thay đổi theo từng giai đoạn học.
 

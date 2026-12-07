@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { automationApi } from '../api/automation.api';
@@ -16,7 +17,6 @@ import {
   Plus,
   Zap,
   Search,
-  Pencil,
   Trash2,
   Power,
   Users,
@@ -298,7 +298,7 @@ export const AutomationWorkflowsPage: React.FC = () => {
               }}
               title="Chỉnh sửa & Phân quyền CSKH"
             >
-              <Pencil className="w-4 h-4 text-text-muted hover:text-primary" />
+              <EditIcon />
             </Button>
             <Button
               variant="ghost"

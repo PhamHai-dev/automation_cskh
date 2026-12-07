@@ -5,6 +5,14 @@ export interface TeacherUser {
   last_login_at?: string;
 }
 
+export const TEACHING_PROGRAM_LABELS = {
+  KAIWA: 'Kaiwa',
+  JLPT: 'JLPT',
+  KAIWA_AND_JLPT: 'Kaiwa và JLPT',
+} as const;
+
+export type TeacherTeachingProgram = keyof typeof TEACHING_PROGRAM_LABELS;
+
 export interface Teacher {
   id: number;
   code: string;
@@ -12,6 +20,8 @@ export interface Teacher {
   phone?: string;
   email?: string;
   teacher_type?: 'VIETNAMESE' | 'JAPANESE' | 'OTHER';
+  teaching_program?: TeacherTeachingProgram | null;
+  teaching_level?: string | null;
   active: boolean;
   user_id?: number | null;
   user?: TeacherUser | null;
@@ -25,6 +35,8 @@ export interface CreateTeacherDTO {
   phone?: string;
   email?: string;
   teacher_type?: 'VIETNAMESE' | 'JAPANESE' | 'OTHER';
+  teaching_program?: TeacherTeachingProgram | null;
+  teaching_level?: string | null;
   active?: boolean;
 }
 
@@ -34,6 +46,8 @@ export interface UpdateTeacherDTO {
   phone?: string;
   email?: string;
   teacher_type?: 'VIETNAMESE' | 'JAPANESE' | 'OTHER';
+  teaching_program?: TeacherTeachingProgram | null;
+  teaching_level?: string | null;
   active?: boolean;
 }
 

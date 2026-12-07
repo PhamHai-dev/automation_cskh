@@ -8,6 +8,7 @@ import { Input } from '../../../components/ui/Input';
 import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
 import { teachersApi } from '../api/teachers.api';
+import { TEACHING_PROGRAM_LABELS } from '../types/teachers.types';
 import type { Teacher } from '../types/teachers.types';
 
 const TEACHER_TYPE_LABEL: Record<string, string> = {
@@ -131,6 +132,16 @@ export const TeacherProfilePage: React.FC = () => {
               <div className="rounded-xl border border-border bg-surface-muted/50 p-4"><div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Họ và tên</div><div className="mt-2 text-sm font-extrabold text-text-primary">{profile.name}</div></div>
               <div className="rounded-xl border border-border bg-surface-muted/50 p-4"><div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Loại giáo viên</div><div className="mt-2 text-sm font-extrabold text-text-primary">{TEACHER_TYPE_LABEL[profile.teacher_type || 'OTHER']}</div></div>
               <div className="rounded-xl border border-border bg-surface-muted/50 p-4"><div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Trạng thái hồ sơ</div><div className="mt-2 text-sm font-extrabold text-text-primary">{profile.active ? 'Đang hoạt động' : 'Tạm ngưng'}</div></div>
+              <div className="rounded-xl border border-border bg-surface-muted/50 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Chương trình dạy</div>
+                <div className="mt-2 text-sm font-extrabold text-text-primary">
+                  {profile.teaching_program ? TEACHING_PROGRAM_LABELS[profile.teaching_program] : '—'}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border bg-surface-muted/50 p-4">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-text-muted">Trình độ giảng dạy</div>
+                <div className="mt-2 break-words text-sm font-extrabold text-text-primary">{profile.teaching_level || '—'}</div>
+              </div>
             </div>
           </Card>
 

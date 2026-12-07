@@ -155,6 +155,8 @@ export class TeachersRepository {
         phone: data.phone || null,
         email: data.email || null,
         teacher_type: data.teacher_type || 'OTHER',
+        teaching_program: data.teaching_program,
+        teaching_level: data.teaching_level,
         active: data.active ?? true,
       },
       include: {
@@ -174,6 +176,8 @@ export class TeachersRepository {
         ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
         ...(data.email !== undefined ? { email: data.email || null } : {}),
         ...(data.teacher_type ? { teacher_type: data.teacher_type } : {}),
+        ...(data.teaching_program !== undefined ? { teaching_program: data.teaching_program } : {}),
+        ...(data.teaching_level !== undefined ? { teaching_level: data.teaching_level } : {}),
         ...(data.active !== undefined ? { active: data.active } : {}),
       },
       include: {

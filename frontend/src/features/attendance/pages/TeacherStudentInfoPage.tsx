@@ -701,7 +701,7 @@ export const TeacherStudentInfoPage: React.FC = () => {
                             type="button"
                             onClick={() =>
                               navigate(
-                                `/students/${row.studentId}/study-report`,
+                                `/students/${row.studentId}/study-report?enrollmentId=${row.enrollmentId}`,
                                 {
                                   state: { from: '/teacher/student-info' },
                                 }

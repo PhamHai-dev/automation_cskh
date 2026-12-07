@@ -1,4 +1,6 @@
 import ExcelJS from 'exceljs';
+import { getStudentSyncPreviewSource } from '../student-sync-preview-source';
+import { getDefaultGlobalBackupColumnConfig, useCurrentJlptProfileColumns } from '../profile-sheet.util';
 import {
   loadOptimizedWorkbook,
   parseKaiwaSheetRows,
@@ -8,6 +10,63 @@ import {
 } from '../sheet-sync.parser';
 
 describe('approved workbook column mappings', () => {
+  it('aligns JLPT master, care, preview and backup with the expanded profile header', () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Data JLPT_Inhouse');
+    for (const [column, label] of Object.entries({
+      W: 'Mã GV', X: 'Mã lớp', Y: 'Tên lớp', Z: 'Tóm tắt chung thông tin trao đổi',
+      AM: 'Kiểm tra lần 1', AW: 'Kiểm tra lần 11',
+    })) ws.getCell(`${column}2`).value = label;
+    for (const [column, value] of Object.entries({
+      A: 'J001', E: 'JLPT Student', J: 'N4CB', V: 'Giáo viên mẫu', W: 'GV505', X: 'N4ABC', Y: 'Lớp N4ABC',
+      Z: 'Trao đổi mới', AC: 130, AD: 'Đã thi', AF: 'Mốc buổi 1', AM: 70, AT: 88, AU: 89, AV: 90, AW: 91,
+      AX: 'Hỗ trợ 1', AZ: 'Hỗ trợ 3', BA: 'Tái tục', BB: 'N4-LATEST', BD: 'Đã đăng ký', BE: 'Đỗ',
+    })) ws.getCell(`${column}3`).value = value;
+
+    const [master] = parseJlptSheetRows(wb);
+    expect(master).toMatchObject({ teacherName: 'Giáo viên mẫu', teacherCode: 'GV505', classCode: 'N4ABC',
+      className: 'Lớp N4ABC', exchangeInfo: null, totalAttended: null, remainingSessions: null, careLogs: [] });
+    const [care] = parseJlptSheetRows(wb, ws.name, undefined, 2, undefined, { careOnly: true });
+    expect(care).toMatchObject({
+      classCode: 'N4ABC', exchangeInfo: 'Trao đổi mới',
+      careLogs: [expect.objectContaining({ after_session_number: 1, content: 'Mốc buổi 1' })],
+      programMetadata: {
+        exam_score: 130, exam_status: 'Đã thi', exam_result: 'Đỗ', latest_class_code: 'N4-LATEST',
+        renewal_note: 'Tái tục', exam_registration: 'Đã đăng ký',
+        test_scores: { l1: '70', l8: '88', l9: '89', l10: '90', l11: '91' },
+        special_support: { l1: 'Hỗ trợ 1', l3: 'Hỗ trợ 3' },
+      },
+    });
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT', 'teacher_code')).toMatchObject({
+      sourceCell: { address: 'W3', header: 'Mã GV' }, sourceValue: 'GV505',
+    });
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT_CARE', 'test_scores')?.sourceCell.address).toBe('AM3:AW3');
+    const config = useCurrentJlptProfileColumns(getDefaultGlobalBackupColumnConfig().JLPT.profile);
+    const col = (field: string) => config.columns.find(({ fieldKey }) => fieldKey === field)?.colLetter;
+    expect(['teacher.code', 'class.class_code', 'class.class_name', 'test.8', 'test.11',
+      'special.1', 'meta.exam_result'].map(col)).toEqual(['W', 'X', 'Y', 'AT', 'AW', 'AX', 'BE']);
+  });
+
+  it('keeps the old JLPT class and care column positions for legacy workbooks', () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Data JLPT_Inhouse');
+    ws.getCell('W2').value = 'Mã lớp';
+    ws.getCell('X2').value = 'Tên lớp';
+    ws.getCell('A3').value = 'J001';
+    ws.getCell('E3').value = 'JLPT Student';
+    ws.getCell('W3').value = 'N4LEGACY';
+    ws.getCell('X3').value = 'Lớp cũ';
+    ws.getCell('Y3').value = 'Trao đổi cũ';
+    ws.getCell('AR3').value = 77;
+    ws.getCell('AS3').value = 'Hỗ trợ cũ';
+    ws.getCell('AZ3').value = 'Đỗ';
+    const [row] = parseJlptSheetRows(wb, ws.name, undefined, 2, undefined, { careOnly: true });
+    expect(row).toMatchObject({ teacherCode: null, classCode: 'N4LEGACY', className: 'Lớp cũ', exchangeInfo: 'Trao đổi cũ',
+      programMetadata: { test_scores: { l7: '77' }, special_support: { l1: 'Hỗ trợ cũ' }, exam_result: 'Đỗ' } });
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT', 'class_code')?.sourceCell.address).toBe('W3');
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT_CARE', 'exam_result')?.sourceCell.address).toBe('AZ3');
+  });
+
   it('maps only approved Kaiwa Tổng profile/class columns and ignores care and discarded columns', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Tổng');

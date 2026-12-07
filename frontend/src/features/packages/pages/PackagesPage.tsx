@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { packagesApi } from '../api/packages.api';
@@ -14,7 +15,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { useQuery, invalidateQueries } from '../../../hooks/useQuery';
-import { Edit, Plus, Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
 
 export const PackagesPage: React.FC = () => {
   const toast = useToast();
@@ -178,7 +179,7 @@ export const PackagesPage: React.FC = () => {
             }}
             title="Chỉnh sửa"
           >
-            <Edit className="w-4 h-4 text-text-muted hover:text-blue-600" />
+            <EditIcon />
           </Button>
         </div>
       ),

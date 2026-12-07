@@ -6,6 +6,11 @@
 - Dependencies: Phase 4 và Phase 5 đã hoàn thành; Q-016 RESOLVED
 - Open questions: Không còn câu hỏi nghiệp vụ chặn rollout; browser QA đang bị chặn kỹ thuật.
 
+## Added during implementation — thông báo trong ô nhập (2026-12-07)
+
+- Kiểm tra chỉ đọc qua service với vai trò ADMIN xác nhận lớp còn gán Kaiwa trả 409, lớp JLPT có ca và học viên đủ điều kiện trả dữ liệu để nhập.
+- Cột Chuẩn bị bài hiển thị lý do khi lớp còn gán Kaiwa. Nếu gặp lỗi tải khác, nút Tải lại xuất hiện cùng thông báo tại cột này. Ô nhập chỉ bật sau khi tải được dữ liệu của học viên trong ca.
+
 ## Added during implementation — đổi nhãn điểm kiểm tra (2026-11-30)
 
 - Đổi nhãn cột `Số câu đúng` thành `Điểm kiểm tra` trong component điểm danh dùng chung, bao gồm nhãn trợ năng. Giữ field và validation hiện tại; không đổi API/schema hoặc dữ liệu.

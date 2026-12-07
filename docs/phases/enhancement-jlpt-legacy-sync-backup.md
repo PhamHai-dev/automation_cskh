@@ -1,5 +1,16 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Bố cục nguồn tổng JLPT có Mã GV — 2026-12-07
+
+- Nhận dạng mẫu mới qua tiêu đề Mã GV tại W hoặc cặp Mã lớp và Tên lớp tại X–Y. Hồ sơ đọc A–Y và chăm sóc đọc Z–BE, trong đó AM–AW chứa kiểm tra lần 1–11.
+- Mẫu cũ tiếp tục đọc hồ sơ A–X và chăm sóc Y–AZ. Sao lưu chọn ánh xạ theo tiêu đề tab hồ sơ trong file Excel sao lưu. Quy tắc khóa ghi danh đã đồng bộ vẫn áp dụng.
+- Đọc thử file nguồn mới được 1.340 dòng và 433 dòng có Mã GV. Kiểm thử đồng bộ trên MySQL tạm, ánh xạ hai mẫu và giao diện ở 390, 768, 1440 px đều đạt.
+
+## Danh sách nguồn Đồng bộ và Sao lưu — 2026-12-07
+
+- Bỏ bốn thẻ thống kê trên Danh sách nguồn của hai trang.
+- Bỏ thẻ Ánh xạ cột ở Cấu hình và kết nối của Sao lưu. Giữ phần kết nối Google Service Account và mục ánh xạ riêng ở Cấu hình hệ thống.
+
 ## Quy đổi chuyên cần file giáo viên — 2026-12-04
 
 - `0.5X` và `X` kèm nội dung ở ô ghi chú tạo mục chờ duyệt khi xác nhận. `X` với ghi chú trống ghi C. Ghi chú có dấu `[STATUS:…]` trong file giáo viên cũng yêu cầu duyệt.

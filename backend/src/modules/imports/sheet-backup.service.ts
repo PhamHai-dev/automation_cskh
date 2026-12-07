@@ -70,7 +70,9 @@ import {
   resetGlobalBackupColumnConfig,
   resolveBackupFieldValue,
   saveGlobalBackupColumnConfig,
+  useCurrentJlptProfileColumns,
 } from './profile-sheet.util';
+import { detectJlptProfileLayout } from './jlpt-profile-layout';
 import {
   writeKaiwaStudyReportSheet,
   writeJlptChuyenCanSheet,
@@ -2115,7 +2117,8 @@ export class SheetBackupService {
     ws: ExcelJS.Worksheet,
     headerRow: number,
     profileMaxCol: number,
-    profileCfg: SheetColumnMappingConfig,
+    savedProfileCfg: SheetColumnMappingConfig,
+    programType: string,
     enrollments: Awaited<ReturnType<typeof loadEnrollments>>,
     config: { cs_user: { staff_code: string | null }; mask_sensitive_data: boolean },
     yearFilter: number | null,
@@ -2123,6 +2126,9 @@ export class SheetBackupService {
     headerRangesBySheet: Map<string, Array<{ range: string; values: GoogleSafeValue[][] }>>
   ): SheetBackupStats {
     const firstDataRow = headerRow + 1;
+    const profileCfg = programType === 'JLPT' && detectJlptProfileLayout(ws.getRow(headerRow)).teacherCode
+      ? useCurrentJlptProfileColumns(savedProfileCfg)
+      : savedProfileCfg;
     const enabledCols = getEnabledColumns(profileCfg);
     const maxConfiguredCol = enabledCols.reduce((m, c) => Math.max(m, c.col), profileMaxCol || 52);
 
@@ -2771,6 +2777,7 @@ export class SheetBackupService {
             profileHeaderRow,
             wbLoaded.profileMaxCol,
             programCols.profile,
+            baseProgram,
             enrollments,
             config,
             yearFilter,
@@ -2868,6 +2875,7 @@ export class SheetBackupService {
             profileHeaderRow,
             wbLoaded.profileMaxCol,
             programCols.profile,
+            programType,
             enrollments,
             config,
             yearFilter,

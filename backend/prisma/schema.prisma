@@ -309,17 +309,25 @@ enum TeacherType {
   OTHER
 }
 
+enum TeacherTeachingProgram {
+  KAIWA
+  JLPT
+  KAIWA_AND_JLPT
+}
+
 model Teacher {
-  id           Int          @id @default(autoincrement())
-  code         String       @unique
-  name         String
-  phone        String?
-  email        String?
-  teacher_type TeacherType? @default(OTHER)
-  active       Boolean      @default(true)
-  user_id      Int?         @unique
-  created_at   DateTime     @default(now())
-  updated_at   DateTime     @updatedAt
+  id               Int                     @id @default(autoincrement())
+  code             String                  @unique
+  name             String
+  phone            String?
+  email            String?
+  teacher_type     TeacherType?            @default(OTHER)
+  teaching_program TeacherTeachingProgram?
+  teaching_level   String?
+  active           Boolean                 @default(true)
+  user_id          Int?                    @unique
+  created_at       DateTime                @default(now())
+  updated_at       DateTime                @updatedAt
 
   user           User?          @relation(fields: [user_id], references: [id])
   class_teachers ClassTeacher[]

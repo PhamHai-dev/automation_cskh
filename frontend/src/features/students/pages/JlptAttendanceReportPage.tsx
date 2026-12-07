@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { studentsApi } from '../api/students.api';
@@ -16,7 +17,6 @@ import { useQuery } from '../../../hooks/useQuery';
 import {
   Search,
   CheckCircle2,
-  Edit,
   Lock,
   RefreshCw,
   BookOpen,
@@ -168,7 +168,7 @@ export const InlineEditCell: React.FC<InlineEditCellProps> = ({
       ) : saved ? (
         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
       ) : (
-        <Edit className="w-3 h-3 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity shrink-0 text-blue-600" />
+        <EditIcon className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
       )}
     </div>
   );
@@ -368,7 +368,7 @@ export const JlptChuyenCanTable: React.FC<JlptChuyenCanTableProps> = ({
             </th>
             {/* 13. Trạng Thái */}
             <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[115px] whitespace-nowrap">
-              Trạng thái
+              Trạng thái ghi danh
             </th>
             {/* 14. CVHT */}
             <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[90px] whitespace-nowrap">
@@ -376,7 +376,7 @@ export const JlptChuyenCanTable: React.FC<JlptChuyenCanTableProps> = ({
             </th>
             {/* 15. Khoá */}
             <th scope="col" className="px-3 py-3 border-r border-border/80 min-w-[95px] whitespace-nowrap">
-              Khoá
+              Nhóm khóa JLPT
             </th>
             {/* 16. KT gần nhất (đã qua) */}
             <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[115px] whitespace-nowrap">
@@ -875,8 +875,8 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
   const reportChips: ActiveFilterChip[] = [];
   if (searchTerm.trim()) reportChips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
   if (classCodeFilter) reportChips.push({ id: 'class', label: 'Lớp', value: classCodeFilter, onRemove: () => setClassCodeFilter('') });
-  if (courseTrackFilter) reportChips.push({ id: 'course', label: 'Khóa', value: COURSE_TRACK_OPTIONS.find(option => option.value === courseTrackFilter)?.label || courseTrackFilter, onRemove: () => setCourseTrackFilter('') });
-  if (statusFilter) reportChips.push({ id: 'status', label: 'Trạng thái', value: STATUS_OPTIONS.find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
+  if (courseTrackFilter) reportChips.push({ id: 'course', label: 'Nhóm khóa JLPT', value: COURSE_TRACK_OPTIONS.find(option => option.value === courseTrackFilter)?.label || courseTrackFilter, onRemove: () => setCourseTrackFilter('') });
+  if (statusFilter) reportChips.push({ id: 'status', label: 'Trạng thái ghi danh', value: STATUS_OPTIONS.find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
   if (warningFilter !== 'ALL') reportChips.push({ id: 'warning', label: 'Cảnh báo', value: WARNING_FILTER_OPTIONS.find(option => option.value === warningFilter)?.label || warningFilter, onRemove: () => setWarningFilter('ALL') });
   if (isAdminOrManage && cvhtFilter) reportChips.push({ id: 'cvht', label: 'CVHT', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
   const activeFiltersCount = reportChips.length;
@@ -993,7 +993,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
 
         <div>
           <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Khoá
+            Nhóm khóa JLPT
           </label>
           <select
             value={courseTrackFilter}
@@ -1010,7 +1010,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
 
         <div>
           <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Trạng thái
+            Trạng thái ghi danh
           </label>
           <select
             value={statusFilter}
@@ -1071,7 +1071,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
           onUpdateRow={handleUpdateRow}
           startIndex={(page - 1) * pageSize}
           onRowNameClick={(row) =>
-            navigate(`/students/${row.student_id}/study-report`, {
+            navigate(`/students/${row.student_id}/study-report?enrollmentId=${row.enrollment_id}`, {
               state: { from: '/dashboard?tab=jlpt_attendance' },
             })
           }

@@ -463,14 +463,26 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
 
       const workbook = new ExcelJS.Workbook();
       const tab = workbook.addWorksheet('Data JLPT_Inhouse');
+      tab.getCell('C2').value = 'Tình trạng';
+      tab.getCell('J2').value = 'Gói SP';
+      tab.getCell('O2').value = 'Tình trạng';
+      tab.getCell('S2').value = 'Trạng thái';
+      tab.getCell('W2').value = 'Mã GV';
+      tab.getCell('X2').value = 'Mã lớp';
+      tab.getCell('Y2').value = 'Tên lớp';
       for (const [index, classCode] of classCodes.entries()) {
         const row = tab.getRow(index + 3);
         row.getCell(1).value = studentIds[index];
+        row.getCell(3).value = 'HV Mới';
         row.getCell(4).value = new Date('2026-01-10');
         row.getCell(5).value = `Học viên ${index + 1}`;
         row.getCell(10).value = `PKG-${suffix}`;
-        row.getCell(22).value = teacherCode;
-        row.getCell(23).value = classCode;
+        row.getCell(15).value = 'Deative';
+        row.getCell(19).value = 'Đang học';
+        row.getCell(22).value = 'Tên giáo viên trong file';
+        row.getCell(23).value = teacherCode;
+        row.getCell(24).value = classCode;
+        row.getCell(25).value = `Lớp ${index + 1}`;
       }
       const workbookSource = jest.spyOn(SheetSyncService.prototype as any, 'loadWorkbookBuffer')
         .mockResolvedValue({ buffer: Buffer.from(await workbook.xlsx.writeBuffer()), sourceLabel: 'class-program-fixture' });
@@ -485,6 +497,18 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
         expect(preview.status).toBe(200);
         expect(preview.body.data.summary).toMatchObject({ createCount: 2, invalidCount: 1 });
         const { previewToken, items } = preview.body.data;
+        expect(items.find((item: { externalId: string }) => item.externalId === studentIds[0]).fieldDiffs)
+          .toEqual(expect.arrayContaining([
+            expect.objectContaining({ fieldLabel: 'Gói học', sourceCell: { sheet: tab.name, address: 'J3', header: 'Gói SP' } }),
+            expect.objectContaining({ fieldLabel: 'Trạng thái HV', sourceCell: { sheet: tab.name, address: 'C3', header: 'Tình trạng' } }),
+            expect.objectContaining({ fieldLabel: 'Trạng thái', sourceValue: 'Deative', after: 'Deactive',
+              sourceCell: { sheet: tab.name, address: 'O3', header: 'Tình trạng' } }),
+            expect.objectContaining({ fieldLabel: 'Trạng thái ghi danh', sourceCell: { sheet: tab.name, address: 'S3', header: 'Trạng thái' } }),
+            expect.objectContaining({ field: 'teacher_code', after: teacherCode,
+              sourceCell: { sheet: tab.name, address: 'W3', header: 'Mã GV' } }),
+            expect.objectContaining({ field: 'class_code', after: classCodes[0],
+              sourceCell: { sheet: tab.name, address: 'X3', header: 'Mã lớp' } }),
+          ]));
         expect(items).toContainEqual(expect.objectContaining({
           externalId: studentIds[1], action: 'INVALID', defaultSelected: false,
           errors: [expect.stringContaining('khác chương trình JLPT')],
@@ -501,6 +525,9 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
           select: { class: { select: { class_code: true, program_type: true } } },
         });
         expect(roster).toEqual([{ class: { class_code: classCodes[0], program_type: 'JLPT' } }]);
+        expect(await prisma.classTeacher.count({
+          where: { class: { class_code: classCodes[0] }, teacher: { code: teacherCode } },
+        })).toBe(1);
         expect(await prisma.student.count({ where: { external_id: { in: studentIds.slice(1) } } })).toBe(0);
 
         const teacherAuthorization = `Bearer ${signTestToken(teacher.id, ['TEACHER'])}`;

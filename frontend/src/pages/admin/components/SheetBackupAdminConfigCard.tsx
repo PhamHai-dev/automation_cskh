@@ -219,7 +219,7 @@ const ColInputCell: React.FC<ColInputCellProps> = ({ col, defaultCol, disabled, 
 
 /* --------------------------------- Card ---------------------------------- */
 
-export const SheetBackupAdminConfigCard: React.FC = () => {
+export const SheetBackupAdminConfigCard: React.FC<{ showColumnMapping?: boolean }> = ({ showColumnMapping = true }) => {
   const toast = useToast();
   const { user } = useAuth();
   const isAdmin = Boolean(user?.roles?.some((r) => r === 'ADMIN'));
@@ -264,6 +264,11 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
   const fetchAll = async () => {
     try {
       setLoading(true);
+      if (!showColumnMapping) {
+        const res = await apiClient.get('/imports/sheet-backup/configs');
+        setServiceAccount(res.data?.data?.serviceAccount ?? null);
+        return;
+      }
       const res = await apiClient.get('/imports/sheet-backup/column-config');
       const data = res.data?.data;
 
@@ -275,12 +280,12 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
       if (!sa) sa = await fetchServiceAccountFallback();
       setServiceAccount(sa);
     } catch (err: any) {
-      const sa = await fetchServiceAccountFallback();
+      const sa = showColumnMapping ? await fetchServiceAccountFallback() : null;
       if (sa) setServiceAccount(sa);
       toast.error(
         err.response?.data?.error?.message ||
           err.response?.data?.message ||
-          'Không thể tải cấu hình cột & Service Account'
+          (showColumnMapping ? 'Không thể tải cấu hình cột & Service Account' : 'Không thể tải Google Service Account')
       );
     } finally {
       setLoading(false);
@@ -290,7 +295,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
   useEffect(() => {
     fetchAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [showColumnMapping]);
 
   /* ------------------------------ Derived data ---------------------------- */
 
@@ -601,7 +606,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 Bạn không có vai trò <strong>ADMIN</strong> nên chỉ xem được trạng thái kết nối. Việc lưu / xóa
-                Service Account JSON và cấu hình cột chỉ dành cho Quản trị viên.
+                Service Account JSON{showColumnMapping ? ' và cấu hình cột' : ''} chỉ dành cho Quản trị viên.
               </span>
             </div>
           )}
@@ -658,7 +663,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
       </Card>
 
       {/* ============================ KHỐI 2: CỘT WEB → SHEET ============================ */}
-      <Card className="border-border bg-surface shadow-none">
+      {showColumnMapping && <Card className="border-border bg-surface shadow-none">
         <CardHeader className="border-b border-border/60 pb-5">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -1064,7 +1069,7 @@ export const SheetBackupAdminConfigCard: React.FC = () => {
             </>
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </div>
   );
 };

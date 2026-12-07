@@ -1,3 +1,4 @@
+import { EditIcon } from '../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo } from 'react';
 import { apiClient } from '../../api/client';
 import { PageContainer } from '../../components/common/PageContainer';
@@ -9,7 +10,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Input } from '../../components/ui/Input';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
-import { Edit, UserX, UserCheck, KeyRound, Plus, Search, AlertTriangle, Shield } from 'lucide-react';
+import { UserX, UserCheck, KeyRound, Plus, Search, AlertTriangle, Shield } from 'lucide-react';
 
 interface User {
   id: number;
@@ -252,7 +253,7 @@ export const UsersPage: React.FC = () => {
             }}
             title="Chỉnh sửa thông tin"
           >
-            <Edit className="w-4 h-4 text-text-muted hover:text-blue-600" />
+            <EditIcon />
           </Button>
           <Button
             variant="ghost"

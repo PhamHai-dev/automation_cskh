@@ -3,6 +3,8 @@ const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ts = require('typescript');
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
 const root = path.join(__dirname, '../src/features/classes');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const moduleSource = ts.transpileModule(read('utils/jlpt-inline-rules.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
@@ -56,6 +58,38 @@ test('inline controls deduplicate session reads and never create attendance/sess
   assert.match(source, /savingRef\.current/);
   assert.match(source, /store\.load\(classId, session\.id, true\)/);
   assert.doesNotMatch(source, /classSessionsApi|attendanceApi|bulkUpdate/);
+});
+
+test('eligible admin rows render editable criteria and a class mismatch explains disabled criteria', () => {
+  const entries = new Map();
+  const uiControl = (tag) => ({ children, options, ...props }) => React.createElement(tag, props, children);
+  const modules = {
+    react: { ...React, useContext: () => ({ entries, load() {} }) },
+    '../../../components/ui/Input': { Input: uiControl('input') },
+    '../../../components/ui/Select': { Select: uiControl('select') },
+    '../../../components/ui/Button': { Button: ({ children }) => React.createElement('button', null, children) },
+    '../api/jlpt-records.api': {},
+    '../utils/jlpt-inline-rules': compiled.exports,
+    './jlpt-learning-columns.css': {},
+  };
+  const js = ts.transpileModule(read('components/JlptLearningColumns.tsx'), { compilerOptions: {
+    jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
+  } }).outputText;
+  const component = { exports: {} };
+  new Function('require', 'module', 'exports', js)(name => modules[name] ?? require(name), component, component.exports);
+  const render = (status, readonly = false) => {
+    entries.set('10:31', { status, rows: status === 'ready' ? [{ enrollment_class_id: 23, learning_record: null }] : [] });
+    return renderToStaticMarkup(React.createElement(component.exports.JlptLearningColumns, {
+      classId: 10, enrollmentClassId: 23, sessions: [{ id: 31 }], enabled: true, readonly,
+    }));
+  };
+  assert.equal((render('ready').match(/<(?:input|select)\b/g) || []).length, 4);
+  assert.doesNotMatch(render('ready'), /disabled|Tải lại/);
+  assert.equal((render('ready', true).match(/disabled=""/g) || []).length, 4);
+  assert.match(render('class-program-mismatch'), /Lớp đang được gán Kaiwa/);
+  assert.doesNotMatch(render('class-program-mismatch'), /Tải lại/);
+  assert.equal((render('class-program-mismatch').match(/disabled=""/g) || []).length, 4);
+  assert.equal((render('error').match(/Tải lại/g) || []).length, 1);
 });
 
 test('class view groups one-to-one and group models with the same parent/child hierarchy', () => {

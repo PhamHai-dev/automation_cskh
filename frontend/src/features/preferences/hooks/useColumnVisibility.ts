@@ -5,6 +5,8 @@ import {
   ProgramColumnFilter,
   ColumnMeta,
   COLUMNS_BY_SCOPE,
+  getEffectiveDefaultVisible,
+  isColumnInProgramScope,
   mergeVisibility,
   computeDelta,
 } from '../columns';
@@ -37,6 +39,10 @@ export const useColumnVisibility = (
 ): UseColumnVisibilityResult => {
   const toast = useToast();
   const columns = COLUMNS_BY_SCOPE[scope] ?? [];
+  const availableColumns = useMemo(
+    () => columns.filter((column) => isColumnInProgramScope(column, programFilter)),
+    [columns, programFilter],
+  );
   const overrideCacheKey = `${scope}::${programFilter}`;
 
   const [loading, setLoading] = useState(!cache.has(scope));
@@ -114,13 +120,14 @@ export const useColumnVisibility = (
   );
   const dirty = useMemo(
     () =>
-      JSON.stringify(computeDelta(columns, draft)) !==
-      JSON.stringify(computeDelta(columns, mergeVisibility(columns, saved))),
-    [columns, draft, saved]
+      JSON.stringify(computeDelta(availableColumns, draft)) !==
+      JSON.stringify(computeDelta(availableColumns, mergeVisibility(availableColumns, saved))),
+    [availableColumns, draft, saved]
   );
 
   const setDraftValue = useCallback(
     (key: string, value: boolean) => {
+      if (!availableColumns.some((column) => column.key === key && !column.locked)) return;
       const nextOverrides = {
         ...(overridesCache.get(overrideCacheKey) ?? {}),
         [key]: value,
@@ -130,38 +137,43 @@ export const useColumnVisibility = (
       setDraft((prev) => ({ ...prev, [key]: value }));
       notifyCacheChange();
     },
-    [overrideCacheKey]
+    [availableColumns, overrideCacheKey]
   );
 
   const setAll = useCallback(
     (value: boolean) => {
       const nextOverrides: Record<string, boolean> = {};
-      columns.forEach((col) => {
+      availableColumns.forEach((col) => {
         if (!col.locked) nextOverrides[col.key] = value;
       });
       overridesCache.set(overrideCacheKey, nextOverrides);
       setOverrides(nextOverrides);
       setDraft((prev) => {
         const next = { ...prev };
-        columns.forEach((col) => {
+        availableColumns.forEach((col) => {
           if (!col.locked) next[col.key] = value;
         });
         return next;
       });
       notifyCacheChange();
     },
-    [columns, overrideCacheKey]
+    [availableColumns, overrideCacheKey]
   );
 
   const resetToDefault = useCallback(() => {
-    overridesCache.delete(overrideCacheKey);
-    setOverrides({});
-    setDraft(mergeVisibility(columns, {}, programFilter, {}));
+    const defaults = Object.fromEntries(availableColumns.map((column) => [
+      column.key, getEffectiveDefaultVisible(column, programFilter),
+    ]));
+    overridesCache.set(overrideCacheKey, defaults);
+    setOverrides(defaults);
+    setDraft(mergeVisibility(columns, {}, programFilter, defaults));
     notifyCacheChange();
-  }, [columns, overrideCacheKey, programFilter]);
+  }, [availableColumns, columns, overrideCacheKey, programFilter]);
 
   const save = useCallback(async (): Promise<boolean> => {
-    const delta = computeDelta(columns, draft);
+    const delta = { ...(cache.get(scope) ?? saved) };
+    for (const column of availableColumns) delete delta[column.key];
+    Object.assign(delta, computeDelta(availableColumns, draft));
     try {
       setSaving(true);
       await preferencesApi.save(scope, delta);
@@ -178,7 +190,7 @@ export const useColumnVisibility = (
     } finally {
       setSaving(false);
     }
-  }, [columns, draft, overrideCacheKey, scope, toast]);
+  }, [availableColumns, draft, overrideCacheKey, saved, scope, toast]);
 
   return {
     loading,
@@ -186,7 +198,7 @@ export const useColumnVisibility = (
     visible,
     draft,
     dirty,
-    columns,
+    columns: availableColumns,
     setDraftValue,
     setAll,
     resetToDefault,

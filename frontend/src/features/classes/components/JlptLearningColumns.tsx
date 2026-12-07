@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { isAxiosError } from 'axios';
 import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Button } from '../../../components/ui/Button';
@@ -14,7 +15,10 @@ export const JLPT_LEARNING_FIELDS: { field: JlptLearningRecordField; label: stri
   { field: 'test_correct_answers', label: 'Điểm kiểm tra', hint: 'Bài kiểm tra' },
 ];
 
-type Entry = { status: 'loading' | 'ready' | 'error'; rows: JlptLearningRecordRow[] };
+type Entry = {
+  status: 'loading' | 'ready' | 'error' | 'class-program-mismatch';
+  rows: JlptLearningRecordRow[];
+};
 type Store = {
   entries: Map<string, Entry>;
   load: (classId: number, sessionId: number, retry?: boolean) => Promise<void>;
@@ -38,8 +42,10 @@ export const JlptLearningProvider: React.FC<React.PropsWithChildren> = ({ childr
     try {
       const rows = await jlptLearningRecordsApi.list(classId, sessionId);
       entries.set(key, { status: 'ready', rows });
-    } catch {
-      entries.set(key, { status: 'error', rows: [] });
+    } catch (error) {
+      // The records endpoint returns 409 when the class is not assigned to JLPT.
+      const programMismatch = isAxiosError(error) && error.response?.status === 409;
+      entries.set(key, { status: programMismatch ? 'class-program-mismatch' : 'error', rows: [] });
     }
     notify();
   }, [entries, notify]);
@@ -103,8 +109,24 @@ const LearningControl: React.FC<{
       setFeedback('Lưu thất bại. Vui lòng nhập lại.');
     } finally { savingRef.current = false; setSaving(false); }
   };
-  if (entry?.status === 'error') return <Button id={`${id}-retry`} title="Không tải được nhật ký. Nhấn để thử lại." variant="ghost" size="sm" onClick={() => void store.load(classId, session.id, true)}>Tải lại</Button>;
-  const helper = entry?.status !== 'ready' ? 'Đang tải…' : absent ? 'GV đánh dấu vắng' : !row ? 'Chưa đủ điều kiện nhập trong ca này' : readonly ? 'Chỉ xem' : feedback;
+  const showLoadFeedback = field === 'preparation_rating';
+  let helper = feedback;
+  if (entry?.status === 'class-program-mismatch') {
+    helper = showLoadFeedback ? 'Lớp đang được gán Kaiwa' : '';
+  } else if (entry?.status === 'error') {
+    helper = showLoadFeedback ? 'Không tải được nhật ký' : '';
+  } else if (entry?.status !== 'ready') {
+    helper = showLoadFeedback ? 'Đang tải…' : '';
+  } else if (session.status === 'CANCELLED') {
+    helper = 'Ca đã hủy';
+  } else if (absent) {
+    helper = 'GV đánh dấu vắng';
+  } else if (!row) {
+    helper = 'Chưa đủ điều kiện nhập trong ca này';
+  } else if (readonly) {
+    helper = 'Chỉ xem';
+  }
+  const isError = entry?.status === 'error' || entry?.status === 'class-program-mismatch' || /thất bại|không âm/.test(feedback);
   return <div className="jlpt-learning-control" title={absent ? 'Khóa nhập khi giáo viên đánh dấu vắng; dữ liệu cũ được giữ nguyên.' : undefined}>
     {field === 'test_correct_answers' ? <Input id={id} aria-label={label} type="number" min={0} step={1}
       disabled={locked || saving} value={draft} onChange={e => { setDraft(e.target.value); setFeedback(''); }}
@@ -114,7 +136,12 @@ const LearningControl: React.FC<{
         options={field === 'homework_completed'
           ? [{ value: '', label: '—' }, { value: 'true', label: 'Có' }, { value: 'false', label: 'Không' }]
           : [{ value: '', label: '—' }, { value: 'A', label: 'A · Tốt' }, { value: 'B', label: 'B · Đạt' }, { value: 'C', label: 'C · Cần cải thiện' }]} />}
-    {helper && <span role="status" className={`jlpt-learning-feedback ${feedback.includes('thất bại') || feedback.includes('không âm') ? 'jlpt-learning-error' : ''}`}>{helper}</span>}
+    {helper && <span role="status" className={`jlpt-learning-feedback ${isError ? 'jlpt-learning-error' : ''}`}>{helper}</span>}
+    {showLoadFeedback && entry?.status === 'error' && (
+      <Button id={`${id}-retry`} type="button" variant="ghost" size="sm" onClick={() => void store.load(classId, session.id, true)}>
+        Tải lại
+      </Button>
+    )}
   </div>;
 };
 

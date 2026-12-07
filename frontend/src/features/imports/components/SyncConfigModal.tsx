@@ -770,10 +770,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   {flowType === 'TEACHER_ATTENDANCE' && (
                     <p className="text-xs text-text-secondary">Đọc thêm tab {sourceTabs[1]} để lấy danh sách học viên nếu có.</p>
                   )}
-                  {isJlptStudentMaster && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–X.</p>}
+                  {isJlptStudentMaster && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–Y ở mẫu có Mã GV, A–X ở mẫu cũ.</p>}
                   {isStudentMaster && programType === 'KAIWA' && <p className="text-xs text-text-secondary">Tab dữ liệu đọc cột A–X và AE–AH.</p>}
                   {isKaiwaCare && <p className="text-xs text-text-secondary">Tab 1.Chăm sóc khớp theo ID ở cột A và đọc nội dung chăm sóc từ AI, AK–BD, BF, BH.</p>}
-                  {flowType === 'JLPT_CARE' && <p className="text-xs text-text-secondary">Cột Y–AZ dùng để cập nhật chăm sóc. Các cột định danh trong A–X dùng để khớp ghi danh.</p>}
+                  {flowType === 'JLPT_CARE' && <p className="text-xs text-text-secondary">Cột Z–BE cập nhật chăm sóc ở mẫu có Mã GV. Mẫu cũ đọc Y–AZ. Cột hồ sơ đầu tab dùng để khớp ghi danh.</p>}
                 </>
               )}
             </fieldset>

@@ -66,6 +66,8 @@ Nhóm Lớp Đa kênh chỉ liệt kê nhóm Zalo/LINE có liên kết GROUP đ�
     - Mọi số dương trong Excel chỉ được chuẩn hóa thành `ATTENDED`; không lưu giá trị số.
 34. **Đối soát hai nguồn (2026-10-10):** CSKH phụ trách được phân xử trong scope; ADMIN/MANAGE được phân xử mọi trường hợp. Phân xử bắt buộc có lý do. Dữ liệu pending/conflict không được tác động số buổi hoặc automation.
 35. **Chuẩn hóa Gói học (2026-11-17):** Kaiwa `Gói học` và JLPT `Gói SP` cùng dùng `Enrollment.package_id -> Package`; JLPT `Mã khóa học` lưu riêng tại `Enrollment.course_code`. `Enrollment.level` không còn là nơi ghi Gói SP cho dữ liệu mới.
+    - Bảng và form Web hiển thị cùng nhãn **Gói học** cho `Tổng!K` và `Data JLPT_Inhouse!J`.
+    - **Trạng thái HV** hiển thị `Tổng!D` hoặc `Data JLPT_Inhouse!C`. **Trạng thái** hiển thị `Tổng!V` hoặc `Data JLPT_Inhouse!O`. Bộ lọc và báo cáo dùng `Data JLPT_Inhouse!S` hiển thị nhãn **Trạng thái ghi danh**.
 36. **Không gian Giáo viên (2026-11-17):** Tài khoản chỉ có role `TEACHER` dùng sidebar riêng gồm Dashboard; nhóm Giảng dạy (Điểm danh, Lịch dạy, Việc cần xử lý, Học viên của tôi); nhóm Cá nhân (Thông báo, Hồ sơ giáo viên). Tài khoản đa vai trò giữ sidebar đầy đủ. Hồ sơ cá nhân cho phép giáo viên tự sửa `phone` và `email`; mã, tên, loại và trạng thái do Admin/Manage quản lý.
 37. **Lưu trữ mềm Student (2026-11-20):** Chỉ `ADMIN` được xóa học viên khỏi sản phẩm. Thao tác đặt `Student.deleted_at/deleted_by_id`, giữ nguyên toàn bộ Enrollment, lớp, điểm danh, chăm sóc và lịch sử nhắn tin trong DB; học viên đã lưu trữ bị loại khỏi UI, dashboard, import match, liên kết Zalo/LINE và automation mới. UI bắt buộc xác nhận trước khi thực hiện.
 38. **Riêng tư lịch sử điểm danh Giáo viên (2026-11-23):** Tài khoản thuần `TEACHER` chỉ nhận và hiển thị `teacher_status`, bài học, ghi chú GV và `cs_note`; backend không trả trạng thái CSKH, kết quả final/reconciliation hay admin resolution. Lịch sử là chỉ đọc; mọi thao tác ghi nằm ở `Nhập điểm danh`. Tài khoản đa vai trò tiếp tục theo union-role và giữ giao diện/response đặc quyền.
@@ -87,7 +89,7 @@ User xác nhận giữ đúng plan: đồng bộ các mục hợp lệ đã ch�
 
 ## Phạm vi nguồn đồng bộ học viên và chăm sóc — 2026-12-01
 
-- Dữ liệu học viên JLPT lấy cột `A:X` của `Data JLPT_Inhouse` và tra số buổi theo mã khóa trong `Setting`. Nội dung chăm sóc JLPT là luồng riêng lấy `Y:AZ`, dùng cột định danh để khớp ghi danh JLPT hiện có. Chăm sóc Kaiwa giữ nguồn `1.Chăm sóc` theo xác nhận của người dùng.
+- Dữ liệu học viên JLPT lấy `Data JLPT_Inhouse!A:Y` ở mẫu có Mã GV tại W và `A:X` ở mẫu cũ, rồi tra số buổi theo mã khóa trong `Setting`. Luồng Nội dung chăm sóc JLPT đọc `Z:BE` ở mẫu mới hoặc `Y:AZ` ở mẫu cũ, dùng cột định danh để khớp ghi danh hiện có. Chăm sóc Kaiwa lấy nguồn `1.Chăm sóc`.
 - Chỉ hai nguồn tổng học viên JLPT/Kaiwa có link Google Sheets mới được bật chạy theo lịch. Các nguồn khác, gồm NKHT, chạy thủ công.
 
 ## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03

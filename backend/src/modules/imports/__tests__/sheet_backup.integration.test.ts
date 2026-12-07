@@ -895,6 +895,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(profileRow!, 24)).toBe('Lớp Backup Program Test CVHT99'); // X (24): Tên lớp
     expect(cellText(profileRow!, 25)).toBe('Trao đổi định kỳ JLPT'); // Y (25): Tóm tắt trao đổi
     expect(cellText(profileRow!, 26)).toBe('Gọi lại thứ 6'); // Z (26): Lịch hẹn tái chăm
+    expect(cellText(profileRow!, 29)).toBe('Đỗ N4'); // AC: Tình trạng thi thật từ metadata cũ
     expect(cellText(profileRow!, 30)).toBe('Cần ôn kỹ phần Choukai'); // AD (30): Điểm nóng
 
     // CareLog milestones on `Data JLPT_Inhouse` (cols 31..36 -> AE..AJ)

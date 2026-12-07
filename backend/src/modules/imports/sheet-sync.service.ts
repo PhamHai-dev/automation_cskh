@@ -51,6 +51,7 @@ import {
   studentMasterIdentityError,
   studentMasterKey,
 } from './student-master-sync';
+import { getStudentSyncPreviewSource } from './student-sync-preview-source';
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
 import type { AuthUser } from '../../middlewares/auth.middleware';
 import { resolveActivityDateRange, vietnamTodayBounds } from '../activity-logs/activity-time';
@@ -94,6 +95,7 @@ export interface SheetSyncFieldDiff {
   before: any;
   after: any;
   sourceValue?: unknown;
+  sourceCell?: { sheet: string; address: string; header: string };
 }
 
 export interface SheetSyncPreviewItem {
@@ -2288,7 +2290,14 @@ export class SheetSyncService {
     const pendingReviewCount = session.items.filter((i) => i.previewStatus === 'PENDING_REVIEW').length;
     const invalidCount = session.items.filter((i) => i.action === 'INVALID').length;
 
-    // Strip internal _payload before returning to HTTP response and include FE-friendly field aliases
+    const previewSheet = workbook.getWorksheet(session.sheetName);
+    const previewLayout = flowType === 'JLPT_CARE' ? 'JLPT_CARE'
+      : flowType !== 'STUDENT_MASTER' ? undefined
+      : programType === 'KAIWA' && session.sheetName?.trim() === '1.Chăm sóc' ? 'KAIWA_CARE'
+      : programType;
+    const previewHeaderRow = config.header_row || (previewLayout === 'KAIWA_CARE' ? 3 : 2);
+
+    // Strip internal _payload before returning to HTTP response and include FE-friendly field aliases.
     const publicItems = session.items.map(({ _payload, ...rest }) => ({
       ...rest,
       fullName: rest.studentName,
@@ -2299,6 +2308,9 @@ export class SheetSyncService {
         ...fd,
         fieldLabel: fd.label,
         sourceValue: fd.sourceValue === undefined ? fd.after : fd.sourceValue,
+        ...(previewLayout && getStudentSyncPreviewSource(
+          previewSheet, previewHeaderRow, rest.rowNumber, previewLayout, fd.field,
+        )),
       })),
     }));
 
@@ -2453,7 +2465,15 @@ export class SheetSyncService {
         include: {
           package: true,
           cs: { select: { id: true, code: true, staff_code: true, name: true } },
-          enrollment_classes: { include: { class: { select: LEGACY_CLASS_SCALAR_SELECT } } },
+          enrollment_classes: { include: { class: { select: {
+            ...LEGACY_CLASS_SCALAR_SELECT,
+            class_teachers: {
+              where: { active: true, role: 'MAIN' },
+              orderBy: { id: 'desc' },
+              take: 1,
+              select: { teacher: { select: { code: true } } },
+            },
+          } } } },
           care_logs: true,
         },
       }),
@@ -2779,11 +2799,20 @@ export class SheetSyncService {
           defaultSelected: true,
           summaryText: `Thêm ghi danh ${existingStudent?.full_name || row.fullName} (${row.externalId}) - Gói ${row.packageCode}${row.classCode ? ` - Lớp ${row.classCode}` : ''}`,
           fieldDiffs: [
-            ...(!studentLocked ? [{ field: 'full_name', label: 'Họ tên HV', before: existingStudent?.full_name ?? null, after: row.fullName }] : []),
+            ...(!studentLocked ? [{ field: 'full_name', label: 'Họ và tên', before: existingStudent?.full_name ?? null, after: row.fullName }] : []),
             { field: 'package_code', label: 'Gói học', before: null, after: row.packageCode },
-            ...(row.paidAt ? [{ field: 'paid_at', label: 'Ngày đóng phí', before: null, after: row.paidAt }] : []),
-            { field: 'status', label: 'Trạng thái', before: null, after: ENROLLMENT_STATUS_VN_MAP[row.status] },
-            ...(row.classCode ? [{ field: 'class_code', label: 'Lớp học', before: null, after: row.classCode }] : []),
+            ...(row.paidAt ? [{ field: 'paid_at', label: 'Ngày nộp học phí', before: null, after: row.paidAt }] : []),
+            ...(row.studentSourceStatus ? [{ field: 'student_source_status', label: 'Trạng thái HV', before: null, after: row.studentSourceStatus }] : []),
+            ...(row.activeState ? [{ field: 'active_state', label: 'Trạng thái', before: null, after: row.activeState }] : []),
+            { field: 'status', label: row.programType === 'JLPT' ? 'Trạng thái ghi danh' : 'Trạng thái', before: null, after: ENROLLMENT_STATUS_VN_MAP[row.status] },
+            ...(row.courseCode ? [{ field: 'course_code', label: 'Mã khóa học', before: null, after: row.courseCode }] : []),
+            ...(row.programMetadata.tuition_fee != null ? [{ field: 'tuition_fee', label: 'Học phí thực nộp', before: null, after: row.programMetadata.tuition_fee }] : []),
+            ...(row.courseContent ? [{ field: 'course_content', label: 'Nội dung khóa', before: null, after: row.courseContent }] : []),
+            ...(row.courseTeacherType ? [{ field: 'course_teacher_type', label: 'Loại giáo viên', before: null, after: row.courseTeacherType }] : []),
+            ...(row.level ? [{ field: 'level', label: 'Trình độ', before: null, after: row.level }] : []),
+            ...(row.classCode ? [{ field: 'class_code', label: row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', before: null, after: row.classCode }] : []),
+            ...(row.programType === 'JLPT' && row.className ? [{ field: 'class_name', label: 'Tên lớp', before: null, after: row.className }] : []),
+            ...(row.teacherCode ? [{ field: 'teacher_code', label: 'Mã giáo viên', before: null, after: row.teacherCode }] : []),
             ...(row.cvhtCode ? [{ field: 'cvht_code', label: 'CVHT', before: null, after: row.cvhtCode }] : []),
           ],
           warnings: rowWarnings,
@@ -2801,31 +2830,39 @@ export class SheetSyncService {
         };
 
         if (existingStudent && !studentLocked) {
-          addDiff('full_name', 'Họ tên HV', existingStudent.full_name, row.fullName);
+          addDiff('full_name', 'Họ và tên', existingStudent.full_name, row.fullName);
           addDiff('phone', 'Số điện thoại', existingStudent.phone, row.phone);
           addDiff('email', 'Email', existingStudent.email, row.email);
         }
         addDiff(
           'status',
-          'Trạng thái học',
+          row.programType === 'JLPT' ? 'Trạng thái ghi danh' : 'Trạng thái',
           ENROLLMENT_STATUS_VN_MAP[existingEnrollment.status] || existingEnrollment.status,
           ENROLLMENT_STATUS_VN_MAP[row.status] || row.status
         );
         addDiff('total_sessions', 'Tổng số buổi', existingEnrollment.total_sessions, row.totalSessions);
         addDiff('package_code', 'Gói học', existingEnrollment.package?.code, row.packageCode);
-        addDiff('paid_at', 'Ngày đóng phí', existingEnrollment.paid_at?.toISOString().slice(0, 10), row.paidAt);
+        addDiff('paid_at', 'Ngày nộp học phí', existingEnrollment.paid_at?.toISOString().slice(0, 10), row.paidAt);
+        addDiff('student_source_status', 'Trạng thái HV', existingEnrollment.student_source_status, row.studentSourceStatus);
         if (row.programType === 'JLPT') {
           addDiff('course_code', 'Mã khóa học', existingEnrollment.course_code, row.courseCode);
+          const metadata = existingEnrollment.program_metadata as Record<string, unknown> | null;
+          addDiff('tuition_fee', 'Học phí thực nộp', metadata?.tuition_fee, row.programMetadata.tuition_fee);
+        } else {
+          addDiff('course_content', 'Nội dung khóa', existingEnrollment.course_content, row.courseContent);
+          addDiff('course_teacher_type', 'Loại giáo viên', existingEnrollment.course_teacher_type, row.courseTeacherType);
+          addDiff('level', 'Trình độ', existingEnrollment.level, row.level);
         }
         if (!row.isKaiwaMasterOnly && row.totalAttended !== null) {
           addDiff('total_attended', 'Tổng số buổi đã học', (existingEnrollment as any).total_attended, row.totalAttended);
         }
-        if (row.remainingSessions !== null) {
-          addDiff('external_remaining_sessions', 'Số buổi còn lại', existingEnrollment.external_remaining_sessions, row.remainingSessions);
-        }
         const existingClsCode = existingEnrollment.enrollment_classes?.[0]?.class?.class_code || null;
         if (row.classCode && row.classCode !== existingClsCode) {
-          addDiff('class_code', 'Mã lớp', existingClsCode, row.classCode);
+          addDiff('class_code', row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', existingClsCode, row.classCode);
+        }
+        if (row.teacherCode) {
+          const classTeacher = existingEnrollment.enrollment_classes?.[0]?.class?.class_teachers?.[0];
+          addDiff('teacher_code', 'Mã giáo viên', classTeacher?.teacher?.code, row.teacherCode);
         }
         const existingMeta = (existingEnrollment.program_metadata || {}) as Record<string, any>;
         const targetCsId =
@@ -2845,7 +2882,7 @@ export class SheetSyncService {
           addDiff('cvht_code', 'CVHT', prevCvhtLabel, row.cvhtCode);
         }
         if (row.activeState && existingMeta.active_state !== row.activeState) {
-          addDiff('active_state', 'Tình trạng Active', existingMeta.active_state || null, row.activeState);
+          addDiff('active_state', 'Trạng thái', existingMeta.active_state || null, row.activeState);
         }
         if (row.programType !== 'JLPT' && !row.isKaiwaMasterOnly) {
           addDiff('exchange_info', 'Thông tin trao đổi', existingEnrollment.exchange_info, row.exchangeInfo);
@@ -4707,10 +4744,10 @@ export class SheetSyncService {
       }
 
       if (row.teacherName || row.teacherCode) {
-        const tCodeRaw = (row.teacherCode || row.teacherName || '').trim().slice(0, 60);
+        const tCodeRaw = (row.teacherCode || (row.programType === 'JLPT' ? '' : row.teacherName) || '').trim().slice(0, 60);
         const tNameRaw = (row.teacherName || row.teacherCode || '').trim();
-        if (tCodeRaw) {
-          const teacher = await tx.teacher.upsert({
+        const teacher = tCodeRaw
+          ? await tx.teacher.upsert({
             where: { code: tCodeRaw },
             update: {},
             create: {
@@ -4718,17 +4755,20 @@ export class SheetSyncService {
               name: tNameRaw || tCodeRaw,
               active: true,
             },
+          })
+          // A legacy JLPT sheet can supply a name or an existing code in V.
+          : await tx.teacher.findUnique({ where: { code: tNameRaw } }) ||
+            await tx.teacher.findMany({ where: { name: tNameRaw }, take: 2 }).then(matches =>
+              matches.length === 1 ? matches[0] : null);
+        if (teacher && !cls.class_teachers.some((ct) => ct.teacher_id === teacher.id)) {
+          await tx.classTeacher.create({
+            data: {
+              class_id: cls.id,
+              teacher_id: teacher.id,
+              role: 'MAIN',
+              active: true,
+            },
           });
-          if (!cls.class_teachers.some((ct) => ct.teacher_id === teacher.id)) {
-            await tx.classTeacher.create({
-              data: {
-                class_id: cls.id,
-                teacher_id: teacher.id,
-                role: 'MAIN',
-                active: true,
-              },
-            });
-          }
         }
       }
 

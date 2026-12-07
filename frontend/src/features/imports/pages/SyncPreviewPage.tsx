@@ -336,7 +336,7 @@ export const SyncPreviewPage: React.FC = () => {
                 <span>
                   Bộ lọc đang áp dụng:{' '}
                   {flowType === 'JLPT_CARE' ? (
-                    <strong className="text-text-primary">Cập nhật chăm sóc Y–AZ cho ghi danh JLPT đã có</strong>
+                    <strong className="text-text-primary">Cập nhật chăm sóc cho ghi danh JLPT đã có</strong>
                   ) : cfg.code === 'KAIWA_CARE' ||
                   (cfg.sheet_name || '').trim() === '1.Chăm sóc' ? (
                     <strong className="text-text-primary">

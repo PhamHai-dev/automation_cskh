@@ -143,6 +143,7 @@ Không viết button trực tiếp bằng class Tailwind lặp lại nếu `Butt
 
 - Button `sm` 32px, `md` 40px, `lg` 44px; nút chỉ icon lần lượt 28/32/40px theo `icon-xs/icon-sm/icon`. Input/Select mặc định 40px, bộ lọc inbox được phép 32–36px như quy ước chuyên biệt. Hàng action dùng flex-wrap, không co chữ/icon để ép vừa một hàng; PageHeader tự chuyển hàng khi thiếu chỗ.
 - Icon chức năng dùng **Lucide**, nét mặc định 2, 16px ở button/form/tab, 20px ở điều hướng, 24px trở lên cho trạng thái rỗng/khối lớn. Icon không flex-shrink. Emoji chỉ dành cho nội dung tin nhắn/cảm xúc, không làm icon chức năng. Logo nhà cung cấp dùng catalog `BrandIcons.tsx`, giữ màu thương hiệu.
+- Thao tác chỉnh sửa dùng `EditIcon` với Lucide Pencil và màu xanh `text-primary`.
 - Màu nền/chữ/viền trung tính dùng `surface`, `text-*`, `border-*`; trạng thái dùng token semantic và Badge chung. Màu Zalo/LINE và nền mô phỏng riêng dùng token `zalo`, `line`, `zalo-preview`, `line-preview`. Không thay màu nội dung rich text, nhóm trạng thái điểm danh hoặc palette biểu đồ đã có ý nghĩa nghiệp vụ.
 - Token màu có kênh RGB trong `tokens.css`; Tailwind dùng `rgb(var(--color-*-rgb) / <alpha-value>)` để các lớp `/20`, `/50`, `/95` được sinh CSS và hiển thị đúng. `text-muted` dùng slate-500 để đọc rõ chữ nhỏ. Radius 8/12/16px và shadow-xs/soft tập trung ở theme.
 - Label trùng tên vẫn phải có ID khác nhau; Input/Select/Textarea dùng `useId`, liên kết label/feedback và `aria-invalid` khi lỗi. Không đổi dữ liệu hoặc field nghiệp vụ chỉ để căn giao diện.
@@ -474,7 +475,7 @@ Mỗi page/data feature phải xử lý khi phù hợp:
 
 ## Trang quản trị dữ liệu — cập nhật 2026-11-10
 
-- Đồng bộ/Sao lưu dùng header xanh nhạt và bốn KPI pastel có icon; sidebar/submenu là điều hướng chính, không lặp tab ngang trong nội dung.
+- Đồng bộ/Sao lưu dùng header xanh nhạt và sidebar/submenu làm điều hướng chính. Danh sách nguồn hiển thị phân loại, bộ lọc và bảng nguồn.
 - Màu luồng tập trung trong `data-management.css`, dùng ở badge/icon/trạng thái chọn; không dùng viền dọc màu hoặc phủ màu toàn dòng.
 - Bảng nguồn là bảng phẳng: đưa Kết nối/Nơi lưu và Phạm vi thành cột riêng, không dùng dòng dropdown. Cột Tự động chỉ hiển thị công tắc; diễn giải lịch chạy đặt trong tooltip.
 - Dùng `DataGroups`, `DataFilters`, `DataRowMenu` trong feature imports, không tạo primitive UI mới thay Button/PageHeader.

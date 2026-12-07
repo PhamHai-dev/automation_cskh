@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import { CareGroupRulesButton } from '../components/CareGroupRulesDialog';
@@ -33,7 +34,6 @@ import {
   Users,
   Unlink2,
   Plus,
-  Pencil,
   Trash2,
   Loader2,
   User,
@@ -984,7 +984,7 @@ export const OmnichannelStudentLinksPage: React.FC<{ initialTab?: string }> = ({
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface hover:bg-surface-muted text-text-secondary hover:text-text-primary text-[11px] font-medium transition-colors"
                                 title="Đổi nhóm hoặc tài khoản Zalo liên kết"
                               >
-                                <Pencil className="w-3 h-3" />
+                                <EditIcon className="w-3 h-3" />
                                 Đổi
                               </button>
 
@@ -1049,7 +1049,7 @@ export const OmnichannelStudentLinksPage: React.FC<{ initialTab?: string }> = ({
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-border bg-surface hover:bg-surface-muted text-text-secondary hover:text-text-primary text-[11px] font-medium transition-colors"
                                 title="Đổi nhóm hoặc tài khoản LINE liên kết"
                               >
-                                <Pencil className="w-3 h-3" />
+                                <EditIcon className="w-3 h-3" />
                                 Đổi
                               </button>
 

@@ -142,3 +142,7 @@
 - [x] Danh sách lớp lọc trước phân trang theo `Class.program_type` trong phạm vi quyền hiện có.
 - [x] API danh sách và chi tiết trả `Class.program_type` để trang Điểm danh của giáo viên hiển thị đúng lớp đã phân công.
 - [x] Danh sách ghi danh trả mã ca cho từng bản ghi điểm danh để chế độ Theo học viên hiển thị đúng lượt chấm CVHT.
+
+## Thao tác chỉnh sửa lớp — 2026-12-07
+
+- [x] Bỏ nút Phân công GV khỏi các dòng và thanh thao tác của bảng. ADMIN/MANAGE quản lý giáo viên từ tab Giáo viên trong hộp Chỉnh sửa lớp theo quyền hiện có.

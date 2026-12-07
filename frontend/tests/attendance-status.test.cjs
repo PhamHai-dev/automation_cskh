@@ -18,7 +18,23 @@ const monthlyJs = ts.transpileModule(read('AttendanceCellBadge.tsx'), {
   compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
 }).outputText;
 new Function('require', 'module', 'exports', monthlyJs)(require, monthly, monthly.exports);
-const { MonthlyAttendanceCell, AttendanceMatrixLegendBar } = monthly.exports;
+const { AttendanceSideStatus, MonthlyAttendanceCell, AttendanceMatrixLegendBar } = monthly.exports;
+
+test('quick read-only attendance shows only the selected side, with a dash for an empty status', () => {
+  const sessions = [{ id: 101 }, { id: 102 }];
+  const status = { 101: { teacher_status: 'ATTENDED', cs_status: 'ABSENT_APPROVED_A' } };
+  const render = side => renderToStaticMarkup(React.createElement(AttendanceSideStatus, {
+    sessions, readStatus: session => status[session.id]?.[side],
+  }));
+  const teacher = render('teacher_status');
+  const care = render('cs_status');
+  assert.match(teacher, /Ca 1.*1 · Có mặt.*Ca 2.*—/);
+  assert.doesNotMatch(teacher, /Nghỉ phép|Chưa chấm|button/);
+  assert.match(care, /Ca 1.*A · Nghỉ phép.*Ca 2.*—/);
+  assert.doesNotMatch(care, /Có mặt|Chưa chấm|button/);
+  const empty = renderToStaticMarkup(React.createElement(AttendanceSideStatus, { sessions: [], readStatus: () => null }));
+  assert.match(empty, />—</);
+});
 function selectors(props) {
   const found = [];
   function visit(node) {

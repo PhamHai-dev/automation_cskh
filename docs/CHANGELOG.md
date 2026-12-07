@@ -1,5 +1,36 @@
 # Project Changelog
 
+## 2026-12-07 — Mẫu nguồn tổng JLPT có Mã GV
+
+- Đọc Mã GV ở W, Mã lớp ở X, Tên lớp ở Y và nội dung chăm sóc ở Z–BE. Preview và sao lưu xác định vị trí theo tiêu đề mẫu, hỗ trợ bố cục JLPT cũ.
+- Hồ sơ JLPT hiển thị Mã giáo viên. Báo cáo HV JLPT hỗ trợ kiểm tra lần 8–11.
+
+## 2026-12-07 — Cột Học viên và Báo cáo HV
+
+- Dùng bộ cột Kaiwa và JLPT theo nguồn, với nhãn chung **Gói học**, **Trạng thái HV** và **Trạng thái**. Hiển thị riêng các trạng thái ghi danh trong bộ lọc và báo cáo JLPT.
+- Mở đúng ghi danh từ danh sách báo cáo. Hiển thị địa chỉ ô, tên cột Sheet và trường Web trong Preview hồ sơ và chăm sóc.
+- Đồng nhất ánh xạ AC **Tình trạng thi thật** và AZ **Tình trạng thi** giữa Báo cáo HV JLPT và sao lưu.
+
+## 2026-12-07 — Chương trình và trình độ giảng dạy
+
+- Danh sách, form quản lý và hồ sơ cá nhân hiển thị chương trình và trình độ giảng dạy. Admin/Manage chỉnh sửa qua form hiện có.
+- Nhập 112 giáo viên đang dạy vào QA theo mã giáo viên.
+
+## 2026-12-07 — Nút chỉnh sửa và quản lý giáo viên
+
+- Bảng Điểm danh & Lớp học đưa quản lý giáo viên vào tab Giáo viên trong hộp Chỉnh sửa lớp.
+- Các nút và menu chỉnh sửa dùng chung biểu tượng Pencil màu xanh.
+
+## 2026-12-07 — Rút gọn danh sách nguồn
+
+- Bỏ bốn thẻ thống kê đầu trang Danh sách nguồn của Đồng bộ và Sao lưu.
+- Mục Cấu hình và kết nối của Sao lưu chỉ hiển thị cấu hình Google Service Account. Thẻ Ánh xạ cột nằm trong Cấu hình hệ thống.
+
+## 2026-12-07 — Rút gọn cột điểm danh và giải thích ô nhập JLPT
+
+- Hai cột Điểm danh GV và Điểm danh CSKH đọc trạng thái của từng bên theo ca. Bài học và ghi chú xem trong chi tiết ca.
+- Hiển thị ô nhập nhật ký cùng trạng thái tải. Lỗi phân loại lớp có thông báo riêng, lỗi tải còn lại có nút thử lại ở cột Chuẩn bị bài.
+
 ## 2026-12-04 — Duyệt chuyên cần JLPT từ file giáo viên
 
 - `X` có ghi chú và mọi `0.5X` hiện ở mục **Chờ duyệt**. `X` trống ghi chú ghi C. Dấu trạng thái kỹ thuật chỉ dùng để khôi phục trạng thái từ bản sao lưu đã xác minh.

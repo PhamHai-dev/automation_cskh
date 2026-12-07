@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -21,13 +22,10 @@ import { useToast } from '../../../components/ui/Toast';
 import { isValidGoogleSheetUrl, SyncConfigModal } from './SyncConfigModal';
 import { BulkPasteLinksModal } from './BulkPasteLinksModal';
 import {
-  AlertTriangle,
   CalendarCheck,
-  CheckCircle2,
   ClipboardCheck,
   ClipboardPaste,
   Copy,
-  Database,
   Download,
   ExternalLink,
   Eye,
@@ -38,9 +36,7 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Settings,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -105,7 +101,7 @@ const renderColumnScopeBadge = (cfg: GoogleSheetSyncConfig): React.ReactNode => 
   const flow = resolveFlowType(cfg);
 
   if (flow === 'JLPT_CARE' || (flow === 'STUDENT_MASTER' && cfg.program_type === 'JLPT')) {
-    return <span className="text-xs text-text-secondary">{flow === 'JLPT_CARE' ? 'Cột Y–AZ' : 'Cột A–X'}</span>;
+    return <span className="text-xs text-text-secondary">{flow === 'JLPT_CARE' ? 'Cột Z–BE (mẫu cũ Y–AZ)' : 'Cột A–Y (mẫu cũ A–X)'}</span>;
   }
 
   if (flow === 'STUDENT_MASTER' && getSyncSourceCategory(cfg, flow) === 'CARE') {
@@ -1088,12 +1084,6 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       {/* C. SUB-TAB 1: DANH SÁCH NGUỒN ĐỒNG BỘ */}
       {activeSubTab === 'configs' && (
         <div className="space-y-4">
-          <div className="data-summary" aria-label="Tổng quan nguồn đồng bộ">
-            <span className="data-summary-card is-total"><i><Database /></i><span>Tổng nguồn<strong>{configs.length}</strong></span></span>
-            <span className="data-summary-card is-auto"><i><Sparkles /></i><span>Tự động bật<strong>{configs.filter(c => canAutoSync(c) && c.enabled).length}</strong></span></span>
-            <span className="data-summary-card is-success"><i><CheckCircle2 /></i><span>Thành công<strong>{configs.filter(c => ['SUCCESS', 'COMPLETED'].includes(c.last_status || '')).length}</strong></span></span>
-            <span className="data-summary-card is-warning"><i><AlertTriangle /></i><span>Lỗi / Cảnh báo<strong>{configs.filter(c => ['FAILED', 'PARTIAL_FAILED'].includes(c.last_status || '')).length}</strong></span></span>
-          </div>
           <DataGroups label="Lọc theo phân loại" value={activeCategory} onChange={setCategoryFilter}
             items={visibleCategories.map(value => ({
               value,
@@ -1308,7 +1298,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                             </div>
                           </td>
                             <td data-align="center" data-wrap="nowrap" data-cell-layout="custom"><div className="data-row-actions">{(flowType !== 'JLPT_LEARNING_LOG' || isAdmin) && <Button size="sm" variant="outline" onClick={() => navigate(`/data-sync/preview/${encodeURIComponent(cfg.code)}`)} leftIcon={<Eye className="w-4 h-4" />}>Đồng bộ ngay</Button>}<DataRowMenu label={cfg.name} actions={[
-    ...(canManageSync && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? [{ label: 'Cấu hình', icon: <Settings className="w-4 h-4" />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } }] : []),
+    ...(canManageSync && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? [{ label: 'Cấu hình', icon: <EditIcon />, onClick: () => { setEditingConfig(cfg); setConfigModalOpen(true); } }] : []),
     { label: 'Xem lịch sử', icon: <History className="w-4 h-4" />, onClick: () => openSourceHistory(cfg.code) },
     ...(!isSystemMaster && (flowType !== 'JLPT_LEARNING_LOG' || isAdmin) ? [{ label: 'Xóa nguồn', icon: <Trash2 className="w-4 h-4" />, danger: true, onClick: () => { void handleDeleteConfig(cfg); } }] : []),
   ]} /></div></td>

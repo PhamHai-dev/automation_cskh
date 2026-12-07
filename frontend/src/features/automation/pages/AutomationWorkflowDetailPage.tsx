@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { automationApi } from '../api/automation.api';
@@ -31,7 +32,6 @@ import {
   Plus,
   Mail,
   Trash2,
-  Pencil,
   ArrowLeft,
   Zap,
   Users,
@@ -725,7 +725,7 @@ export const AutomationWorkflowDetailPage: React.FC = () => {
                               onClick={() => openEditStep(step)}
                               title="Sửa cụm trigger"
                             >
-                              <Pencil className="w-3.5 h-3.5 text-text-muted hover:text-primary" />
+                              <EditIcon className="w-3.5 h-3.5" />
                             </Button>
                             <Button
                               variant="ghost"

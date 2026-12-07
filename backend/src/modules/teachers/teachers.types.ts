@@ -1,9 +1,13 @@
+import type { TeacherTeachingProgram } from '@prisma/client';
+
 export interface CreateTeacherDTO {
   code?: string;
   name: string;
   phone?: string;
   email?: string;
   teacher_type?: 'VIETNAMESE' | 'JAPANESE' | 'OTHER';
+  teaching_program?: TeacherTeachingProgram | null;
+  teaching_level?: string | null;
   active?: boolean;
 }
 
@@ -13,6 +17,8 @@ export interface UpdateTeacherDTO {
   phone?: string;
   email?: string;
   teacher_type?: 'VIETNAMESE' | 'JAPANESE' | 'OTHER';
+  teaching_program?: TeacherTeachingProgram | null;
+  teaching_level?: string | null;
   active?: boolean;
 }
 

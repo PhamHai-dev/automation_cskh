@@ -1,8 +1,9 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React from 'react';
 import { CareTask, TaskPriority, TaskType, TaskStatus } from '../types/care.types';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
-import { XCircle, Edit, Calendar, AlertCircle, Clock, Check, ChevronLeft, ChevronRight } from 'lucide-react';
+import { XCircle, Calendar, AlertCircle, Clock, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface CareTaskListProps {
   tasks: CareTask[];
@@ -177,7 +178,7 @@ export const CareTaskList: React.FC<CareTaskListProps> = ({
                     variant="outline"
                     onClick={() => onEdit(task)}
                     className="text-text-secondary hover:text-blue-600"
-                    leftIcon={<Edit className="w-3.5 h-3.5" />}
+                    leftIcon={<EditIcon className="w-3.5 h-3.5" />}
                     title="Chỉnh sửa"
                   />
                 </div>

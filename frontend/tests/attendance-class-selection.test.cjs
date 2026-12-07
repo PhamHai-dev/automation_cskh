@@ -107,3 +107,16 @@ test('teacher history clears selection and cannot expose the bulk action toolbar
   assert.match(source, /if \(!isTeacher \|\| activeTab !== 'detailed'\) return;\s*setSelectedEnrollmentIds\(new Set\(\)\);\s*setSelectedClassIds\(new Set\(\)\);/);
   assert.match(source, /activeTab === 'quick' \|\| \(activeTab === 'detailed' && !isTeacher\)/);
 });
+
+test('class actions use the edit icon and teacher management is inside the edit dialog', () => {
+  const matrix = fs.readFileSync(path.join(__dirname, '../src/features/classes/components/AttendanceMatrix.tsx'), 'utf8');
+  for (const view of [source, matrix]) {
+    assert.match(view, /<EditIcon\b/);
+    assert.doesNotMatch(view, /onAssignTeacherForClass|openAssignmentModal|Phân công GV/);
+  }
+  const editDialog = source.slice(source.indexOf('title={editingClass ?'));
+  assert.match(editDialog, /value: 'teachers', label: 'Giáo viên'/);
+  assert.match(editDialog, /editClassTab === 'teachers' && assignmentClass/);
+  assert.match(editDialog, /onSubmit=\{handleAssignTeacherSubmit\}/);
+  assert.match(editDialog, /isAdmin && .*Thao tác/);
+});

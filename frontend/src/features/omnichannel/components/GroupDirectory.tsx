@@ -1,7 +1,8 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import { CareGroupRulesButton } from './CareGroupRulesDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink, Link2, MessageSquare, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ExternalLink, Link2, MessageSquare, RefreshCw, Search } from 'lucide-react';
 import { omnichannelApi, type GroupDirectoryAccount, type GroupDirectoryItem } from '../api/omnichannel.api';
 import { zaloApi } from '../../zalo/api/zalo.api';
 import { lineApi } from '../../line/api/line.api';
@@ -104,7 +105,7 @@ export function GroupDirectory({ scope, initialPlatform = 'ALL' }: { scope: 'all
     { key: 'actions', header: 'Thao tác', align: 'center', wrap: false, width: '14%', cell: (g) => <div className="mx-auto inline-grid grid-cols-3 gap-1">
       <Button variant="ghost" size="icon-sm" title="Mở hộp thư nhóm" aria-label={`Mở hộp thư ${g.name}`} onClick={() => void openChat(g)}><MessageSquare className="h-4 w-4" /></Button>
       <Button variant="ghost" size="icon-sm" title="Quản lý liên kết học viên" aria-label={`Quản lý liên kết ${g.name}`} onClick={() => navigate(`/omnichannel/student-links?channel=${g.platform}&accountId=${g.account.id}`)}><Link2 className="h-4 w-4" /></Button>
-      {g.platform === 'ZALO' && <Button variant="ghost" size="icon-sm" title="Đổi tên nhóm" aria-label={`Đổi tên ${g.name}`} onClick={() => { setRenameTarget(g); setNewName(g.name); }}><Pencil className="h-4 w-4" /></Button>}
+      {g.platform === 'ZALO' && <Button variant="ghost" size="icon-sm" title="Đổi tên nhóm" aria-label={`Đổi tên ${g.name}`} onClick={() => { setRenameTarget(g); setNewName(g.name); }}><EditIcon /></Button>}
     </div> },
   ];
   return <div className="space-y-4" data-group-scope={scope}>

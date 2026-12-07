@@ -108,6 +108,9 @@ Không để frontend tự đoán cấu trúc Student/Enrollment/Class response.
 
 ## Implementation notes
 
+- Cập nhật 2026-12-07: thêm Chương trình dạy và Trình độ giảng dạy vào hồ sơ giáo viên. Nhập 115 dòng Excel thành 112 hồ sơ trong QA, gộp theo mã giáo viên và giữ hai hồ sơ trùng tên nhưng khác mã.
+- Áp dụng riêng migration `20261207110000_add_teacher_teaching_fields` trong QA vì cơ sở dữ liệu có các migration cũ chưa được ghi nhận. Hồ sơ mới đặt trạng thái đang giảng dạy theo danh sách nguồn. Email, điện thoại và tài khoản để trống khi file không cung cấp.
+
 - Maintenance 2026-11-25 sau merge ưu tiên local: giữ bộ lọc learning/menu cột và cấu trúc lớp/học viên; bổ sung tùy chọn FilterBar remote và metadata bố cục bảng. Không đổi API/schema/quyền hoặc rule điểm danh.
 - Kiểm tra maintenance: frontend build/TypeScript và 61/61 tests đạt; lint bị chặn do thiếu config. Browser TEACHER read-only kiểm tra trang điểm danh/menu cột, console không lỗi; chưa nghiệm thu đủ responsive do resize không đạt viewport yêu cầu và không có quyền Inbox/admin. Không migration/push.
 
@@ -116,6 +119,13 @@ Không để frontend tự đoán cấu trúc Student/Enrollment/Class response.
 - Trang Hồ sơ học viên bỏ nút chuyển CVHT ở header và từng dòng, bỏ sticky cột Thao tác, thêm icon lưu trữ có modal xác nhận cho Admin.
 
 ## Changes from original plan
+
+### Bộ cột Kaiwa và JLPT — 2026-12-07
+
+- Hồ sơ Kaiwa tham chiếu `Tổng`. Hồ sơ JLPT tham chiếu `Data JLPT_Inhouse!A:Y` ở mẫu có Mã GV và `A:X` ở mẫu cũ, rồi tra số buổi trong `Setting`. Các cột đặc thù chỉ được chọn khi đang ở chương trình tương ứng.
+- **Gói học** dùng `Tổng!K` hoặc `Data JLPT_Inhouse!J`. **Trạng thái HV** dùng `Tổng!D` hoặc `Data JLPT_Inhouse!C`. **Trạng thái** dùng `Tổng!V` hoặc `Data JLPT_Inhouse!O`. Trường nghiệp vụ của `Data JLPT_Inhouse!S` dùng nhãn **Trạng thái ghi danh** trong form, bộ lọc và báo cáo.
+- Báo cáo HV dùng mốc trong `1.Chăm sóc` với Kaiwa và `Data JLPT_Inhouse!Z:BE` ở mẫu JLPT mới hoặc `Y:AZ` ở mẫu cũ. Báo cáo cá nhân tải chuyên cần theo đúng ghi danh đã chọn.
+- Kiểm tra trình duyệt với dữ liệu giả lập ở 390, 768 và 1440 px đã xác nhận bộ cột, menu cột và đường dẫn đến đúng ghi danh. Kiểm thử tích hợp đồng bộ trên MySQL tạm và kiểm tra riêng ánh xạ AC/AZ từ dữ liệu hiện tại và dữ liệu cũ đều đạt.
 
 
 ## Agent notes

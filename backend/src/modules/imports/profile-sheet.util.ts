@@ -4,7 +4,7 @@
  * Layout Catalog + Column Mapping Config cho backup Web -> Sheet:
  *   - KAIWA  : `1.Chăm sóc` (60 cột A..BH, header row 3) + `3.Chấm buổi` (28 cột
  *              cố định A..AB, header row 2, block tháng từ AC) + `Điểm danh chốt` (12 cột A..L)
- *   - JLPT   : `Data JLPT_Inhouse` (52 cột A..AZ, header row 2) + `Chấm buổi`
+ *   - JLPT   : `Data JLPT_Inhouse` (mẫu A..AZ hoặc A..BE, header row 2) + `Chấm buổi`
  *              (12 cột cố định A..L, header row 2, block tháng từ M) + `Điểm danh chốt` (12 cột A..L)
  *   - TEACHER: `2026 スケジュール` (6 cột cố định A..F, header row 2, block tháng từ G)
  *
@@ -23,6 +23,8 @@ import { prisma } from '../../prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
 import { createLogger } from '../../shared/logger/logger';
 import { colNumberToLetter } from './attendance-sheet.util';
+import { readJlptExamStatuses } from './jlpt-care-sync';
+import { CURRENT_JLPT_PROFILE_LAYOUT, LEGACY_JLPT_PROFILE_LAYOUT } from './jlpt-profile-layout';
 
 const log = createLogger('profile-sheet.util');
 
@@ -235,7 +237,7 @@ const JLPT_PROFILE_COLS = buildCols([
   [26, 'enr.callback_note', 'Lịch hẹn tái chăm ( để lọc)', G.care],
   [27, 'meta.satisfaction_score_b18', 'Điểm hài lòng của học viên ( buổi 18)', G.care],
   [28, 'meta.exam_score', 'Điểm thi thật', G.exam],
-  [29, 'meta.exam_result', 'Tình trạng thi thật', G.exam],
+  [29, 'meta.exam_status', 'Tình trạng thi thật', G.exam],
   [30, 'enr.hot_issue_note', 'Điểm nóng', G.care],
   [31, 'care.1', 'Nội dung chăm sóc sau buổi 1', G.care],
   [32, 'care.15', 'Nội dung chăm sóc sau buổi 15', G.care],
@@ -258,8 +260,36 @@ const JLPT_PROFILE_COLS = buildCols([
   [49, 'meta.latest_class_code', 'Mã lớp gần nhất', G.class],
   [50, 'enr.paid_month_year', 'Tháng nộp học phí', G.profile],
   [51, 'meta.exam_registration', 'Tình trạng đăng ký thi', G.exam],
-  [52, 'meta.exam_status_final', 'Tình trạng thi', G.exam],
+  [52, 'meta.exam_result', 'Tình trạng thi', G.exam],
 ]);
+
+export function useCurrentJlptProfileColumns(config: SheetColumnMappingConfig): SheetColumnMappingConfig {
+  const current = CURRENT_JLPT_PROFILE_LAYOUT;
+  const legacy = LEGACY_JLPT_PROFILE_LAYOUT;
+  const columns = config.columns.map((entry) => {
+    if (entry.col !== entry.defaultCol || entry.defaultCol < legacy.classCode) return entry;
+    const col = entry.col + (entry.col < legacy.support.first
+      ? current.classCode - legacy.classCode
+      : current.support.first - legacy.support.first);
+    return { ...entry, col, defaultCol: col, colLetter: colNumberToLetter(col) };
+  });
+  const addedColumns = buildCols([
+    [current.teacherCode!, 'teacher.code', 'Mã GV', G.class],
+    ...Array.from({ length: current.tests.count - legacy.tests.count }, (_, index): ColEntry => {
+      const attempt = legacy.tests.count + index + 1;
+      return [current.tests.first + attempt - 1, `test.${attempt}`, `Kiểm tra lần ${attempt}`, G.exam];
+    }),
+  ]);
+  const existingFields = new Set(columns.map(({ fieldKey }) => fieldKey));
+  columns.push(...addedColumns.filter(({ fieldKey }) => !existingFields.has(fieldKey)));
+  const claimed = new Map<number, string>();
+  for (const column of columns.filter(({ enabled }) => enabled)) {
+    const previous = claimed.get(column.col);
+    if (previous) throw new AppError(400, `Cột ${column.colLetter} của mẫu hồ sơ JLPT mới trùng ánh xạ ${previous} và ${column.title}.`);
+    claimed.set(column.col, column.title);
+  }
+  return { ...config, columns: columns.sort((a, b) => a.col - b.col) };
+}
 
 /* ----------------------- JLPT: Chấm buổi (12) ------------------------ */
 
@@ -408,9 +438,18 @@ function normalizeColumnSet(defaults: SheetColumnMappingConfig, stored?: Partial
 
 function normalizeProgramConfig(stored: Partial<ProgramColumnMappingConfig> | undefined, programType: BackupProgramType): ProgramColumnMappingConfig {
   const defaults = programDefaults(programType);
+  let profile = stored?.profile;
+  // Preserve saved positions and titles from the old JLPT backup mapping.
+  if (programType === 'JLPT' && profile?.columns?.some((column) => column?.fieldKey === 'meta.exam_status_final')) {
+    profile = { ...profile, columns: profile.columns.map((column) => {
+      if (column?.fieldKey === 'meta.exam_result') return { ...column, fieldKey: 'meta.exam_status' };
+      if (column?.fieldKey === 'meta.exam_status_final') return { ...column, fieldKey: 'meta.exam_result' };
+      return column;
+    }) };
+  }
   return {
     programType,
-    profile: normalizeColumnSet(defaults.profile, stored?.profile),
+    profile: normalizeColumnSet(defaults.profile, profile),
     attendance: normalizeColumnSet(defaults.attendance, stored?.attendance),
   };
 }
@@ -742,6 +781,8 @@ export function resolveBackupFieldValue(
     case 'enr.callback_note': return okText(enr?.callback_note);
     case 'enr.hot_issue_note': return okText(enr?.hot_issue_note);
     case 'enr.post_course_care': return okText(enr?.post_course_care);
+    case 'meta.exam_status': return okText(readJlptExamStatuses(enr?.program_metadata).exam_status);
+    case 'meta.exam_result': return okText(readJlptExamStatuses(enr?.program_metadata).exam_result);
     case 'enr.attended_previous_years': {
       const rawPrev = metaValue(enr, 'attended_previous_years_raw');
       if (rawPrev !== null) return okText(rawPrev);

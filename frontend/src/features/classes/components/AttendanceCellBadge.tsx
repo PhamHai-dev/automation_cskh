@@ -91,6 +91,35 @@ export const ATTENDANCE_CODE_CONFIG: Record<
   },
 };
 
+export function AttendanceSideStatus({
+  sessions,
+  readStatus,
+}: {
+  sessions: ClassSession[];
+  readStatus: (session: ClassSession) => AttendanceStatus | null | undefined;
+}) {
+  if (sessions.length === 0) return <span className="text-xs text-text-muted">—</span>;
+
+  return (
+    <div className="flex flex-col items-center gap-1">
+      {sessions.map((session, index) => {
+        const status = readStatus(session);
+        const config = status && ATTENDANCE_CODE_CONFIG[status];
+        return (
+          <div key={session.id} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            {sessions.length > 1 && <span className="text-[10px] text-text-muted">Ca {index + 1}</span>}
+            {config ? (
+              <span className={`rounded-md border px-1.5 py-0.5 text-[10px] ${config.dashedBg} ${config.dashedText} ${config.solidBorder}`}>
+                {config.short} · {config.label}
+              </span>
+            ) : <span className="text-xs text-text-muted">—</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export interface ClassifiedSessionAttendance {
   category: CellWorkflowCategory;
   /** Finalized status when category is MATCHED or ADMIN_RESOLVED */

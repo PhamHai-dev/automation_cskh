@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+const teachingFields = {
+  teaching_program: z.enum(['KAIWA', 'JLPT', 'KAIWA_AND_JLPT']).nullable().optional(),
+  teaching_level: z
+    .string()
+    .trim()
+    .max(191, 'Trình độ giảng dạy tối đa 191 ký tự')
+    .nullable()
+    .optional()
+    .transform((value) => value === '' ? null : value),
+};
+
 export const createTeacherSchema = z.object({
   body: z.object({
     code: z.string().optional(),
@@ -7,6 +18,7 @@ export const createTeacherSchema = z.object({
     phone: z.string().optional(),
     email: z.string().email('Email không hợp lệ').optional().or(z.literal('')),
     teacher_type: z.enum(['VIETNAMESE', 'JAPANESE', 'OTHER']).optional(),
+    ...teachingFields,
     active: z.boolean().optional(),
   }),
 });
@@ -18,6 +30,7 @@ export const updateTeacherSchema = z.object({
     phone: z.string().optional(),
     email: z.string().email('Email không hợp lệ').optional().or(z.literal('')),
     teacher_type: z.enum(['VIETNAMESE', 'JAPANESE', 'OTHER']).optional(),
+    ...teachingFields,
     active: z.boolean().optional(),
   }),
 });

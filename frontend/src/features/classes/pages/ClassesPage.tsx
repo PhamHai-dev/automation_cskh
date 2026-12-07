@@ -1,3 +1,4 @@
+import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { classesApi } from '../api/classes.api';
@@ -38,6 +39,7 @@ import { AttendanceSessionDrawer } from '../components/AttendanceSessionDrawer';
 import { JlptLearningColumns, JlptLearningHeaders, JlptLearningProvider } from '../components/JlptLearningColumns';
 import { AttendanceStatusStack } from '../components/AttendanceStatusStack';
 import {
+  AttendanceSideStatus,
   MonthlyAttendanceCell,
   AttendanceMatrixLegendBar,
 } from '../components/AttendanceCellBadge';
@@ -65,7 +67,6 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { useQuery, invalidateQueries } from '../../../hooks/useQuery';
 import {
-  Edit,
   Plus,
   CalendarDays,
   ListChecks,
@@ -77,7 +78,6 @@ import {
   ChevronUp,
   Check,
   Users,
-  UserRoundCheck,
   GraduationCap,
   Trash2,
   BarChart3,
@@ -445,9 +445,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     active: true,
   });
 
-  // Modal Phân công Giáo viên (D8 — Admin kết thúc phân công, ADMIN/MANAGE thêm phân công)
-  const [isAssignmentModalOpen, setIsAssignmentModalOpen] = useState(false);
-  const [assignmentClassId, setAssignmentClassId] = useState<number | null>(null);
+  const [editClassTab, setEditClassTab] = useState<'details' | 'teachers'>('details');
   const [assignmentTeachers, setAssignmentTeachers] = useState<Teacher[]>([]);
   const [endingAssignmentId, setEndingAssignmentId] = useState<number | null>(null);
   const [endDateDraft, setEndDateDraft] = useState('');
@@ -464,6 +462,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     end_date: '',
   });
   const [assigningTeacher, setAssigningTeacher] = useState(false);
+  const savingTeacherAssignment = assigningTeacher || endingAssignment;
 
   // Phân trang mặc định 25 dòng/trang (tùy chọn 25, 50, 100, 200) — đồng bộ với URL
   const [page, setPage] = useState<number>(() => Math.max(1, Number(searchParams.get('page')) || 1));
@@ -716,16 +715,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   // Luôn lấy dữ liệu mới nhất từ danh sách lớp để modal tự render lại sau khi refresh.
   const assignmentClass = useMemo(() => {
-    if (!assignmentClassId) return null;
-    const fromClasses = classes.find((c) => c.id === assignmentClassId);
+    if (!editingClass) return null;
+    const fromClasses = classes.find((c) => c.id === editingClass.id);
     if (fromClasses) return fromClasses;
     for (const enr of enrollments) {
       for (const ec of enr.enrollment_classes || []) {
-        if (ec.class?.id === assignmentClassId) return ec.class as unknown as Class;
+        if (ec.class?.id === editingClass.id) return ec.class as unknown as Class;
       }
     }
-    return null;
-  }, [classes, enrollments, assignmentClassId]);
+    return editingClass;
+  }, [classes, enrollments, editingClass]);
 
   useEffect(() => {
     if (isFetching && activeQuickPickerKey) {
@@ -3090,139 +3089,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     );
   };
 
-  // Cột "Điểm danh GV & Bài học" (Tab 1, chỉ đọc với CSKH/Admin ở chế độ Theo Lớp học)
-  const renderQuickTeacherStackForClassStudent = (
-    cls: Class,
-    st: EnrolledStudentItem,
-    dateStr: string
-  ) => {
-    const daySessions = getDaySessions(cls.id, dateStr);
-    if (daySessions.length === 0) {
-      return (
-        <div className="flex min-h-7 items-center">
-          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-surface px-2.5 py-1 text-[11px] text-text-muted">
-            <span className="font-extrabold text-text-muted">—</span>
-            <span className="text-[10px] italic">GV chưa chấm</span>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex flex-col items-start gap-1.5 py-0.5">
-        {daySessions.map((session, index) => {
-          const caNo = index + 1;
-          const att = attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${session.id}`);
-          const tStatus = att?.teacher_status as AttendanceStatus | null | undefined;
-          const cfg = tStatus ? STATUS_CONFIG[tStatus] : null;
-          const lessonTopic = att?.lesson_topic || getClassLessonValue(cls, dateStr, caNo);
-          const hasLessonOrNote = Boolean(lessonTopic || att?.teacher_note);
-          return (
-            <div
-              key={session.id}
-              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs"
-            >
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                {daySessions.length > 1 && (
-                  <span className="shrink-0 whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
-                    Ca {caNo}
-                  </span>
-                )}
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    cfg
-                      ? `${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`
-                      : 'border-border/60 bg-surface-muted/80 text-text-muted'
-                  }`}
-                  title={`Ca ${caNo} (GV): ${cfg?.label || 'Chưa điểm danh'}`}
-                >
-                  <span>{cfg ? `${cfg.short} · ${cfg.label}` : '— · Chưa chấm'}</span>
-                </span>
-              </div>
-
-              {hasLessonOrNote && (
-                <div className="max-w-[220px] space-y-0.5 border-t border-border/50 pt-1 text-[11px] leading-snug">
-                  {lessonTopic && (
-                    <div className="truncate text-text-primary" title={`Bài học: ${lessonTopic}`}>
-                      <span className="font-semibold text-teal-700">Bài học:</span> {lessonTopic}
-                    </div>
-                  )}
-                  {att?.teacher_note && (
-                    <div className="truncate italic text-text-secondary" title={`Ghi chú GV: ${att.teacher_note}`}>
-                      <span className="not-italic font-semibold text-text-secondary">Ghi chú:</span> "{att.teacher_note}"
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
-  // Ô chỉ đọc: Điểm danh & Ghi chú phía CSKH (dùng cho Admin ở Tab 1 chế độ Theo Lớp học)
-  const renderCSReadonlyCellForClassStudent = (
-    cls: Class,
-    st: EnrolledStudentItem,
-    dateStr: string
-  ) => {
-    const daySessions = getDaySessions(cls.id, dateStr);
-    if (daySessions.length === 0) {
-      return (
-        <div className="flex min-h-7 items-center">
-          <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-border/70 bg-surface px-2.5 py-1 text-[11px] text-text-muted">
-            <span className="font-extrabold text-text-muted">—</span>
-            <span className="text-[10px] italic">CSKH chưa chấm</span>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="flex flex-col items-start gap-1.5 py-0.5">
-        {daySessions.map((session, index) => {
-          const sessionNumber = index + 1;
-          const att = attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${session.id}`);
-          const csStatus = att?.cs_status as AttendanceStatus | null | undefined;
-          const cfg = csStatus ? STATUS_CONFIG[csStatus] : null;
-          return (
-            <div
-              key={session.id}
-              className="inline-flex w-fit max-w-[240px] flex-col gap-1 rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 shadow-2xs"
-            >
-              <div className="flex items-center gap-1.5 whitespace-nowrap">
-                {daySessions.length > 1 && (
-                  <span className="shrink-0 whitespace-nowrap rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-text-secondary">
-                    Ca {sessionNumber}
-                  </span>
-                )}
-                <span
-                  title={`Ca ${sessionNumber} (CSKH): ${cfg?.label || 'Chưa điểm danh'}`}
-                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${
-                    cfg
-                      ? `${cfg.bg.replace(/\s*hover:\S+/g, '')} ${cfg.text} ${cfg.border}`
-                      : 'border-border/60 bg-surface-muted/80 text-text-muted'
-                  }`}
-                >
-                  <span>{cfg ? `${cfg.short} · ${cfg.label}` : '— · Chưa chấm'}</span>
-                </span>
-              </div>
-
-              {att?.cs_note && (
-                <div className="max-w-[220px] border-t border-border/50 pt-1 text-[11px] leading-snug">
-                  <div className="truncate italic text-text-secondary" title={`Ghi chú CSKH: ${att.cs_note}`}>
-                    <span className="not-italic font-semibold text-indigo-700">Ghi chú:</span> "{att.cs_note}"
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
   // Cột "Ghi chú CSKH" (Tab 1 chế độ Theo Lớp học): CS nhập trực tiếp theo từng Ca (autosave 600ms/blur/Enter)
   const renderQuickCsNoteStackForClassStudent = (
     cls: Class,
@@ -3450,6 +3316,15 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   // Modal Create/Edit Class handlers
   const openModal = (cls?: Class) => {
+    setEditClassTab('details');
+    setEndingAssignmentId(null);
+    setEndDateDraft(toLocalDateString(new Date()));
+    setNewAssignment({
+      teacher_id: '',
+      role: 'MAIN',
+      start_date: toLocalDateString(new Date()),
+      end_date: '',
+    });
     if (cls) {
       setEditingClass(cls);
       setFormData({
@@ -3475,6 +3350,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   const closeModal = () => {
+    if (savingTeacherAssignment) return;
     setIsModalOpen(false);
     setEditingClass(null);
   };
@@ -3517,32 +3393,12 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   useEffect(() => {
-    if (!canManageClasses) return;
+    if (!canManageClasses || !isModalOpen || editClassTab !== 'teachers') return;
     teachersApi
       .list()
       .then((items) => setAssignmentTeachers(items.filter((t) => t.active)))
       .catch(() => toast.error('Không thể tải danh sách giáo viên'));
-  }, [canManageClasses, toast]);
-
-  const openAssignmentModal = (cls: Class) => {
-    setAssignmentClassId(cls.id);
-    setEndingAssignmentId(null);
-    setEndDateDraft(toLocalDateString(new Date()));
-    setNewAssignment({
-      teacher_id: '',
-      role: 'MAIN',
-      start_date: toLocalDateString(new Date()),
-      end_date: '',
-    });
-    setIsAssignmentModalOpen(true);
-  };
-
-  const closeAssignmentModal = () => {
-    if (assigningTeacher || endingAssignment) return;
-    setIsAssignmentModalOpen(false);
-    setAssignmentClassId(null);
-    setEndingAssignmentId(null);
-  };
+  }, [canManageClasses, isModalOpen, editClassTab, toast]);
 
   const handleConfirmEndAssignment = async (row: ClassTeacherAssignment) => {
     if (!assignmentClass) return;
@@ -3830,18 +3686,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
               setPage(1);
             }}
             isFetchingData={isFetching}
-            onAssignTeacherForClass={
-              canManageClasses
-                ? (classId) => {
-                    const target =
-                      classes.find((c) => c.id === classId) ||
-                      enrollments
-                        .flatMap((e) => e.enrollment_classes || [])
-                        .find((ec) => ec.class?.id === classId)?.class;
-                    if (target) openAssignmentModal(target as Class);
-                  }
-                : undefined
-            }
             onEditClassById={
               canManageClasses
                 ? (classId) => {
@@ -3994,23 +3838,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                           const target = classes.find(
                             (c) => c.id === selectedUniqueClassIdsInClasses[0]
                           );
-                          if (target) openAssignmentModal(target);
-                        }}
-                        leftIcon={<UserRoundCheck className="w-3.5 h-3.5" />}
-                        className="h-8 px-2.5 text-xs font-bold text-teal-700 border-teal-300 bg-surface hover:bg-teal-50"
-                      >
-                        Phân công GV
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          const target = classes.find(
-                            (c) => c.id === selectedUniqueClassIdsInClasses[0]
-                          );
                           if (target) openModal(target);
                         }}
-                        leftIcon={<Edit className="w-3.5 h-3.5" />}
+                        leftIcon={<EditIcon className="w-3.5 h-3.5" />}
                         className="h-8 px-2.5 text-xs font-bold bg-surface"
                       >
                         Sửa lớp
@@ -4192,9 +4022,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
                     return (
                       <>
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[180px] bg-surface-muted/90 text-text-secondary">
+                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[130px] bg-surface-muted/90 text-text-secondary">
                           <div className="text-[12px] font-extrabold text-text-primary whitespace-nowrap">
-                            Điểm danh GV &amp; Bài học
+                            Điểm danh GV
                           </div>
                           <div className="mt-0.5 text-[10px] font-semibold text-text-muted flex items-center gap-1 whitespace-nowrap">
                             <CalendarDays className="w-3 h-3 shrink-0" />
@@ -4203,9 +4033,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                             </span>
                           </div>
                         </th>
-                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[175px] bg-blue-50/90 text-primary border-primary/40">
+                        <th scope="col" className="px-3 py-2 border-r border-border/60 whitespace-nowrap min-w-[130px] bg-blue-50/90 text-primary border-primary/40">
                           <div className="text-[12px] font-extrabold text-primary whitespace-nowrap">
-                            {isCSOnly ? 'Điểm danh CSKH' : 'Điểm danh & Ghi chú CSKH'}
+                            Điểm danh CSKH
                           </div>
                           <div className="mt-0.5 text-[10px] font-bold text-primary/80 flex items-center gap-1 whitespace-nowrap">
                             <CalendarDays className="w-3 h-3 shrink-0" />
@@ -4676,7 +4506,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                             </>
                           ) : (
                             <>
-                              {/* Cột 1 (CSKH/Admin): Điểm danh GV & Bài học */}
                               <td data-align="center" data-wrap="normal" data-cell-layout="custom" className="px-2.5 py-2 border-r border-border/60 bg-slate-50/40 align-middle whitespace-nowrap">
                                 {(
                                   <span className="text-[11px] text-text-muted">
@@ -4685,7 +4514,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                                 )}
                               </td>
 
-                              {/* Cột 2 (CSKH/Admin): Điểm danh CSKH (hoặc Điểm danh & Ghi chú CSKH) */}
                               <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 bg-blue-50/20 align-middle whitespace-nowrap">
                                 {(
                                   <span className="text-[11px] text-text-muted">—</span>
@@ -4744,21 +4572,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                           <td data-align="center" data-wrap="nowrap" className="px-3 py-2 text-right whitespace-nowrap">
                             <div className="flex justify-end gap-1">
                               <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => openAssignmentModal(cls)}
-                                leftIcon={<UserRoundCheck className="w-3.5 h-3.5" />}
-                                title="Quản lý phân công giáo viên"
-                                className="h-7 px-2 text-[11px] text-teal-700 border-teal-200 hover:bg-teal-50"
-                              >
-                                Phân công GV
-                              </Button>
-                              <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => openModal(cls)}
                                 leftIcon={
-                                  <Edit className="w-3.5 h-3.5 text-text-muted hover:text-blue-600" />
+                                  <EditIcon className="w-3.5 h-3.5" />
                                 }
                                 title="Chỉnh sửa thông tin lớp học"
                                 className="h-7 px-1.5"
@@ -4945,13 +4763,19 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                                     </>
                                   ) : (
                                     <>
-                                      <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 bg-surface-subtle/40 align-middle whitespace-nowrap">
-                                        {renderQuickTeacherStackForClassStudent(cls, st, selectedDate)}
+                                      <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 bg-surface-subtle/40 align-middle whitespace-nowrap">
+                                        <AttendanceSideStatus
+                                          sessions={getDaySessions(cls.id, selectedDate)}
+                                          readStatus={session => attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${session.id}`)?.teacher_status}
+                                        />
                                       </td>
                                       <td data-align="center" data-wrap="nowrap" className="px-2.5 py-2 border-r border-border/60 bg-blue-50/20 align-middle whitespace-nowrap">
                                         {isCSOnly
                                           ? renderQuickStatusCell(cls, st, selectedDate, 'mark')
-                                          : renderCSReadonlyCellForClassStudent(cls, st, selectedDate)}
+                                          : <AttendanceSideStatus
+                                              sessions={getDaySessions(cls.id, selectedDate)}
+                                              readStatus={session => attendanceByEcAndSession.get(`${st.enrollment_class_id}_session_${session.id}`)?.cs_status}
+                                            />}
                                       </td>
                                       {isCSOnly && (
                                         <td data-align="left" data-wrap="normal" className="px-2.5 py-2 border-r border-border/60 bg-indigo-50/15 align-middle whitespace-nowrap">
@@ -5287,127 +5111,117 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         isOpen={isModalOpen}
         onClose={closeModal}
         title={editingClass ? 'Chỉnh sửa Lớp học' : 'Tạo Lớp học Mới'}
-        size="md"
+        size={editClassTab === 'teachers' ? 'lg' : 'md'}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" type="button" onClick={closeModal}>
-              Hủy
+            <Button variant="outline" size="sm" type="button" onClick={closeModal} disabled={savingTeacherAssignment}>
+              {editClassTab === 'teachers' ? 'Đóng' : 'Hủy'}
             </Button>
-            <Button variant="primary" size="sm" form="class-form" type="submit">
-              {editingClass ? 'Lưu thay đổi' : 'Tạo lớp học'}
-            </Button>
+            {editClassTab === 'details' && (
+              <Button variant="primary" size="sm" form="class-form" type="submit">
+                {editingClass ? 'Lưu thay đổi' : 'Tạo lớp học'}
+              </Button>
+            )}
           </div>
         }
       >
-        <form id="class-form" onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="Tên lớp học *"
-            required
-            value={formData.class_name}
-            onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
-            placeholder="VD: Lớp Tiếng Nhật N5 - K01..."
-          />
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="block text-xs font-semibold text-text-secondary">
-                Mã lớp học
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  setFormData((prev) => ({ ...prev, class_code: generateNextClassCode() }))
-                }
-                className="text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1"
-                title="Tạo mã chuẩn dạng class_0001, class_0002..."
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Gợi ý mã lớp tiếp theo</span>
-              </button>
-            </div>
-            <Input
-              value={formData.class_code}
-              onChange={(e) => setFormData({ ...formData, class_code: e.target.value })}
-              placeholder="Để trống để hệ thống tự cấp mã (VD: class_0001)..."
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <Select
-              label="Mô hình lớp *"
-              required
-              value={formData.model_type}
-              onChange={(e) => setFormData({ ...formData, model_type: e.target.value as any })}
-              options={[
-                { value: '1:1', label: '1:1' },
-                { value: '1:2', label: '1:2' },
-                { value: '1:n', label: '1:n' },
-              ]}
-            />
-            <Input
-              label="Trình độ / Level"
-              value={formData.level}
-              onChange={(e) => setFormData({ ...formData, level: e.target.value })}
-              placeholder="VD: N5, N4, Giao tiếp..."
-            />
-          </div>
-
-          <Select
-            label="Nguồn điểm danh"
-            value={formData.attendance_source}
-            onChange={(e) =>
-              setFormData({ ...formData, attendance_source: e.target.value as any })
-            }
-            options={[
-              { value: 'LEARNING_SYSTEM', label: 'Hệ thống (LMS)' },
-              { value: 'ZOOM', label: 'Học qua Zoom' },
+        {editingClass && (
+          <HorizontalTabs<'details' | 'teachers'>
+            ariaLabel="Chỉnh sửa lớp học"
+            value={editClassTab}
+            onChange={setEditClassTab}
+            size="sm"
+            className="mb-4"
+            items={[
+              { value: 'details', label: 'Thông tin lớp', panelId: 'class-form', disabled: savingTeacherAssignment },
+              { value: 'teachers', label: 'Giáo viên', panelId: 'class-teachers-panel' },
             ]}
           />
+        )}
+        {editClassTab === 'details' && (
+          <form id="class-form" role={editingClass ? 'tabpanel' : undefined} aria-label="Thông tin lớp" onSubmit={handleSubmit} className="space-y-4">
+            <Input
+              label="Tên lớp học *"
+              required
+              value={formData.class_name}
+              onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
+              placeholder="VD: Lớp Tiếng Nhật N5 - K01..."
+            />
 
-          {editingClass && (
-            <div className="flex items-center pt-2">
-              <input
-                id="class-active"
-                type="checkbox"
-                className="h-4 w-4 rounded border-border-strong text-blue-600 focus:ring-blue-500"
-                checked={formData.active}
-                onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-text-secondary">
+                  Mã lớp học
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormData((prev) => ({ ...prev, class_code: generateNextClassCode() }))
+                  }
+                  className="text-[11px] font-medium text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-1"
+                  title="Tạo mã chuẩn dạng class_0001, class_0002..."
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Gợi ý mã lớp tiếp theo</span>
+                </button>
+              </div>
+              <Input
+                value={formData.class_code}
+                onChange={(e) => setFormData({ ...formData, class_code: e.target.value })}
+                placeholder="Để trống để hệ thống tự cấp mã (VD: class_0001)..."
               />
-              <label htmlFor="class-active" className="ml-2 block text-xs font-semibold text-text-secondary">
-                Đang mở lớp hoạt động
-              </label>
             </div>
-          )}
-        </form>
-      </Modal>
 
-      {/* Modal Phân công Giáo viên */}
-      <Modal
-        isOpen={isAssignmentModalOpen && !!assignmentClass}
-        onClose={closeAssignmentModal}
-        title={
-          assignmentClass
-            ? `Phân công Giáo viên — ${assignmentClass.class_name}`
-            : 'Phân công Giáo viên'
-        }
-        size="lg"
-        closeOnOutsideClick={!assigningTeacher && !endingAssignment}
-        footer={
-          <div className="flex justify-end">
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={closeAssignmentModal}
-              disabled={assigningTeacher || endingAssignment}
-            >
-              Đóng
-            </Button>
-          </div>
-        }
-      >
-        {assignmentClass && (
-          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-4">
+              <Select
+                label="Mô hình lớp *"
+                required
+                value={formData.model_type}
+                onChange={(e) => setFormData({ ...formData, model_type: e.target.value as any })}
+                options={[
+                  { value: '1:1', label: '1:1' },
+                  { value: '1:2', label: '1:2' },
+                  { value: '1:n', label: '1:n' },
+                ]}
+              />
+              <Input
+                label="Trình độ / Level"
+                value={formData.level}
+                onChange={(e) => setFormData({ ...formData, level: e.target.value })}
+                placeholder="VD: N5, N4, Giao tiếp..."
+              />
+            </div>
+
+            <Select
+              label="Nguồn điểm danh"
+              value={formData.attendance_source}
+              onChange={(e) =>
+                setFormData({ ...formData, attendance_source: e.target.value as any })
+              }
+              options={[
+                { value: 'LEARNING_SYSTEM', label: 'Hệ thống (LMS)' },
+                { value: 'ZOOM', label: 'Học qua Zoom' },
+              ]}
+            />
+
+            {editingClass && (
+              <div className="flex items-center pt-2">
+                <input
+                  id="class-active"
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-border-strong text-blue-600 focus:ring-blue-500"
+                  checked={formData.active}
+                  onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+                />
+                <label htmlFor="class-active" className="ml-2 block text-xs font-semibold text-text-secondary">
+                  Đang mở lớp hoạt động
+                </label>
+              </div>
+            )}
+          </form>
+        )}
+        {editClassTab === 'teachers' && assignmentClass && (
+          <div id="class-teachers-panel" role="tabpanel" aria-label="Giáo viên" className="space-y-6">
             {/* Danh sách phân công hiện có */}
             <div>
               <h4 className="text-xs font-bold uppercase tracking-wider text-text-secondary mb-2.5">
@@ -5589,9 +5403,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                   size="sm"
                   type="submit"
                   disabled={assigningTeacher}
-                  leftIcon={<UserRoundCheck className="w-3.5 h-3.5" />}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
                 >
-                  {assigningTeacher ? 'Đang phân công...' : 'Phân công'}
+                  {assigningTeacher ? 'Đang lưu...' : 'Thêm giáo viên'}
                 </Button>
               </div>
             </form>

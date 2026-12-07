@@ -539,6 +539,61 @@ paths:
         '401': { description: Authentication required }
         '403': { description: Role or data-scope restriction }
 
+    post:
+      summary: Create a teacher profile (ADMIN or MANAGE)
+      tags: [Teachers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TeacherWriteFields'
+                - required: [name]
+      responses:
+        '201':
+          description: Created teacher profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeacherResponse' }
+        '400': { description: Invalid profile information }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN or MANAGE role required }
+
+  /api/v1/teachers/{teacherId}:
+    parameters:
+      - { name: teacherId, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Get a teacher profile
+      tags: [Teachers]
+      responses:
+        '200':
+          description: Teacher profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeacherResponse' }
+        '401': { description: Authentication required }
+        '403': { description: Role restriction }
+        '404': { description: Teacher profile not found }
+    patch:
+      summary: Update a teacher profile (ADMIN or MANAGE)
+      tags: [Teachers]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeacherWriteFields' }
+      responses:
+        '200':
+          description: Updated teacher profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeacherResponse' }
+        '400': { description: Invalid profile information }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN or MANAGE role required }
+        '404': { description: Teacher profile not found }
+
   /api/v1/teachers/me:
     get:
       summary: Get the current teacher's own profile
@@ -559,7 +614,7 @@ paths:
         '404': { description: Active linked teacher profile not found }
     patch:
       summary: Update the current teacher's contact information
-      description: Teachers may update only their own contact email and phone. Code, name, type, active status, and account fields remain read-only.
+      description: Teachers may update only their own contact email and phone. Teaching program and level are read-only on this endpoint.
       tags: [Teachers]
       requestBody:
         required: true
@@ -1061,7 +1116,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/preview:
     post:
       summary: Preview configured Sheet sync; JLPT_LEARNING_LOG requires ADMIN
-      description: JLPT teacher sources preview attendance and learning criteria together from the NKHT tabs, Info and the configured year schedule. JLPT student master reads columns A through X and looks up course session counts in Setting. Student master counts previously synchronized enrollments as unchanged and matches registrations by student external ID, program, package and payment date. For rows eligible to be written, a matching class with a different program or multiple matching classes yields an INVALID item. JLPT_CARE previews non-empty care fields in Y through AZ against existing JLPT enrollments in the actor's scope.
+      description: JLPT teacher sources preview attendance and learning criteria together from the NKHT tabs, Info and the configured year schedule. JLPT student master reads A through Y when the profile has the teacher-code column in W, or A through X for the legacy layout, and looks up course session counts in Setting. Student master counts previously synchronized enrollments as unchanged and matches registrations by student external ID, program, package and payment date. For rows eligible to be written, a matching class with a different program or multiple matching classes yields an INVALID item. JLPT_CARE previews non-empty care fields in Z through BE for the current layout or Y through AZ for the legacy layout against existing JLPT enrollments in the actor's scope.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1076,7 +1131,7 @@ paths:
                 limit: { type: integer, minimum: 1 }
       responses:
         '200':
-          description: Preview token and sync items with previewStatus (MATCHED, PENDING_REVIEW, CONFLICT or INVALID), selectable and fields separating Sheet and Web values. For teacher NKHT, X with any nonblank note and any 0.5X are pending review and preserve the current teacher status. X without a note maps to C. INVALID NKHT items use sourceContext.blocking true for unsafe global errors and false for excluded scoped targets. No database writes.
+          description: Preview token and sync items with previewStatus (MATCHED, PENDING_REVIEW, CONFLICT or INVALID), selectable and fields separating Sheet and Web values. Student and care fieldDiffs may include sourceCell (sheet, address, header) alongside the Web fieldLabel. For teacher NKHT, X with any nonblank note and any 0.5X are pending review and preserve the current teacher status. X without a note maps to C. INVALID NKHT items use sourceContext.blocking true for unsafe global errors and false for excluded scoped targets. No database writes.
         '400': { description: Invalid source or filters }
         '403': { description: Role or scope denied }
   /api/v1/imports/sheet-sync/configs/{code}/commit:
@@ -2472,6 +2527,29 @@ components:
         totalPages: { type: integer }
         refreshedAt: { type: string, format: date-time }
 
+    TeacherTeachingProgram:
+      type: [string, 'null']
+      enum: [KAIWA, JLPT, KAIWA_AND_JLPT, null]
+
+    TeacherWriteFields:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string, minLength: 1 }
+        phone: { type: string }
+        email: { type: string }
+        teacher_type: { type: string, enum: [VIETNAMESE, JAPANESE, OTHER] }
+        teaching_program: { $ref: '#/components/schemas/TeacherTeachingProgram' }
+        teaching_level: { type: [string, 'null'], maxLength: 191 }
+        active: { type: boolean }
+
+    TeacherResponse:
+      type: object
+      required: [data, meta]
+      properties:
+        data: { $ref: '#/components/schemas/Teacher' }
+        meta: { type: 'null' }
+
     Teacher:
       type: object
       properties:
@@ -2481,6 +2559,8 @@ components:
         phone: { type: [string, 'null'] }
         email: { type: [string, 'null'] }
         teacher_type: { type: string, enum: [VIETNAMESE, JAPANESE, OTHER] }
+        teaching_program: { $ref: '#/components/schemas/TeacherTeachingProgram' }
+        teaching_level: { type: [string, 'null'], maxLength: 191 }
         active: { type: boolean }
         user: { $ref: '#/components/schemas/User' }
 
