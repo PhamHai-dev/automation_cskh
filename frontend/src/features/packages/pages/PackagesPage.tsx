@@ -203,25 +203,21 @@ export const PackagesPage: React.FC = () => {
       />
 
       <FilterBar
-        title="Tìm kiếm gói học"
-        activeCount={searchTerm ? 1 : 0}
+        variant="learning"
+        resultSummary={`${(meta?.total ?? packages.length).toLocaleString('vi-VN')} gói học`}
+        chips={searchTerm.trim() ? [{ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') }] : []}
         onClear={() => setSearchTerm('')}
-        gridClassName="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-end"
       >
-        <div className="max-w-md">
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Tìm theo Mã hoặc Tên gói
-          </label>
-          <div className="relative">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Nhập mã gói hoặc tên gói..."
-              className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-            />
-            <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
-          </div>
+        <div className="learning-filter-search relative">
+          <input
+            type="search"
+            aria-label="Tìm theo mã hoặc tên gói học"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Nhập mã gói hoặc tên gói..."
+            className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
+          />
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
         </div>
       </FilterBar>
 

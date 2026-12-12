@@ -1,3 +1,4 @@
+import type { JlptActiveState } from '../../../lib/learning-status-filter';
 import { apiClient } from '../../../api/client';
 import { PaginatedMeta, PaginatedResponse, normalizePaginatedResponse } from '../../../api/pagination.types';
 import { Class, CreateClassDTO, UpdateClassDTO, AssignTeacherDTO } from '../types/classes.types';
@@ -11,6 +12,7 @@ export interface ClassesListParams {
   model_type?: string;
   model_filter?: string;
   program_type?: string;
+  jlpt_active_state?: JlptActiveState;
   status?: string;
   package_name?: string;
   course_category?: string;

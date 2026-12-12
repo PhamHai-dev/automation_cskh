@@ -4,6 +4,8 @@ Cung cấp các số liệu phân tích và báo cáo thống kê trực tiếp 
 
 Base URL: `/api/v1/dashboard`
 
+`date_to` dạng `YYYY-MM-DD` bao gồm hết ngày UTC. Khi hai đầu cùng ngày, kết quả bao gồm cả ngày đó.
+
 Quyền truy cập & Data Scope:
 - `ADMIN`: Xem toàn bộ hệ thống.
 - `MANAGE`: Xem tổng hợp trong phạm vi các nhóm CS quản lý.

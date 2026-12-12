@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal, SlidersHorizontal } from 'lucide-react';
+import { MoreHorizontal, Search, SlidersHorizontal } from 'lucide-react';
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
 import { Button } from '../../../components/ui/Button';
+import { Input } from '../../../components/ui/Input';
 import '../styles/data-management.css';
 
 export function DataGroups<T extends string>({ items, value, onChange, label }: {
@@ -18,28 +20,45 @@ export function DataGroups<T extends string>({ items, value, onChange, label }: 
 
 export type DataProgramFilter = 'ALL' | 'KAIWA' | 'JLPT';
 
-export function DataFilters({ search, onSearch, placeholder, program, onProgram, status, onStatus, children, activeCount, onReset }: {
+export function DataFilters({ search, onSearch, placeholder, program, onProgram, status, onStatus, children, activeCount, onReset, resultSummary }: {
   search: string; onSearch: (value: string) => void; placeholder: string;
   program: DataProgramFilter; onProgram: (value: DataProgramFilter) => void;
   status: string; onStatus: (value: string) => void;
   children: ReactNode; activeCount: number; onReset: () => void;
+  resultSummary?: string;
 }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  return <div className="data-toolbar">
-    <input id={`${id}-search`} className="data-search" type="search" aria-label="Tìm kiếm nguồn dữ liệu" value={search} onChange={e => onSearch(e.target.value)} placeholder={placeholder} />
+  const statusLabels: Record<string, string> = { SUCCESS: 'Thành công', FAILED: 'Có lỗi / Cảnh báo', IDLE: 'Chưa chạy' };
+  const chips: ActiveFilterChip[] = [];
+  if (search.trim()) chips.push({ id: 'search', label: 'Tìm kiếm', value: search.trim(), onRemove: () => onSearch('') });
+  if (program !== 'ALL') chips.push({ id: 'program', label: 'Chương trình', value: program === 'KAIWA' ? 'Kaiwa' : program, onRemove: () => onProgram('ALL') });
+  if (status !== 'ALL') chips.push({ id: 'status', label: 'Trạng thái', value: statusLabels[status] ?? status, onRemove: () => onStatus('ALL') });
+  return <FilterBar
+    variant="learning"
+    className="data-filter-panel"
+    chips={chips}
+    activeCount={activeCount}
+    resultSummary={resultSummary}
+    onClear={onReset}
+  >
+    <div className="learning-filter-search">
+      <Input id={`${id}-search`} type="search" aria-label="Tìm kiếm nguồn dữ liệu" value={search}
+        onChange={e => onSearch(e.target.value)} placeholder={placeholder} leftIcon={<Search className="h-4 w-4" aria-hidden="true" />} />
+    </div>
     <select id={`${id}-program`} aria-label="Chương trình" value={program} onChange={event => onProgram(event.target.value as DataProgramFilter)}>
-      <option value="ALL">Chương trình: Tất cả</option>
+      <option value="ALL">Tất cả chương trình</option>
       <option value="KAIWA">Kaiwa</option>
       <option value="JLPT">JLPT</option>
     </select>
     <select id={`${id}-status`} aria-label="Trạng thái" value={status} onChange={e => onStatus(e.target.value)}>
-      <option value="ALL">Trạng thái: Tất cả</option><option value="SUCCESS">Thành công</option><option value="FAILED">Có lỗi / Cảnh báo</option><option value="IDLE">Chưa chạy</option>
+      <option value="ALL">Tất cả trạng thái</option>
+      {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
     </select>
-    <Button id={`${id}-toggle`} size="sm" variant="outline" aria-expanded={open} aria-controls={`${id}-extra`} onClick={() => setOpen(!open)} leftIcon={<SlidersHorizontal className="w-4 h-4" />}>Bộ lọc{activeCount > 0 ? ` (${activeCount})` : ''}</Button>
-    {(search || program !== 'ALL' || status !== 'ALL' || activeCount > 0) && <Button id={`${id}-reset`} size="sm" variant="ghost" onClick={onReset}>Xóa bộ lọc</Button>}
-    <div id={`${id}-extra`} className={open ? 'data-more-filters' : 'hidden'}>{children}</div>
-  </div>;
+    <Button id={`${id}-toggle`} size="sm" variant="outline" aria-expanded={open} aria-controls={`${id}-extra`}
+      onClick={() => setOpen((value) => !value)} leftIcon={<SlidersHorizontal className="h-4 w-4" />}>Bộ lọc{activeCount > 0 ? ` (${activeCount})` : ''}</Button>
+    <div id={`${id}-extra`} role="presentation" className={open ? 'data-more-filters' : 'hidden'}>{children}</div>
+  </FilterBar>;
 }
 
 export interface DataMenuAction { label: string; icon?: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean; }

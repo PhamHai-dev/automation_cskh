@@ -1,5 +1,25 @@
 # Project Status
 
+## Đồng nhất tìm kiếm và bộ lọc — 2026-12-12
+
+- Áp dụng cấu trúc trang Học viên cho Nhiệm vụ & Thông báo, Đối soát điểm danh, Gói học, Giáo viên, Việc cần xử lý, Đồng bộ, Sao lưu dữ liệu, Lịch sử hoạt động và Người dùng & Phân quyền.
+- Cụm Ngày học của Đối soát giữ nhãn, dropdown và ô ngày cùng hàng khi đủ chỗ.
+- Trong Điểm danh & Lớp học, nút thu gọn/mở rộng nằm ở mép phải bảng lớp. Bỏ mục Lịch dạy khỏi menu của staff và giáo viên. Giáo viên có thể xem ca theo tuần trong Lịch sử điểm danh.
+
+## Thanh lọc nhiệm vụ chăm sóc — 2026-12-12
+
+- Số nhiệm vụ nằm ở góc trái hàng dưới thanh tìm kiếm. Nút Xóa lọc nằm bên phải cùng hàng và khả dụng khi có điều kiện.
+
+## Khoảng cách hàng tìm kiếm và bộ lọc — 2026-12-12
+
+- Ô tìm kiếm ở thanh lọc dùng chung và trang quản lý dữ liệu ưu tiên 28rem. Các ô lọc giãn đều theo hàng và tự xuống hàng trên màn hình hẹp.
+- Ô tìm kiếm học viên dùng độ rộng riêng ở cả desktop và mobile. Quy tắc kích thước của các ô lọc nhanh có độ ưu tiên thấp hơn.
+
+## Bộ lọc bảng — 2026-12-12
+
+- Thanh lọc dùng ô tìm kiếm rộng hơn và các ô lọc nhanh gọn hơn. Bộ lọc ngày và số có chế độ Bằng và Từ … đến.
+- Học viên, Báo cáo HV và Điểm danh & Lớp học dùng sáu trạng thái cho Kaiwa và Active/Deactive cho JLPT. Báo cáo chuyên cần JLPT cũng lọc theo Active/Deactive.
+
 ## Cấu hình Google Service Account — 2026-12-12
 
 - ADMIN quản lý khóa dùng chung cho Đồng bộ và Sao lưu tại Cấu hình hệ thống → Google Service Account. Hai mục kết nối cũ đã được gỡ khỏi menu Dữ liệu.

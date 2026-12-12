@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
-import { FilterBar } from '../../../components/common/FilterBar';
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
 import { Column, DataTable } from '../../../components/common/DataTable';
 import { PaginationFooter } from '../../../components/common/Pagination';
 import { Badge } from '../../../components/ui/Badge';
@@ -304,8 +304,10 @@ export const ActivityLogsPage: React.FC = () => {
   const debouncedQuery = useDebouncedValue(queryDraft, 400);
   useEffect(() => setQueryDraft(query), [query]);
   useEffect(() => {
-    if (debouncedQuery !== query) updateQuery({ q: debouncedQuery.trim() || undefined, page: 1 });
-  }, [debouncedQuery, query, updateQuery]);
+    if (debouncedQuery === queryDraft && debouncedQuery.trim() !== query) {
+      updateQuery({ q: debouncedQuery.trim() || undefined, page: 1 });
+    }
+  }, [debouncedQuery, queryDraft, query, updateQuery]);
 
   const selectTab = (tab: ActivityLogTabKey) => {
     updateQuery({ tab, page: 1, status: undefined, program: undefined, trigger: undefined, module: undefined, actor: undefined });
@@ -416,6 +418,7 @@ export const ActivityLogsPage: React.FC = () => {
   };
 
   const resetFilters = () => {
+    setQueryDraft('');
     updateQuery({
       q: undefined,
       module: undefined,
@@ -429,17 +432,45 @@ export const ActivityLogsPage: React.FC = () => {
     });
   };
 
-  const filterChips = useMemo(() => {
-    const chips: Array<{ key: string; label: string; clear: () => void }> = [];
-    if (query) chips.push({ key: 'q', label: `Từ khóa: ${query}`, clear: () => updateQuery({ q: undefined, page: 1 }) });
-    if (moduleFilter !== 'ALL') chips.push({ key: 'module', label: AUDIT_MODULES.find((item) => item.key === moduleFilter)?.label || moduleFilter, clear: () => updateQuery({ module: undefined, page: 1 }) });
-    if (actorFilter) chips.push({ key: 'actor', label: actors.find((actor) => String(actor.id) === actorFilter)?.displayLabel || 'Người thực hiện', clear: () => updateQuery({ actor: undefined, page: 1 }) });
-    if (statusFilter !== 'ALL') chips.push({ key: 'status', label: `Trạng thái: ${statusFilter}`, clear: () => updateQuery({ status: undefined, page: 1 }) });
-    if (programFilter !== 'ALL') chips.push({ key: 'program', label: `Chương trình: ${programFilter}`, clear: () => updateQuery({ program: undefined, page: 1 }) });
-    if (triggerFilter !== 'ALL') chips.push({ key: 'trigger', label: triggerFilter === 'AUTO' ? 'Tự động' : 'Thủ công', clear: () => updateQuery({ trigger: undefined, page: 1 }) });
-    if (fromDate !== DEFAULT_RANGE.fromDate || toDate !== DEFAULT_RANGE.toDate) chips.push({ key: 'date', label: `${fromDate} → ${toDate}`, clear: () => updateQuery({ from: DEFAULT_RANGE.fromDate, to: DEFAULT_RANGE.toDate, page: 1 }) });
-    return chips;
-  }, [actorFilter, actors, fromDate, moduleFilter, programFilter, query, statusFilter, toDate, triggerFilter, updateQuery]);
+  const statusLabels: Record<string, string> = activeTab === 'login'
+    ? { SUCCESS: 'Thành công', FAILED: 'Sai thông tin', LOCKED: 'Bị khóa', DISABLED: 'Vô hiệu hóa' }
+    : activeTab === 'sync'
+      ? { SUCCESS: 'Thành công', PARTIAL_FAILED: 'Một phần lỗi', FAILED: 'Thất bại', ROLLED_BACK: 'Đã hoàn tác' }
+      : { SUCCESS: 'Thành công', FAILED: 'Thất bại' };
+  const programLabels: Record<string, string> = { JLPT: 'JLPT', KAIWA: 'Kaiwa', TEACHER: 'Giáo viên' };
+  const actorLabel = activeTab === 'login' ? 'Người dùng' : 'Người thực hiện';
+  const filterChips: ActiveFilterChip[] = [];
+
+  if (queryDraft.trim()) filterChips.push({
+    id: 'q', label: 'Từ khóa', value: queryDraft.trim(), onRemove: () => {
+      setQueryDraft('');
+      updateQuery({ q: undefined, page: 1 });
+    },
+  });
+  if (activeTab === 'audit' && moduleFilter !== 'ALL') filterChips.push({
+    id: 'module', label: 'Phân hệ', value: AUDIT_MODULES.find((item) => item.key === moduleFilter)?.label ?? moduleFilter,
+    onRemove: () => updateQuery({ module: undefined, page: 1 }),
+  });
+  if ((activeTab === 'audit' || activeTab === 'login') && actorFilter) filterChips.push({
+    id: 'actor', label: actorLabel, value: actors.find((actor) => String(actor.id) === actorFilter)?.displayLabel ?? actorFilter,
+    onRemove: () => updateQuery({ actor: undefined, page: 1 }),
+  });
+  if (activeTab !== 'audit' && statusFilter !== 'ALL') filterChips.push({
+    id: 'status', label: 'Trạng thái', value: statusLabels[statusFilter] ?? statusFilter,
+    onRemove: () => updateQuery({ status: undefined, page: 1 }),
+  });
+  if ((activeTab === 'sync' || activeTab === 'backup') && programFilter !== 'ALL') filterChips.push({
+    id: 'program', label: 'Chương trình', value: programLabels[programFilter] ?? programFilter,
+    onRemove: () => updateQuery({ program: undefined, page: 1 }),
+  });
+  if (activeTab === 'sync' && triggerFilter !== 'ALL') filterChips.push({
+    id: 'trigger', label: 'Kích hoạt', value: triggerFilter === 'AUTO' ? 'Tự động' : 'Thủ công',
+    onRemove: () => updateQuery({ trigger: undefined, page: 1 }),
+  });
+  if (fromDate !== DEFAULT_RANGE.fromDate || toDate !== DEFAULT_RANGE.toDate) filterChips.push({
+    id: 'date', label: 'Ngày', value: fromDate === toDate ? fromDate : `${fromDate} → ${toDate}`,
+    onRemove: () => updateQuery({ from: DEFAULT_RANGE.fromDate, to: DEFAULT_RANGE.toDate, page: 1 }),
+  });
 
   const metrics: ActivityMetric[] = useMemo(() => {
     if (activeTab === 'audit') return [
@@ -582,34 +613,70 @@ export const ActivityLogsPage: React.FC = () => {
       <div className="space-y-5">
         <ActivityLogOverview metrics={metrics} />
 
-        {activeTab === 'audit' && (
-          <Card className="p-3 sm:p-4">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <div><p className="text-sm font-bold text-text-primary">Phân hệ nghiệp vụ</p><p className="text-xs text-text-muted">Chọn nhanh phạm vi thao tác cần kiểm tra</p></div>
-              <Badge variant="info">{auditData.total} bản ghi</Badge>
-            </div>
-            <div className="flex max-w-full gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {AUDIT_MODULES.map((item) => {
-                const active = moduleFilter === item.key;
-                const count = item.key === 'ALL' ? auditData.moduleCounts.ALL ?? auditData.total : auditData.moduleCounts[item.key] ?? 0;
-                return <button id={`activity-module-${item.key.toLowerCase()}`} key={item.key} type="button" onClick={() => updateQuery({ module: item.key, page: 1 })} className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${active ? 'border-primary bg-primary text-white shadow-sm shadow-primary/20' : 'border-border bg-surface text-text-secondary hover:border-primary-border hover:bg-primary-soft hover:text-primary'}`}><span>{item.label}</span><span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-surface/20 text-white' : 'bg-surface-muted text-text-muted'}`}>{count}</span></button>;
-              })}
-            </div>
-          </Card>
-        )}
-
-        <FilterBar title="Tìm kiếm và lọc lịch sử" activeCount={filterChips.length} hasActiveFilters={filterChips.length > 0} onClear={resetFilters} gridClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end">
-          <div className="sm:col-span-2 lg:col-span-3">
-            <Input id="activity-search" label="Tìm kiếm" value={queryDraft} onChange={(event) => setQueryDraft(event.target.value)} placeholder={activeTab === 'login' ? 'Email hoặc địa chỉ IP...' : 'Mã, tên hoặc nội dung thay đổi...'} leftIcon={<Search className="h-4 w-4" />} helperText="Tự động tìm sau 400ms" />
+        <FilterBar
+          variant="learning"
+          chips={filterChips}
+          resultSummary={`${currentTotal.toLocaleString('vi-VN')} ${activeTab === 'backup' ? 'đợt sao lưu' : 'bản ghi'}`}
+          onClear={resetFilters}
+          viewControls={<ActivityDateControls fromDate={fromDate} toDate={toDate} onChange={(from, to) => updateQuery({ from, to, page: 1 })} />}
+        >
+          <div className="learning-filter-search">
+            <Input
+              id="activity-search"
+              type="search"
+              aria-label="Tìm kiếm lịch sử hoạt động"
+              value={queryDraft}
+              onChange={(event) => setQueryDraft(event.target.value)}
+              placeholder={activeTab === 'login' ? 'Email hoặc địa chỉ IP...' : 'Mã, tên hoặc nội dung thay đổi...'}
+              leftIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+            />
           </div>
-          <ActivityDateControls fromDate={fromDate} toDate={toDate} onChange={(from, to) => updateQuery({ from, to, page: 1 })} />
-          {(activeTab === 'audit' || activeTab === 'login') && <Select id="activity-actor" label={activeTab === 'audit' ? 'Người thực hiện' : 'Người dùng'} value={actorFilter} onChange={(event) => updateQuery({ actor: event.target.value, page: 1 })}><option value="">Tất cả</option>{actors.filter((actor) => actor.id !== null).map((actor) => <option key={String(actor.id)} value={String(actor.id)}>{actor.displayLabel}</option>)}</Select>}
-          {(activeTab === 'sync' || activeTab === 'backup') && <Select id="activity-program" label="Chương trình" value={programFilter} onChange={(event) => updateQuery({ program: event.target.value, page: 1 })}><option value="ALL">Tất cả</option><option value="JLPT">JLPT</option><option value="KAIWA">KAIWA</option><option value="TEACHER">Giáo viên</option></Select>}
-          {activeTab !== 'audit' && <Select id="activity-status" label="Trạng thái" value={statusFilter} onChange={(event) => updateQuery({ status: event.target.value, page: 1 })}><option value="ALL">Tất cả</option>{activeTab === 'login' ? <><option value="SUCCESS">Thành công</option><option value="FAILED">Sai thông tin</option><option value="LOCKED">Bị khóa</option><option value="DISABLED">Vô hiệu hóa</option></> : activeTab === 'sync' ? <><option value="SUCCESS">Thành công</option><option value="PARTIAL_FAILED">Một phần lỗi</option><option value="FAILED">Thất bại</option><option value="ROLLED_BACK">Đã hoàn tác</option></> : <><option value="SUCCESS">Thành công</option><option value="FAILED">Thất bại</option></>}</Select>}
-          {activeTab === 'sync' && <Select id="activity-trigger" label="Kích hoạt" value={triggerFilter} onChange={(event) => updateQuery({ trigger: event.target.value, page: 1 })}><option value="ALL">Tất cả</option><option value="AUTO">Tự động</option><option value="MANUAL">Thủ công</option></Select>}
+          {activeTab === 'audit' && (
+            <div className="learning-filter-wide">
+              <Select id="activity-module" aria-label="Phân hệ nghiệp vụ" value={moduleFilter}
+                onChange={(event) => updateQuery({ module: event.target.value, page: 1 })}>
+                {AUDIT_MODULES.map(({ key, label }) => (
+                  <option key={key} value={key}>
+                    {key === 'ALL' ? 'Tất cả phân hệ' : label} ({auditData.moduleCounts[key] ?? (key === 'ALL' ? auditData.total : 0)})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {(activeTab === 'audit' || activeTab === 'login') && (
+            <div className="learning-filter-wide">
+              <Select id="activity-actor" aria-label={actorLabel} value={actorFilter}
+                onChange={(event) => updateQuery({ actor: event.target.value, page: 1 })}>
+                <option value="">{actorLabel}</option>
+                {actors.filter((actor) => actor.id !== null).map((actor) => (
+                  <option key={String(actor.id)} value={String(actor.id)}>{actor.displayLabel}</option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {(activeTab === 'sync' || activeTab === 'backup') && (
+            <Select id="activity-program" aria-label="Chương trình" value={programFilter}
+              onChange={(event) => updateQuery({ program: event.target.value, page: 1 })}>
+              <option value="ALL">Chương trình</option>
+              {Object.entries(programLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          )}
+          {activeTab !== 'audit' && (
+            <Select id="activity-status" aria-label="Trạng thái" value={statusFilter}
+              onChange={(event) => updateQuery({ status: event.target.value, page: 1 })}>
+              <option value="ALL">Trạng thái</option>
+              {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          )}
+          {activeTab === 'sync' && (
+            <Select id="activity-trigger" aria-label="Kích hoạt" value={triggerFilter}
+              onChange={(event) => updateQuery({ trigger: event.target.value, page: 1 })}>
+              <option value="ALL">Kích hoạt</option>
+              <option value="AUTO">Tự động</option>
+              <option value="MANUAL">Thủ công</option>
+            </Select>
+          )}
         </FilterBar>
-
-        {filterChips.length > 0 && <div className="-mt-2 flex flex-wrap items-center gap-2" aria-label="Bộ lọc đang áp dụng"><span className="text-xs font-semibold text-text-muted">Đang lọc:</span>{filterChips.map((chip) => <button key={chip.key} type="button" onClick={chip.clear} className="inline-flex items-center gap-1.5 rounded-full border border-primary-border bg-primary-soft px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-blue-100">{chip.label}<XCircle className="h-3.5 w-3.5" /></button>)}</div>}
 
         {loadError ? <InlineError message={loadError} onRetry={fetchCurrentView} /> : <>
           <div className="hidden lg:block">

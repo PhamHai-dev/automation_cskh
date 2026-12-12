@@ -1,5 +1,7 @@
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { EditIcon } from '../../../components/ui/EditIcon';
 import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
+import { getLearningStatusOptions, normalizeJlptActiveState, normalizeLearningStatus } from '../../../lib/learning-status-filter';
 import React, { useEffect, useState, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { studentsApi, StudentsListMeta } from '../api/students.api';
@@ -366,7 +368,6 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   const debouncedSearch = useDebouncedValue(searchTerm.trim(), 300);
   const [programFilter, setProgramFilter] = useState<ProgramFilter>(() => normalizeProgramFilter(searchParams.get('program')));
   const isJlptProgram = programFilter === 'JLPT';
-  const enrollmentStatusLabel = isJlptProgram ? 'Trạng thái ghi danh' : 'Trạng thái';
 
   // Column visibility preference (per user, per page, auto-adjusted by programFilter)
   const { visible: visibleColumns } = useColumnVisibility(
@@ -377,7 +378,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   // Helper: keep a column unless hidden by user/program filter (columns without key are always kept)
   const keepColumn = (col: Column<Student>): boolean =>
     !col.key || visibleColumns[col.key] !== false;
-  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
+  const [statusFilter, setStatusFilter] = useState(() => normalizeLearningStatus(programFilter, searchParams.get('status')));
   const [modelFilter, setModelFilter] = useState(() => searchParams.get('model') || '');
   const [paymentFilter, setPaymentFilter] = useState(() => searchParams.get('payment') || '');
   const [csFilter, setCsFilter] = useState(() => searchParams.get('cs') || '');
@@ -499,7 +500,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     const nextUrlFilterSignature = JSON.stringify({
       search: queryValue('search'),
       program: normalizedProgram,
-      status: queryValue('status'),
+      status: normalizeLearningStatus(normalizedProgram, queryValue('status')),
       model: queryValue('model'),
       payment: queryValue('payment'),
       cs: queryValue('cs'),
@@ -515,7 +516,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
     setSearchTerm((current) => current === queryValue('search') ? current : queryValue('search'));
     setProgramFilter((current) => current === normalizedProgram ? current : normalizedProgram);
-    setStatusFilter((current) => current === queryValue('status') ? current : queryValue('status'));
+    setStatusFilter(normalizeLearningStatus(normalizedProgram, queryValue('status')));
     setModelFilter((current) => current === queryValue('model') ? current : queryValue('model'));
     setPaymentFilter((current) => current === queryValue('payment') ? current : queryValue('payment'));
     setCsFilter((current) => current === queryValue('cs') ? current : queryValue('cs'));
@@ -547,6 +548,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   }, [
     debouncedSearch,
     programFilter,
+    isJlptProgram,
     statusFilter,
     modelFilter,
     paymentFilter,
@@ -728,7 +730,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       pageSize,
       search: debouncedSearch || undefined,
       program_type: programFilter,
-      status: statusFilter || undefined,
+      status: isJlptProgram ? undefined : statusFilter || undefined,
+      jlpt_active_state: isJlptProgram ? normalizeJlptActiveState(statusFilter) : undefined,
       model: modelFilter || undefined,
       payment: paymentFilter || undefined,
       cs_id: parsedCsId,
@@ -1030,10 +1033,10 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       });
     };
     const rangeLabel = (minimum: string, maximum: string) =>
-      minimum && maximum ? `${minimum}–${maximum}` : minimum ? `≥ ${minimum}` : `≤ ${maximum}`;
+      minimum === maximum ? `= ${minimum}` : minimum && maximum ? `${minimum} → ${maximum}` : minimum ? `≥ ${minimum}` : `≤ ${maximum}`;
 
     if (searchTerm.trim()) chips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
-    if (statusFilter) chips.push({ id: 'status', label: enrollmentStatusLabel, value: ENROLLMENT_STATUS_LABELS[statusFilter]?.label || statusFilter, onRemove: () => setStatusFilter('') });
+    if (statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: getLearningStatusOptions(programFilter).find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
     if (modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: modelFilter, onRemove: () => setModelFilter('') });
     if (paymentFilter) chips.push({ id: 'payment', label: 'Học phí', value: paymentFilter, tone: programFilter === 'JLPT' ? 'jlpt' : 'neutral', onRemove: () => setPaymentFilter('') });
     if (isAdminOrManage && csFilter) chips.push({ id: 'cs', label: 'CVHT', value: csOptions.find((option) => option.value === csFilter)?.label || csFilter, onRemove: () => setCsFilter('') });
@@ -1047,12 +1050,14 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     if (extendedFilters.schedulePattern || extendedFilters.startTime) chips.push({ id: 'schedule', label: 'Lịch học', value: [extendedFilters.schedulePattern, extendedFilters.startTime].filter(Boolean).join(' · '), onRemove: () => clearExtended('schedulePattern', 'startTime') });
     if (extendedFilters.totalSessionsMin || extendedFilters.totalSessionsMax) chips.push({ id: 'total-sessions', label: 'Tổng buổi', value: rangeLabel(extendedFilters.totalSessionsMin, extendedFilters.totalSessionsMax), onRemove: () => clearExtended('totalSessionsMin', 'totalSessionsMax') });
     if (extendedFilters.remainingSessionsMin || extendedFilters.remainingSessionsMax) chips.push({ id: 'remaining-sessions', label: 'Còn lại', value: rangeLabel(extendedFilters.remainingSessionsMin, extendedFilters.remainingSessionsMax), onRemove: () => clearExtended('remainingSessionsMin', 'remainingSessionsMax') });
+    if (extendedFilters.startDateFrom || extendedFilters.startDateTo) chips.push({ id: 'start-date', label: 'Ngày bắt đầu', value: rangeLabel(extendedFilters.startDateFrom, extendedFilters.startDateTo), onRemove: () => clearExtended('startDateFrom', 'startDateTo') });
+    if (extendedFilters.endDateFrom || extendedFilters.endDateTo) chips.push({ id: 'end-date', label: 'Ngày kết thúc', value: rangeLabel(extendedFilters.endDateFrom, extendedFilters.endDateTo), onRemove: () => clearExtended('endDateFrom', 'endDateTo') });
     if (extendedFilters.hasClass) chips.push({ id: 'has-class', label: 'Xếp lớp', value: extendedFilters.hasClass === 'true' ? 'Đã xếp' : 'Chưa xếp', onRemove: () => clearExtended('hasClass') });
     if (extendedFilters.hasTeacher) chips.push({ id: 'has-teacher', label: 'Giáo viên', value: extendedFilters.hasTeacher === 'true' ? 'Đã có' : 'Chưa có', onRemove: () => clearExtended('hasTeacher') });
     if (extendedFilters.birthYearMin || extendedFilters.birthYearMax) chips.push({ id: 'birth-year', label: 'Năm sinh', value: rangeLabel(extendedFilters.birthYearMin, extendedFilters.birthYearMax), onRemove: () => clearExtended('birthYearMin', 'birthYearMax') });
     if (extendedFilters.occupation) chips.push({ id: 'occupation', label: 'Nghề nghiệp', value: extendedFilters.occupation, onRemove: () => clearExtended('occupation') });
     return chips;
-  }, [searchTerm, programFilter, isJlptProgram, enrollmentStatusLabel, statusFilter, modelFilter, paymentFilter, csFilter, cvhtFilter, saleFilter, genderFilter, extendedFilters, isAdminOrManage, csOptions]);
+  }, [searchTerm, programFilter, isJlptProgram, statusFilter, modelFilter, paymentFilter, csFilter, cvhtFilter, saleFilter, genderFilter, extendedFilters, isAdminOrManage, csOptions]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -2707,6 +2712,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
             value={programFilter}
             onChange={(event) => {
               setProgramFilter(event.target.value as ProgramFilter);
+              setStatusFilter('');
               if (event.target.value !== 'JLPT') setExtendedFilters((current) => ({ ...current, courseCode: '' }));
               setPage(1);
             }}
@@ -2723,16 +2729,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label={`Lọc theo ${enrollmentStatusLabel.toLowerCase()}`}
+            aria-label="Lọc theo trạng thái"
             className="h-9 w-full cursor-pointer rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
           >
-            <option value="">{isJlptProgram ? 'Trạng thái ghi danh' : 'Tất cả trạng thái'}</option>
-            <option value="STUDYING">Đang học</option>
-            <option value="PAUSED">Bảo lưu</option>
-            <option value="WAITING_CLASS">Chờ lớp</option>
-            <option value="FINISHED">Kết thúc</option>
-            <option value="UPCOMING">Sắp học</option>
-            <option value="NOT_STARTED">Chưa học</option>
+            <option value="">Tất cả trạng thái</option>
+            {getLearningStatusOptions(programFilter).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
 
@@ -2908,39 +2909,22 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
         <div className="col-span-full mt-1 border-t border-border/60 pt-3">
           <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">Tiến độ & thời gian</p>
         </div>
-        {[
-          ['totalSessionsMin', 'Tổng buổi từ'],
-          ['totalSessionsMax', 'Tổng buổi đến'],
-          ['remainingSessionsMin', 'Buổi còn lại từ'],
-          ['remainingSessionsMax', 'Buổi còn lại đến'],
-          ['birthYearMin', 'Năm sinh từ'],
-          ['birthYearMax', 'Năm sinh đến'],
-        ].map(([field, label]) => (
-          <div key={field}>
-            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{label}</label>
-            <input
-              type="number"
-              value={advancedFilterDraft[field as keyof StudentExtendedFilterState]}
-              onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, [field]: event.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
-            />
-          </div>
-        ))}
-        {[
-          ['startDateFrom', 'Bắt đầu từ'],
-          ['startDateTo', 'Bắt đầu đến'],
-          ['endDateFrom', 'Kết thúc từ'],
-          ['endDateTo', 'Kết thúc đến'],
-        ].map(([field, label]) => (
-          <div key={field}>
-            <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">{label}</label>
-            <input
-              type="date"
-              value={advancedFilterDraft[field as keyof StudentExtendedFilterState]}
-              onChange={(event) => setAdvancedFilterDraft((previous) => ({ ...previous, [field]: event.target.value }))}
-              className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm text-text-primary shadow-xs outline-none transition focus:ring-2 focus:ring-primary"
-            />
-          </div>
+        {([
+          ['totalSessionsMin', 'totalSessionsMax', 'Tổng số buổi', 'number'],
+          ['remainingSessionsMin', 'remainingSessionsMax', 'Số buổi còn lại', 'number'],
+          ['birthYearMin', 'birthYearMax', 'Năm sinh', 'number'],
+          ['startDateFrom', 'startDateTo', 'Ngày bắt đầu', 'date'],
+          ['endDateFrom', 'endDateTo', 'Ngày kết thúc', 'date'],
+        ] as const).map(([fromKey, toKey, label, type]) => (
+          <BoundedFilterField
+            key={fromKey}
+            className="sm:col-span-2"
+            label={label}
+            type={type}
+            from={advancedFilterDraft[fromKey]}
+            to={advancedFilterDraft[toKey]}
+            onChange={(from, to) => setAdvancedFilterDraft(previous => ({ ...previous, [fromKey]: from, [toKey]: to }))}
+          />
         ))}
         <div className="col-span-full">
           <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-text-secondary">Nghề nghiệp</label>

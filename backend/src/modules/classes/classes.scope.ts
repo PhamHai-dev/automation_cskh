@@ -2,8 +2,9 @@ import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../../prisma/client';
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { AppError } from '../../middlewares/error.middleware';
+import { jlptActiveEnrollmentWhere, type JlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 
-export async function getAccessibleClassIds(user: AuthUser): Promise<number[] | null> {
+export async function getAccessibleClassIds(user: AuthUser, jlptActiveState?: JlptActiveState): Promise<number[] | null> {
   if (user.roles.includes('ADMIN')) {
     return null;
   }
@@ -31,6 +32,7 @@ export async function getAccessibleClassIds(user: AuthUser): Promise<number[] | 
       where: {
         enrollment: {
           student: { deleted_at: null },
+          ...(jlptActiveState ? { AND: [jlptActiveEnrollmentWhere(jlptActiveState)] } : {}),
           OR: [
             { cs_id: { in: allowedCsIds } },
             { cs_viewers: { some: { cs_id: { in: allowedCsIds } } } },

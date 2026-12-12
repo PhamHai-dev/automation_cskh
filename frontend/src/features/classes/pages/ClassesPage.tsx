@@ -1,4 +1,5 @@
 import { EditIcon } from '../../../components/ui/EditIcon';
+import { normalizeJlptActiveState, normalizeLearningStatus } from '../../../lib/learning-status-filter';
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { classesApi } from '../api/classes.api';
@@ -163,7 +164,7 @@ const readLearningFilters = (params: URLSearchParams, isTeacher = false, isCS = 
   return {
     ...INITIAL_ENROLLMENT_FILTERS,
     searchQuery: params.get('search') || '',
-    statusFilter: params.get('status') || '',
+    statusFilter: normalizeLearningStatus(program, params.get('status')),
     modelFilter: params.get('model') || '',
     teacherName: !isTeacher ? params.get('teacher') || '' : '',
     teacherCode: !isTeacher ? params.get('teacherCode') || '' : '',
@@ -173,23 +174,23 @@ const readLearningFilters = (params: URLSearchParams, isTeacher = false, isCS = 
     selectedSale: !isTeacher && !isCS ? params.get('sale') || '' : '',
     schedulePattern: params.get('schedule') || '',
     startTime: params.get('startTime') || '',
-    totalSessionsOp: params.get('totalOp') === 'EXACT' ? 'EXACT' : 'RANGE',
+    totalSessionsOp: params.get('totalOp') === 'RANGE' || (!params.has('totalOp') && (params.has('totalMin') || params.has('totalMax'))) ? 'RANGE' : 'EXACT',
     totalSessionsExact: params.get('totalExact') || '',
     totalSessionsMin: params.get('totalMin') || '',
     totalSessionsMax: params.get('totalMax') || '',
-    attendedSessionsOp: params.get('attendedOp') === 'EXACT' ? 'EXACT' : 'RANGE',
+    attendedSessionsOp: params.get('attendedOp') === 'RANGE' || (!params.has('attendedOp') && (params.has('attendedMin') || params.has('attendedMax'))) ? 'RANGE' : 'EXACT',
     attendedSessionsExact: params.get('attendedExact') || '',
     attendedSessionsMin: params.get('attendedMin') || '',
     attendedSessionsMax: params.get('attendedMax') || '',
-    remainingSessionsOp: params.get('remainingOp') === 'EXACT' ? 'EXACT' : 'RANGE',
+    remainingSessionsOp: params.get('remainingOp') === 'RANGE' || (!params.has('remainingOp') && (params.has('remainingMin') || params.has('remainingMax'))) ? 'RANGE' : 'EXACT',
     remainingSessionsExact: params.get('remainingExact') || '',
     remainingSessionsMin: params.get('remainingMin') || '',
     remainingSessionsMax: params.get('remainingMax') || '',
-    startDateOp: params.get('startDateOp') === 'EXACT' ? 'EXACT' : 'RANGE',
+    startDateOp: params.get('startDateOp') === 'RANGE' || (!params.has('startDateOp') && (params.has('startDateFrom') || params.has('startDateTo'))) ? 'RANGE' : 'EXACT',
     startDateExact: params.get('startDateExact') || '',
     startDateFrom: params.get('startDateFrom') || '',
     startDateTo: params.get('startDateTo') || '',
-    endDateOp: params.get('endDateOp') === 'EXACT' ? 'EXACT' : 'RANGE',
+    endDateOp: params.get('endDateOp') === 'RANGE' || (!params.has('endDateOp') && (params.has('endDateFrom') || params.has('endDateTo'))) ? 'RANGE' : 'EXACT',
     endDateExact: params.get('endDateExact') || '',
     endDateFrom: params.get('endDateFrom') || '',
     endDateTo: params.get('endDateTo') || '',
@@ -218,6 +219,7 @@ interface EnrolledStudentItem {
   end_date?: string | null;
   status?: string;
   program_type?: string;
+  jlpt_active_state?: string | null;
   sale_name?: string | null;
   cs_staff_code?: string | null;
   cs_id?: number | null;
@@ -379,7 +381,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   // Lịch sử: lọc theo tuần/tháng và ngày có buổi học.
-  const [detailedFilterMode, setDetailedFilterMode] = useState<DetailedFilterMode>('month');
+  const [detailedFilterMode, setDetailedFilterMode] = useState<DetailedFilterMode>(() => searchParams.get('period') === 'week' ? 'week' : 'month');
   const showTeacherWeek = isTeacher && activeTab === 'detailed' && detailedFilterMode === 'week';
   const [onlyDaysWithSessions, setOnlyDaysWithSessions] = useState<boolean>(false);
   const [currentPeriodDate, setCurrentPeriodDate] = useState<Date>(() => {
@@ -536,7 +538,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     () => ({
       search: debouncedSearch || undefined,
       program_type: programFilter,
-      status: filters.statusFilter || undefined,
+      status: programFilter === 'KAIWA' ? filters.statusFilter || undefined : undefined,
+      jlpt_active_state: programFilter === 'JLPT' ? normalizeJlptActiveState(filters.statusFilter) : undefined,
       package_name: debouncedPackageName || undefined,
       course_level: filters.courseLevel || undefined,
       teacher_name: !isTeacher && filters.teacherName ? filters.teacherName : undefined,
@@ -829,6 +832,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         end_date: enr?.end_date || null,
         status: effectiveStatus,
         program_type: enr?.program_type || cls.program_type || 'KAIWA',
+        jlpt_active_state: enr?.program_metadata?.active_state,
         sale_name: enr?.sale_name || enr?.sale?.name || null,
         cs_staff_code: enr?.cs?.staff_code || null,
         cs_id: enrCsId,
@@ -841,7 +845,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   // Kiểm tra 1 học viên trong lớp có khớp với các bộ lọc cấp học viên đang bật hay không
   const doesStudentMatchClassFilters = (st: EnrolledStudentItem, cls: Class): boolean => {
-    if (filters.statusFilter) {
+    if (filters.statusFilter && programFilter === 'JLPT' && normalizeJlptActiveState(st.jlpt_active_state) !== filters.statusFilter) return false;
+    if (filters.statusFilter && programFilter === 'KAIWA') {
       if ((st.status || '').toUpperCase() !== filters.statusFilter.toUpperCase()) {
         return false;
       }
@@ -1401,6 +1406,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     setProgramFilter(program);
     setFilters((previous) => ({
       ...previous,
+      statusFilter: '',
       courseLevel: program === 'KAIWA' ? previous.courseLevel : '',
     }));
     setPage(1);
@@ -1507,7 +1513,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         }
       }
 
-      if (filters.statusFilter) {
+      if (filters.statusFilter && programFilter === 'JLPT' && students.length === 0) return false;
+      if (filters.statusFilter && programFilter === 'KAIWA') {
         const classDisplayStatus = resolveClassDisplayStatus(c, students).statusKey;
         if (classDisplayStatus === filters.statusFilter) return true;
         if (students.length > 0 && students.some((st) => st.status === filters.statusFilter)) {
@@ -1700,23 +1707,23 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     setOptionalParam('sale', !isCSOnly && !isTeacher ? filters.selectedSale : '');
     setOptionalParam('schedule', filters.schedulePattern);
     setOptionalParam('startTime', filters.startTime);
-    setOptionalParam('totalOp', filters.totalSessionsOp, 'RANGE');
+    setOptionalParam('totalOp', filters.totalSessionsOp);
     setOptionalParam('totalExact', filters.totalSessionsExact);
     setOptionalParam('totalMin', filters.totalSessionsMin);
     setOptionalParam('totalMax', filters.totalSessionsMax);
-    setOptionalParam('attendedOp', filters.attendedSessionsOp, 'RANGE');
+    setOptionalParam('attendedOp', filters.attendedSessionsOp);
     setOptionalParam('attendedExact', filters.attendedSessionsExact);
     setOptionalParam('attendedMin', filters.attendedSessionsMin);
     setOptionalParam('attendedMax', filters.attendedSessionsMax);
-    setOptionalParam('remainingOp', filters.remainingSessionsOp, 'RANGE');
+    setOptionalParam('remainingOp', filters.remainingSessionsOp);
     setOptionalParam('remainingExact', filters.remainingSessionsExact);
     setOptionalParam('remainingMin', filters.remainingSessionsMin);
     setOptionalParam('remainingMax', filters.remainingSessionsMax);
-    setOptionalParam('startDateOp', filters.startDateOp, 'RANGE');
+    setOptionalParam('startDateOp', filters.startDateOp);
     setOptionalParam('startDateExact', filters.startDateExact);
     setOptionalParam('startDateFrom', filters.startDateFrom);
     setOptionalParam('startDateTo', filters.startDateTo);
-    setOptionalParam('endDateOp', filters.endDateOp, 'RANGE');
+    setOptionalParam('endDateOp', filters.endDateOp);
     setOptionalParam('endDateExact', filters.endDateExact);
     setOptionalParam('endDateFrom', filters.endDateFrom);
     setOptionalParam('endDateTo', filters.endDateTo);
@@ -1734,6 +1741,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     const todayMonthStr = todayStr.slice(0, 7);
     if (currentMonthStr !== todayMonthStr) next.set('month', currentMonthStr);
     else next.delete('month');
+
+    if (activeTab === 'detailed' && detailedFilterMode === 'week') next.set('period', 'week');
+    else next.delete('period');
 
     if (page > 1) next.set('page', String(page));
     else next.delete('page');
@@ -1755,6 +1765,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     selectedDate,
     onlyScheduledOnDate,
     currentPeriodDate,
+    detailedFilterMode,
     page,
     pageSize,
     searchParams,
@@ -3535,29 +3546,10 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       </span>
 
       <ColumnVisibilityDropdown scope={prefScope} />
-
-      {filteredClasses.length > 0 && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={handleToggleExpandAll}
-          leftIcon={
-            allExpanded ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )
-          }
-          className="h-8 text-xs font-semibold"
-        >
-          {allExpanded ? 'Thu gọn tất cả lớp' : 'Mở rộng tất cả lớp'}
-        </Button>
-      )}
     </div>
   );
 
   return (
-    <JlptLearningProvider key={`classes-${selectedDate}-${programFilter}-${displayMode}-${page}`}>
     <PageContainer>
       <PageHeader
         title={isTeacher ? 'Điểm danh' : 'Lớp học & Điểm danh'}
@@ -3701,7 +3693,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       />
 
       {/* NỘI DUNG CHÍNH: THEO HỌC VIÊN (hoặc Tab 3 Thống kê) ⇄ THEO LỚP HỌC */}
-      {showTeacherWeek ? (
+      <JlptLearningProvider key={`classes-${selectedDate}-${programFilter}-${displayMode}-${page}`}>{showTeacherWeek ? (
         <div className="min-w-0 rounded-2xl border border-border bg-surface" aria-busy={loadingClasses}>
           {loadingClasses || (!classesResult && !classQueryError) ? (
             <p role="status" className="py-10 text-center text-sm text-text-secondary">Đang tải lịch sử điểm danh...</p>
@@ -3777,6 +3769,19 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         )
       ) : (
       <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
+        {filteredClasses.length > 0 && (
+          <div className="flex justify-end border-b border-border/80 px-3 py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleToggleExpandAll}
+              leftIcon={allExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              className="h-8 text-xs text-text-secondary"
+            >
+              {allExpanded ? 'Thu gọn tất cả lớp' : 'Mở rộng tất cả lớp'}
+            </Button>
+          </div>
+        )}
         {/* Thanh Nghiệp Vụ Hàng Loạt (Bulk Action Bar) dùng chung cho cả 3 Role ở chế độ Theo Lớp học */}
         {(selectedEnrollmentIds.size > 0 || selectedClassIds.size > 0) &&
           (activeTab === 'quick' || (activeTab === 'detailed' && !isTeacher)) && (
@@ -5001,7 +5006,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
           );
         })()}
       </div>
-      )}
+      )}</JlptLearningProvider>
 
       {/* Xác nhận xóa ca đã có điểm danh (xóa ca sẽ xóa luôn các bản ghi điểm danh của ca đó) */}
       <Modal
@@ -5506,6 +5511,5 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         )}
       </Modal>
     </PageContainer>
-    </JlptLearningProvider>
   );
 };

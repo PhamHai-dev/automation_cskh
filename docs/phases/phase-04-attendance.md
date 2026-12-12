@@ -136,6 +136,12 @@
 - [x] 75/75 bài kiểm tra frontend, TypeScript và bản build Vite đạt. Mẫu trình duyệt dùng các component thật ở 1440, 768 và 390 px đạt, gồm cả trạng thái bảng trống.
 - [ ] Trình duyệt toàn trang bị timeout khi đọc DOM. Lint bị chặn do workspace thiếu cấu hình ESLint.
 
+## Đồng nhất bộ lọc điểm danh — 2026-12-12
+
+- [x] Đối soát và Việc cần xử lý dùng khung lọc Học viên, đưa ô ngày xuống hàng riêng và hiển thị tổng ở góc trên bên phải.
+- [x] Cụm Ngày học ở Đối soát giữ dropdown và ô ngày cùng hàng khi đủ chiều rộng.
+- [x] Nút thu gọn/mở rộng lớp chuyển sang bên phải bảng. Gỡ trang Lịch dạy độc lập và dùng Lịch sử điểm danh theo tuần để mở lịch từ dashboard giáo viên.
+
 ## Lịch sử điểm danh theo tuần cho giáo viên — 2026-12-11
 
 - [x] Tài khoản thuần TEACHER xem lịch theo ca trong tuần bằng bố cục dùng chung với Lịch dạy. Truy vấn danh sách lớp hiện có lấy trọn tuần theo bộ lọc.
@@ -152,3 +158,9 @@
 ## Thao tác chỉnh sửa lớp — 2026-12-07
 
 - [x] Bỏ nút Phân công GV khỏi các dòng và thanh thao tác của bảng. ADMIN/MANAGE quản lý giáo viên từ tab Giáo viên trong hộp Chỉnh sửa lớp theo quyền hiện có.
+
+## Trạng thái và khoảng lọc — 2026-12-12
+
+- Điểm danh & Lớp học dùng sáu trạng thái Kaiwa hoặc Active/Deactive của ghi danh JLPT. Cả hai chế độ theo học viên và theo lớp lọc trước phân trang.
+- Các bộ lọc ngày và số buổi dùng Bằng mặc định và cho phép chọn Từ … đến.
+- Ô tìm kiếm ưu tiên 28rem, các ô lọc nhanh phân bố theo `space-between` và tự xuống hàng khi thiếu chỗ.

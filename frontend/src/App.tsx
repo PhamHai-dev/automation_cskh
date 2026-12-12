@@ -86,16 +86,7 @@ function App() {
 
               <Route path="/teachers" element={<TeachersPage />} />
               <Route path="/giao-vien" element={<Navigate to="/teachers" replace />} />
-              <Route
-                path="/teachers/schedule"
-                element={
-                  <MyTeachingSessionsPage
-                    initialMainTab="schedule"
-                    pageTitle="Lịch dạy"
-                    showMainTabs={false}
-                  />
-                }
-              />
+              <Route path="/teachers/schedule" element={<Navigate to="/teachers/tasks" replace />} />
               <Route
                 path="/teachers/tasks"
                 element={
@@ -190,16 +181,7 @@ function App() {
               <Route element={<ProtectedRoute allowedRoles={['TEACHER']} />}>
                 <Route path="/teacher/dashboard" element={<TeacherDashboardPage />} />
                 <Route path="/teacher/attendance" element={<ClassesPage initialDisplayMode="classes" />} />
-                <Route
-                  path="/teacher/schedule"
-                  element={
-                    <MyTeachingSessionsPage
-                      initialMainTab="schedule"
-                      pageTitle="Lịch dạy"
-                      showMainTabs={false}
-                    />
-                  }
-                />
+                <Route path="/teacher/schedule" element={<Navigate to="/teacher/attendance?tab=detailed&period=week" replace />} />
                 <Route path="/teacher/tasks" element={<TeacherAttendanceTrackingPage />} />
                 <Route path="/teacher/students" element={<TeacherStudentInfoPage />} />
                 <Route path="/teacher/notifications" element={<CarePage />} />
@@ -207,8 +189,8 @@ function App() {
               </Route>
 
               {/* Alias tương thích với các liên kết giáo viên cũ. */}
-              <Route path="/teacher/my-sessions" element={<Navigate to="/teacher/schedule" replace />} />
-              <Route path="/lich-day-cua-toi" element={<Navigate to="/teacher/schedule" replace />} />
+              <Route path="/teacher/my-sessions" element={<Navigate to="/teacher/attendance?tab=detailed&period=week" replace />} />
+              <Route path="/lich-day-cua-toi" element={<Navigate to="/teacher/attendance?tab=detailed&period=week" replace />} />
               <Route path="/teacher/student-info" element={<Navigate to="/teacher/students" replace />} />
               <Route path="/thong-tin-hoc-vien-gv" element={<Navigate to="/teacher/students" replace />} />
               <Route path="/teacher/attendance-tracking" element={<Navigate to="/teacher/tasks" replace />} />

@@ -108,7 +108,7 @@ export class ClassesService {
   }
 
   async getAllClasses(user?: AuthUser, options?: ClassListQueryOptions) {
-    const accessibleIds = user ? await getAccessibleClassIds(user) : null;
+    const accessibleIds = user ? await getAccessibleClassIds(user, options?.jlptActiveState) : null;
     const classes = await this.repository.findAll(accessibleIds, options);
     await this.normalizeMissingClassCodes(classes);
     return classes.map((c) => this.formatClass(c, user));
@@ -118,7 +118,7 @@ export class ClassesService {
     user?: AuthUser,
     options?: ClassListQueryOptions,
   ): Promise<ClassListResult> {
-    const accessibleIds = user ? await getAccessibleClassIds(user) : null;
+    const accessibleIds = user ? await getAccessibleClassIds(user, options?.jlptActiveState) : null;
     const rawClasses = await this.repository.findAll(accessibleIds, options);
     await this.normalizeMissingClassCodes(rawClasses);
     const data = rawClasses.map((c) => this.formatClass(c, user));

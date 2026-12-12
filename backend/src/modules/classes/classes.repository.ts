@@ -1,3 +1,4 @@
+import { jlptActiveEnrollmentWhere } from '../../shared/utils/jlpt-active-state-filter';
 import { prisma } from '../../prisma/client';
 import {
   CreateClassDTO,
@@ -312,6 +313,16 @@ export class ClassesRepository {
       });
     }
 
+    if (options?.jlptActiveState) {
+      andClauses.push({
+        program_type: 'JLPT',
+        enrollment_classes: { some: { enrollment: {
+          student: { deleted_at: null },
+          ...jlptActiveEnrollmentWhere(options.jlptActiveState),
+        } } },
+      });
+    }
+
     if (options?.status && options.status.trim()) {
       const st = options.status.trim().toUpperCase();
       if (st === 'FINISHED') {
@@ -604,7 +615,10 @@ export class ClassesRepository {
           },
         },
         enrollment_classes: {
-          where: { enrollment: { student: { deleted_at: null } } },
+          where: { enrollment: {
+            student: { deleted_at: null },
+            ...(options?.jlptActiveState ? jlptActiveEnrollmentWhere(options.jlptActiveState) : {}),
+          } },
           include: {
             enrollment: {
               include: {
@@ -668,7 +682,10 @@ export class ClassesRepository {
         const countedStudents = await prisma.enrollmentClass.count({
           where: {
             ...(where ? { class: where } : {}),
-            enrollment: { student: { deleted_at: null } },
+            enrollment: {
+              student: { deleted_at: null },
+              ...(options?.jlptActiveState ? jlptActiveEnrollmentWhere(options.jlptActiveState) : {}),
+            },
           },
         });
         if (typeof countedStudents === 'number') totalStudentsCount = countedStudents;

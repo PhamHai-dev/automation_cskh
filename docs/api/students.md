@@ -24,6 +24,8 @@ Base: `/api/v1/students`
 `GET /api/v1/students` áp dụng search/filter trong backend, sau data scope và trước phân trang.
 
 - chung: `page`, `pageSize`, `search`, `program_type`, `status`, `gender`;
+- `jlpt_active_state` nhận `ACTIVE` hoặc `DEACTIVE`, khớp `Enrollment.program_metadata.active_state` của ghi danh JLPT trong phạm vi xem trước phân trang.
+- `GET /api/v1/students/jlpt-attendance-report` cũng hỗ trợ `jlpt_active_state` trong phạm vi báo cáo chuyên cần JLPT.
 - phân công: `cs_id`, `cvht`, `sale`;
 - khóa học: `package_name`, `course_code`, `model`, `payment`;
 - lớp/GV: `class_name`, `class_code`, `teacher_name`, `teacher_code`, `has_class`, `has_teacher`;

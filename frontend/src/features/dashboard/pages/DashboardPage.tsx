@@ -1,3 +1,4 @@
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/common/PageContainer';
@@ -201,24 +202,15 @@ const DashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Từ ngày</label>
-            <input
-              type="date"
-              value={filters.date_from || ''}
-              onChange={(e) => setFilters({ ...filters, date_from: e.target.value || undefined })}
-              className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">Đến ngày</label>
-            <input
-              type="date"
-              value={filters.date_to || ''}
-              onChange={(e) => setFilters({ ...filters, date_to: e.target.value || undefined })}
-              className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
-            />
-          </div>
+          <BoundedFilterField
+            label="Ngày"
+            from={filters.date_from || ''}
+            to={filters.date_to || ''}
+            className="sm:col-span-2"
+            onChange={(from, to) => setFilters(previous => ({
+              ...previous, date_from: from || undefined, date_to: to || undefined,
+            }))}
+          />
         </FilterBar>
       )}
 

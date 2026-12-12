@@ -1088,8 +1088,9 @@ export const BroadcastCampaignsPanel: React.FC<BroadcastCampaignsPanelProps> = (
       </div>
 
       {/* ─── Filter & Action Bar ─────────────────────────────────────────────── */}
-      <FilterBar showHeader={false} gridClassName="grid min-w-0 grid-cols-1 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-3">
+      <FilterBar showHeader={false}>
             <Input
+              className="filter-search"
               label="Tìm chiến dịch"
               placeholder="Tìm theo tên chiến dịch, nội dung..."
               value={searchQuery}

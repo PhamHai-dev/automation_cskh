@@ -21,6 +21,7 @@ Nhóm query chính:
 
 - nhận dạng: `search`, `class_name`, `teacher_name`, `teacher_code`;
 - chương trình: `program_type`, `course_category`, `course_level`;
+- `jlpt_active_state` nhận `ACTIVE` hoặc `DEACTIVE`, khớp `Enrollment.program_metadata.active_state` của ghi danh JLPT trong phạm vi xem trước phân trang.
 - khóa học: `package_name`, `status`, `model_filter`, `sale`;
 - lịch học: `schedule_pattern`, `start_time`;
 - ngày: `start_date_*`, `end_date_*` với `EXACT` hoặc `RANGE`;

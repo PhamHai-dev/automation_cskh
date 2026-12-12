@@ -508,18 +508,22 @@ Theo yêu cầu mới nhất, ô chưa điểm danh mặc định hiển thị `
 
 - Bảng hiển thị trực tiếp với bộ chọn Theo tuần/Theo tháng. Dòng Trạng thái ô điểm danh nằm dưới vùng cuộn ngang và trên phân trang.
 - Ô chưa có kết quả dùng `–`. Nếu ô có ghi chú thì giữ dấu chỉ báo để mở chi tiết. Ô đã chấm hiển thị mã kết quả và tình trạng đối soát theo quyền.
-- Với tài khoản thuần TEACHER, Theo tuần dùng lưới ngày và thẻ ca chung với Lịch dạy. Lưới có 7 cột trên desktop, 2 cột trên tablet và 1 cột trên mobile. Chi tiết ca ở chế độ chỉ đọc.
+- Với tài khoản thuần TEACHER, Theo tuần hiển thị lưới ngày và thẻ ca trong Lịch sử điểm danh. Lưới có 7 cột trên desktop, 2 cột trên tablet và 1 cột trên mobile. Chi tiết ca ở chế độ chỉ đọc.
 
-## Shared learning filter panel — 2026-11-25
+## Tìm kiếm và bộ lọc dùng chung
 
-Các trang Học viên, Báo cáo học tập/JLPT, Học viên của tôi và Lớp học/Điểm danh dùng `FilterBar` với `variant="learning"`:
+Trang Học viên là mẫu cho `FilterBar variant="learning"`. Cấu trúc này cũng dùng ở Báo cáo học tập/JLPT, Học viên của tôi, Điểm danh & Lớp học, Nhiệm vụ & Thông báo, Đối soát điểm danh, Gói học, Giáo viên, Việc cần xử lý, Đồng bộ, Sao lưu dữ liệu, Lịch sử hoạt động và Người dùng & Phân quyền.
 
-- Chỉ có một tiêu đề in đậm `Tìm kiếm & Bộ lọc`; không subtitle, giữ PageHeader.
-- Hàng 1: tìm kiếm và điều kiện có độ rộng co giãn (search ưu tiên rộng hơn), gap cố định 0.75rem; không dùng space-between giữa các ô gây khoảng trống lớn. Drawer không chịu sizing ô lọc.
+- Tiêu đề `Tìm kiếm & Bộ lọc` ở trái và tổng kết quả của danh sách ở phải.
+- Hàng 1 ưu tiên khoảng 28rem cho ô tìm kiếm và khoảng 9rem cho ô lọc nhanh. Hàng phân bố khoảng trống giữa các ô theo `space-between`, với khoảng cách tối thiểu 0.75rem. Các ô tự xuống hàng khi thiếu chỗ.
 - Hàng 2: `Hiển thị` và `Cột hiển thị` luôn đứng đầu hàng, kế đến chế độ xem/checkbox/tuần-tháng; ngày hoặc kỳ ở cuối hàng, căn phải. Nhóm cột không bị đẩy sang cuối hàng.
 - Không có nút khớp theo giáo viên tại hàng 2 của Lớp học/Điểm danh (cả Theo học viên và Theo lớp học). Bulk action theo dòng đã chọn trong bảng vẫn giữ nguyên.
-- Hàng 3 luôn hiển thị `Đang áp dụng`; rỗng ghi `Chưa áp dụng bộ lọc` và reset disabled.
+- Hàng cuối hiển thị `Đang áp dụng` và nút xóa bên phải. Nhiệm vụ đặt số nhiệm vụ đang hiển thị bên trái hàng thứ hai, cạnh các điều kiện đang áp dụng.
+- **Thu gọn/Mở rộng tất cả lớp** nằm ở mép phải của bảng Theo lớp học.
+- Đồng bộ và Sao lưu mặc định **Tất cả chương trình**. Các ô chọn tại đây dài hơn để hiện đầy đủ tên lựa chọn.
 - Với bảng yêu cầu chọn Kaiwa hoặc JLPT, ô chọn chương trình mặc định Kaiwa và nằm ở hàng điều kiện. Hàng `Đang áp dụng` tóm tắt các điều kiện có thể xóa. Xóa bộ lọc giữ chương trình đang chọn.
-- Mobile cho phép wrap, ô lọc full width; dùng semantic tokens, không đổi filter variant ngoài nhóm learning.
+- Trên mobile, ô tìm kiếm chiếm cả hàng và các ô lọc ngắn có thể đứng cạnh nhau. Thanh lọc dùng chung áp dụng cách chia này cho các trang danh sách.
+- Ô lọc ngày và số dùng `FilterRangeField` với dropdown **Bằng** hoặc **Từ … đến**. **Bằng** hiện một ô. **Từ … đến** hiện hai ô có mũi tên ở giữa. Các màn hình có khoảng ngày tự động mở ở chế độ khoảng theo giá trị đã có.
+- Khi nhãn nằm cạnh dropdown, giữ nhãn, dropdown và ô giá trị cùng một hàng nếu đủ chỗ. Trên màn hình hẹp, hai ô ngày và mũi tên xuống hàng cùng nhau.
 - Matrix dùng điều khiển từ page nên không render toolbar riêng; nơi sử dụng độc lập vẫn giữ toolbar hiện có.
 - Teacher thuần không có teacher name/code filters; backend vẫn là authority cho scope, counts và options.

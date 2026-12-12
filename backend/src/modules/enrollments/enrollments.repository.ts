@@ -1,3 +1,4 @@
+import { jlptActiveEnrollmentWhere } from '../../shared/utils/jlpt-active-state-filter';
 import { prisma } from '../../prisma/client';
 import {
   CreateEnrollmentDTO,
@@ -240,6 +241,8 @@ export class EnrollmentsRepository {
     if (programType) {
       andClauses.push({ program_type: programType });
     }
+
+    if (filters?.jlptActiveState) andClauses.push(jlptActiveEnrollmentWhere(filters.jlptActiveState));
 
     // 3. Sale filter (only applied when saleIdentifier or filters.sale is provided;
     // because scope is already in `andClauses`, this narrows within scope and never widens it)

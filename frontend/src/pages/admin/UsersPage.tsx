@@ -4,7 +4,7 @@ import { apiClient } from '../../api/client';
 import { PageContainer } from '../../components/common/PageContainer';
 import { PageHeader } from '../../components/common/PageHeader';
 import { DataTable, Column } from '../../components/common/DataTable';
-import { FilterBar } from '../../components/common/FilterBar';
+import { FilterBar, type ActiveFilterChip } from '../../components/common/FilterBar';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Input } from '../../components/ui/Input';
@@ -178,7 +178,9 @@ export const UsersPage: React.FC = () => {
     });
   }, [users, searchTerm, roleFilter]);
 
-  const activeFiltersCount = (searchTerm ? 1 : 0) + (roleFilter ? 1 : 0);
+  const filterChips: ActiveFilterChip[] = [];
+  if (searchTerm.trim()) filterChips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
+  if (roleFilter) filterChips.push({ id: 'role', label: 'Vai trò', value: ROLE_LABELS[roleFilter] ?? roleFilter, onRemove: () => setRoleFilter('') });
 
   const columns: Column<User>[] = [
     {
@@ -302,54 +304,46 @@ export const UsersPage: React.FC = () => {
 
       <>
         <FilterBar
-          title="Tìm kiếm & Lọc người dùng"
-          activeCount={activeFiltersCount}
+          variant="learning"
+          chips={filterChips}
+          resultSummary={`${filteredUsers.length.toLocaleString('vi-VN')} người dùng`}
           onClear={() => {
             setSearchTerm('');
             setRoleFilter('');
           }}
-            gridClassName="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-end"
+        >
+          <div className="learning-filter-search relative">
+            <input
+              type="search"
+              aria-label="Tìm theo họ tên hoặc email"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Nhập tên hoặc email..."
+              className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
+            />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
+          </div>
+
+          <select
+            aria-label="Vai trò"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+            className="learning-filter-wide h-9 rounded-xl border border-border bg-surface px-3 text-sm text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
           >
-            <div>
-              <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                Tìm theo Tên hoặc Email
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Nhập tên hoặc email..."
-                  className="w-full h-9 pl-9 pr-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-                />
-                <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
-              </div>
-            </div>
+            <option value="">Tất cả vai trò</option>
+            <option value="ADMIN">Quản trị viên (ADMIN)</option>
+            <option value="MANAGE">Quản lý nhóm (MANAGE)</option>
+            <option value="CS">Nhân viên CVHT (CS)</option>
+            <option value="TEACHER">Giáo viên (TEACHER)</option>
+          </select>
+        </FilterBar>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-                Vai trò
-              </label>
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition cursor-pointer"
-              >
-                <option value="">Tất cả vai trò</option>
-                <option value="ADMIN">Quản trị viên (ADMIN)</option>
-                <option value="MANAGE">Quản lý nhóm (MANAGE)</option>
-                <option value="CS">Nhân viên CVHT (CS)</option>
-                <option value="TEACHER">Giáo viên (TEACHER)</option>
-              </select>
-            </div>
-          </FilterBar>
-
-          <DataTable
-            columns={columns}
-            data={filteredUsers}
-            isLoading={loading}
-            emptyMessage="Không tìm thấy người dùng nào phù hợp."
-          />
+        <DataTable
+          columns={columns}
+          data={filteredUsers}
+          isLoading={loading}
+          emptyMessage="Không tìm thấy người dùng nào phù hợp."
+        />
       </>
 
       {/* Modal Thêm/Sửa */}

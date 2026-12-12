@@ -1,3 +1,4 @@
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { DEFAULT_PROGRAM_FILTER, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -156,11 +157,16 @@ export const CarePage: React.FC = () => {
   const [notifications, setNotifications] = useState<AttendanceNotificationItem[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread' | 'read'>('all');
+  const [notificationTotal, setNotificationTotal] = useState(0);
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [markingId, setMarkingId] = useState<number | null>(null);
   const [markingAll, setMarkingAll] = useState<boolean>(false);
   const [notifPage, setNotifPage] = useState<number>(1);
   const [notifPageSize, setNotifPageSize] = useState<number>(25);
+  const changeNotificationFilter = (status: typeof notificationFilter) => {
+    setNotificationFilter(status);
+    setNotifPage(1);
+  };
 
   // Fetch notifications
   const loadNotifications = useCallback(
@@ -172,6 +178,7 @@ export const CarePage: React.FC = () => {
           limit: 100,
         });
         setNotifications(result.items);
+        setNotificationTotal(result.total);
         setUnreadCount(result.unreadCount);
       } catch (err: any) {
         console.error('Failed to load care notifications', err);
@@ -279,7 +286,7 @@ export const CarePage: React.FC = () => {
     if (unreadCount === 0) return;
     try {
       setMarkingAll(true);
-      await careApi.markAllNotificationsRead();
+      const { updatedCount } = await careApi.markAllNotificationsRead();
       const nowIso = new Date().toISOString();
       setNotifications((prev) => {
         if (notificationFilter === 'unread') {
@@ -292,6 +299,10 @@ export const CarePage: React.FC = () => {
         }));
       });
       setUnreadCount(0);
+      if (notificationFilter === 'read') {
+        setNotificationTotal((total) => total + updatedCount);
+        void loadNotifications('read');
+      }
       toast.success('Đã đánh dấu tất cả thông báo là đã đọc');
     } catch (err: any) {
       toast.error(err.response?.data?.error?.message || 'Không thể đánh dấu tất cả đã đọc');
@@ -359,11 +370,6 @@ export const CarePage: React.FC = () => {
     (value.enrollment_id ? 1 : 0);
   const appliedTaskAdvancedCount = taskAdvancedCount(taskFilter);
   const draftTaskAdvancedCount = taskAdvancedCount(taskAdvancedDraft);
-  const taskActiveCount =
-    (taskSearch.trim() ? 1 : 0) +
-    (taskFilter.status ? 1 : 0) +
-    (taskFilter.due_filter ? 1 : 0) +
-    appliedTaskAdvancedCount;
   const resetTaskPage = () => setTaskPage(1);
   const updateTaskQuickFilter = (patch: Partial<TaskFilterParams>) => {
     resetTaskPage();
@@ -391,6 +397,12 @@ export const CarePage: React.FC = () => {
     }));
     setShowTaskAdvancedFilters(false);
   };
+  const clearLogSearch = () => {
+    setPendingEnrollmentId(null);
+    setSelectedEnrollmentId(null);
+    setLogs([]);
+  };
+
   const clearTaskAdvancedDraft = () => setTaskAdvancedDraft({});
   const clearAllTaskFilters = () => {
     setTaskSearch('');
@@ -482,14 +494,13 @@ export const CarePage: React.FC = () => {
       {activeTab === 'tasks' && !isTeacherOnly ? (
         <div className="space-y-3">
           <FilterBar
-            variant="toolbar"
-            title="Tìm kiếm & lọc nhiệm vụ chăm sóc"
-            activeCount={taskActiveCount}
+            variant="learning"
             chips={taskFilterChips}
             resultSummary={`${taskTotal.toLocaleString('vi-VN')} nhiệm vụ`}
+            activeSummary={`Hiển thị: ${tasks.length.toLocaleString('vi-VN')} / ${taskTotal.toLocaleString('vi-VN')} nhiệm vụ`}
             onClear={clearAllTaskFilters}
           >
-            <div className="relative min-w-[220px] flex-[1_1_320px] xl:max-w-[460px]">
+            <div className="learning-filter-search relative">
               <input
                 id="care-task-search"
                 type="search"
@@ -594,16 +605,22 @@ export const CarePage: React.FC = () => {
                   <option value="LOW">Thấp</option>
                 </select>
               </div>
-              {[
-                ['due_from', 'Hạn từ ngày'],
-                ['due_to', 'Hạn đến ngày'],
-                ['created_from', 'Tạo từ ngày'],
-                ['created_to', 'Tạo đến ngày'],
-              ].map(([key, label]) => (
-                <div key={key}>
-                  <label htmlFor={`care-task-${key}`} className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-text-secondary">{label}</label>
-                  <input id={`care-task-${key}`} type="date" value={String(taskAdvancedDraft[key as keyof TaskFilterParams] || '')} onChange={(event) => setTaskAdvancedDraft((current) => ({ ...current, [key]: event.target.value || undefined }))} className="h-9 w-full rounded-xl border border-border bg-white px-3 text-sm shadow-xs outline-none focus:ring-2 focus:ring-primary" />
-                </div>
+              {([
+                ['due_from', 'due_to', 'Hạn xử lý'],
+                ['created_from', 'created_to', 'Ngày tạo'],
+              ] as const).map(([fromKey, toKey, label]) => (
+                <BoundedFilterField
+                  key={fromKey}
+                  label={label}
+                  className="sm:col-span-2"
+                  from={taskAdvancedDraft[fromKey] || ''}
+                  to={taskAdvancedDraft[toKey] || ''}
+                  onChange={(from, to) => setTaskAdvancedDraft(current => ({
+                    ...current,
+                    [fromKey]: from || undefined,
+                    [toKey]: to || undefined,
+                  }))}
+                />
               ))}
               <div>
                 <label htmlFor="care-task-assignee-id" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-text-secondary">ID người phụ trách</label>
@@ -639,21 +656,24 @@ export const CarePage: React.FC = () => {
         </div>
       ) : activeTab === 'logs' && !isTeacherOnly ? (
         <div className="space-y-6">
-          {/* Search Enrollment Bar */}
-          <div className="bg-surface p-4 rounded-2xl border border-border/80 shadow-soft">
-            <form onSubmit={handleSearchEnrollmentLogs} className="flex flex-wrap items-center gap-3">
-              <label className="text-xs font-bold text-text-secondary whitespace-nowrap">
-                Tra cứu theo Học viên / Ghi danh:
-              </label>
-              <div className="flex-1 min-w-[260px] max-w-md">
+          <FilterBar
+            variant="learning"
+            resultSummary={selectedEnrollmentId ? `${logs.length.toLocaleString('vi-VN')} ghi nhận` : undefined}
+            chips={pendingEnrollmentId ? [{
+              id: 'enrollment',
+              label: 'Ghi danh',
+              value: `#${pendingEnrollmentId}`,
+              onRemove: clearLogSearch,
+            }] : []}
+            onClear={clearLogSearch}
+          >
+            <form role="search" aria-label="Tra cứu lịch sử chăm sóc" onSubmit={handleSearchEnrollmentLogs} className="learning-filter-search flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-[1_1_16rem]">
                 <EnrollmentSearchSelect
                   value={pendingEnrollmentId}
                   onChange={(id) => {
-                    setPendingEnrollmentId(id);
-                    if (id === null) {
-                      setSelectedEnrollmentId(null);
-                      setLogs([]);
-                    }
+                    if (id === null) clearLogSearch();
+                    else setPendingEnrollmentId(id);
                   }}
                   placeholder="Tìm theo tên học viên, mã HV, mã ghi danh..."
                 />
@@ -662,7 +682,7 @@ export const CarePage: React.FC = () => {
                 Xem lịch sử
               </Button>
             </form>
-          </div>
+          </FilterBar>
 
           {selectedEnrollmentId ? (
             <div className="bg-surface p-6 rounded-2xl border border-border/80 shadow-soft">
@@ -680,60 +700,29 @@ export const CarePage: React.FC = () => {
           )}
         </div>
       ) : (
-        /* TAB: NOTIFICATIONS */
-        <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
-          {/* Toolbar */}
-          <div className="p-3.5 sm:px-5 border-b border-border/80 bg-surface-subtle/70 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex p-0.5 bg-surface-muted rounded-xl border border-border/70 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setNotificationFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg transition-all ${
-                    notificationFilter === 'all'
-                      ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Tất cả
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotificationFilter('unread')}
-                  className={`px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                    notificationFilter === 'unread'
-                      ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  <span>Chưa đọc</span>
-                  {unreadCount > 0 && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-extrabold ${
-                        notificationFilter === 'unread'
-                          ? 'bg-surface/20 text-white'
-                          : 'bg-primary-soft text-primary'
-                      }`}
-                    >
-                      {unreadCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotificationFilter('read')}
-                  className={`px-3 py-1.5 rounded-lg transition-all ${
-                    notificationFilter === 'read'
-                      ? 'bg-primary text-white shadow-xs font-bold'
-                      : 'text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Đã đọc
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
+        <>
+          <FilterBar
+            variant="learning"
+            resultSummary={`${(notificationFilter === 'unread' ? unreadCount : notificationTotal).toLocaleString('vi-VN')} thông báo`}
+            chips={notificationFilter === 'all' ? [] : [{
+              id: 'read-status',
+              label: 'Trạng thái',
+              value: notificationFilter === 'unread' ? 'Chưa đọc' : 'Đã đọc',
+              onRemove: () => changeNotificationFilter('all'),
+            }]}
+            onClear={() => changeNotificationFilter('all')}
+          >
+            <select
+              aria-label="Trạng thái thông báo"
+              value={notificationFilter}
+              onChange={(event) => changeNotificationFilter(event.target.value as typeof notificationFilter)}
+              className="learning-filter-wide h-9 rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <option value="all">Tất cả thông báo</option>
+              <option value="unread">Chưa đọc ({unreadCount})</option>
+              <option value="read">Đã đọc</option>
+            </select>
+            <div className="flex flex-wrap items-center gap-2" role="presentation">
               <Button
                 variant="outline"
                 size="sm"
@@ -753,185 +742,185 @@ export const CarePage: React.FC = () => {
                 {markingAll ? 'Đang xử lý...' : 'Đánh dấu tất cả đã đọc'}
               </Button>
             </div>
-          </div>
+          </FilterBar>
+          <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
+            <div className="divide-y divide-border/70">
+              {notificationsLoading ? (
+                <div className="py-14 text-center text-xs text-text-muted">
+                  Đang tải danh sách thông báo...
+                </div>
+              ) : notifications.length === 0 ? (
+                <div className="py-16 text-center text-xs text-text-muted flex flex-col items-center gap-2">
+                  <Bell className="w-8 h-8 text-slate-300" />
+                  <span>Không có thông báo nào trong mục này.</span>
+                </div>
+              ) : (
+                notifications
+                  .slice((notifPage - 1) * notifPageSize, notifPage * notifPageSize)
+                  .map((item) => {
+                  const sessionDateFormatted = item.session_date
+                    ? new Date(
+                        item.session_date.length === 10
+                          ? `${item.session_date}T00:00:00`
+                          : item.session_date
+                      ).toLocaleDateString('vi-VN')
+                    : '—';
+                  const createdAtFormatted = item.created_at
+                    ? new Date(item.created_at).toLocaleString('vi-VN')
+                    : '—';
+                  const readAtFormatted = item.read_at
+                    ? new Date(item.read_at).toLocaleString('vi-VN')
+                    : null;
+                  const roleLabel = item.recipient_role === 'TEACHER' ? 'GV' : 'CSKH';
 
-          {/* Notifications List */}
-          <div className="divide-y divide-border/70">
-            {notificationsLoading ? (
-              <div className="py-14 text-center text-xs text-text-muted">
-                Đang tải danh sách thông báo...
-              </div>
-            ) : notifications.length === 0 ? (
-              <div className="py-16 text-center text-xs text-text-muted flex flex-col items-center gap-2">
-                <Bell className="w-8 h-8 text-slate-300" />
-                <span>Không có thông báo nào trong mục này.</span>
-              </div>
-            ) : (
-              notifications
-                .slice((notifPage - 1) * notifPageSize, notifPage * notifPageSize)
-                .map((item) => {
-                const sessionDateFormatted = item.session_date
-                  ? new Date(
-                      item.session_date.length === 10
-                        ? `${item.session_date}T00:00:00`
-                        : item.session_date
-                    ).toLocaleDateString('vi-VN')
-                  : '—';
-                const createdAtFormatted = item.created_at
-                  ? new Date(item.created_at).toLocaleString('vi-VN')
-                  : '—';
-                const readAtFormatted = item.read_at
-                  ? new Date(item.read_at).toLocaleString('vi-VN')
-                  : null;
-                const roleLabel = item.recipient_role === 'TEACHER' ? 'GV' : 'CSKH';
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
-                      !item.is_read
-                        ? 'bg-blue-50/40 border-l-4 border-l-primary hover:bg-blue-50/60'
-                        : 'bg-surface hover:bg-surface-subtle/60'
-                    }`}
-                  >
-                    <div className="space-y-2 min-w-0 flex-1">
-                      {/* Dòng 1: Học viên & Lớp & Buổi */}
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        {!item.is_read && (
-                          <span
-                            className="inline-block w-2.5 h-2.5 rounded-full bg-primary shrink-0"
-                            title="Chưa đọc"
-                          />
-                        )}
-                        <span className="font-extrabold text-text-primary text-sm">
-                          {item.student_name}
-                        </span>
-                        {item.student_code && (
-                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-surface-muted text-text-secondary border border-border">
-                            {item.student_code}
+                  return (
+                    <div
+                      key={item.id}
+                      className={`p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                        !item.is_read
+                          ? 'bg-blue-50/40 border-l-4 border-l-primary hover:bg-blue-50/60'
+                          : 'bg-surface hover:bg-surface-subtle/60'
+                      }`}
+                    >
+                      <div className="space-y-2 min-w-0 flex-1">
+                        {/* Dòng 1: Học viên & Lớp & Buổi */}
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          {!item.is_read && (
+                            <span
+                              className="inline-block w-2.5 h-2.5 rounded-full bg-primary shrink-0"
+                              title="Chưa đọc"
+                            />
+                          )}
+                          <span className="font-extrabold text-text-primary text-sm">
+                            {item.student_name}
                           </span>
-                        )}
-                        <span className="text-text-muted">—</span>
-                        <span className="font-semibold text-text-secondary">
-                          Lớp <strong className="text-text-primary">{item.class_name}</strong>
-                        </span>
-                        <span className="text-text-muted">—</span>
-                        <Badge variant="info" size="sm">
-                          Buổi {item.session_number} ({sessionDateFormatted})
-                        </Badge>
-                      </div>
-
-                      {/* Dòng 2: Chi tiết lệch điểm danh */}
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="text-text-secondary font-medium">
-                          Trạng thái của bạn ({roleLabel}):
-                        </span>
-                        {renderAttendanceStatusBadge(item.previous_status)}
-                        <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
-                        <span className="text-text-secondary font-medium">
-                          Admin/Quản lý chốt:
-                        </span>
-                        {renderAttendanceStatusBadge(item.admin_status)}
-                      </div>
-
-                      {/* Dòng 3: Người sửa & Thời gian */}
-                      <div className="text-[11px] text-text-muted flex flex-wrap items-center gap-2">
-                        <span>
-                          Bởi: <strong className="text-text-secondary">{item.actor_name}</strong>
-                        </span>
-                        <span>·</span>
-                        <span>Lúc: {createdAtFormatted}</span>
-                      </div>
-                    </div>
-
-                    {/* Cột hành động */}
-                    <div className="shrink-0 flex items-center gap-2">
-                      {!item.is_read ? (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={markingId === item.id}
-                          onClick={() => handleMarkAsRead(item.id)}
-                          leftIcon={<Check className="w-3.5 h-3.5" />}
-                        >
-                          {markingId === item.id ? 'Đang lưu...' : 'Đã xem'}
-                        </Button>
-                      ) : (
-                        <div className="flex flex-col items-end gap-0.5">
-                          <Badge variant="neutral" size="sm">
-                            Đã xem
-                          </Badge>
-                          {readAtFormatted && (
-                            <span className="text-[10px] text-text-muted">
-                              {readAtFormatted}
+                          {item.student_code && (
+                            <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-surface-muted text-text-secondary border border-border">
+                              {item.student_code}
                             </span>
                           )}
+                          <span className="text-text-muted">—</span>
+                          <span className="font-semibold text-text-secondary">
+                            Lớp <strong className="text-text-primary">{item.class_name}</strong>
+                          </span>
+                          <span className="text-text-muted">—</span>
+                          <Badge variant="info" size="sm">
+                            Buổi {item.session_number} ({sessionDateFormatted})
+                          </Badge>
                         </div>
-                      )}
+
+                        {/* Dòng 2: Chi tiết lệch điểm danh */}
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-text-secondary font-medium">
+                            Trạng thái của bạn ({roleLabel}):
+                          </span>
+                          {renderAttendanceStatusBadge(item.previous_status)}
+                          <ArrowRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
+                          <span className="text-text-secondary font-medium">
+                            Admin/Quản lý chốt:
+                          </span>
+                          {renderAttendanceStatusBadge(item.admin_status)}
+                        </div>
+
+                        {/* Dòng 3: Người sửa & Thời gian */}
+                        <div className="text-[11px] text-text-muted flex flex-wrap items-center gap-2">
+                          <span>
+                            Bởi: <strong className="text-text-secondary">{item.actor_name}</strong>
+                          </span>
+                          <span>·</span>
+                          <span>Lúc: {createdAtFormatted}</span>
+                        </div>
+                      </div>
+
+                      {/* Cột hành động */}
+                      <div className="shrink-0 flex items-center gap-2">
+                        {!item.is_read ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            disabled={markingId === item.id}
+                            onClick={() => handleMarkAsRead(item.id)}
+                            leftIcon={<Check className="w-3.5 h-3.5" />}
+                          >
+                            {markingId === item.id ? 'Đang lưu...' : 'Đã xem'}
+                          </Button>
+                        ) : (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <Badge variant="neutral" size="sm">
+                              Đã xem
+                            </Badge>
+                            {readAtFormatted && (
+                              <span className="text-[10px] text-text-muted">
+                                {readAtFormatted}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {!notificationsLoading && notifications.length > 0 && (() => {
+              const totalPages = Math.max(1, Math.ceil(notifications.length / notifPageSize));
+              const safePage = Math.min(notifPage, totalPages);
+              const startIdx = (safePage - 1) * notifPageSize + 1;
+              const endIdx = Math.min(safePage * notifPageSize, notifications.length);
+              return (
+                <div className="px-5 py-3 border-t border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
+                  <span>
+                    Hiển thị <strong className="text-text-primary">{startIdx}</strong>–
+                    <strong className="text-text-primary">{endIdx}</strong> /{' '}
+                    <strong className="text-text-primary">{notifications.length}</strong> thông báo
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1.5">
+                      <span>Mỗi trang:</span>
+                      <select
+                        value={notifPageSize}
+                        onChange={(e) => {
+                          setNotifPageSize(Number(e.target.value));
+                          setNotifPage(1);
+                        }}
+                        className="bg-surface border border-border rounded-lg px-2 py-1 text-xs font-semibold text-text-primary"
+                      >
+                        <option value={25}>25</option>
+                        <option value={50}>50</option>
+                        <option value={100}>100</option>
+                        <option value={200}>200</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNotifPage((p) => Math.max(1, p - 1))}
+                        disabled={safePage <= 1}
+                        className="h-7 px-2"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </Button>
+                      <span className="px-2 font-semibold text-text-primary">
+                        {safePage} / {totalPages}
+                      </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setNotifPage((p) => Math.min(totalPages, p + 1))}
+                        disabled={safePage >= totalPages}
+                        className="h-7 px-2"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Button>
                     </div>
                   </div>
-                );
-              })
-            )}
-          </div>
-
-          {!notificationsLoading && notifications.length > 0 && (() => {
-            const totalPages = Math.max(1, Math.ceil(notifications.length / notifPageSize));
-            const safePage = Math.min(notifPage, totalPages);
-            const startIdx = (safePage - 1) * notifPageSize + 1;
-            const endIdx = Math.min(safePage * notifPageSize, notifications.length);
-            return (
-              <div className="px-5 py-3 border-t border-border/80 bg-surface-muted/30 flex flex-wrap items-center justify-between gap-3 text-xs text-text-secondary">
-                <span>
-                  Hiển thị <strong className="text-text-primary">{startIdx}</strong>–
-                  <strong className="text-text-primary">{endIdx}</strong> /{' '}
-                  <strong className="text-text-primary">{notifications.length}</strong> thông báo
-                </span>
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <span>Mỗi trang:</span>
-                    <select
-                      value={notifPageSize}
-                      onChange={(e) => {
-                        setNotifPageSize(Number(e.target.value));
-                        setNotifPage(1);
-                      }}
-                      className="bg-surface border border-border rounded-lg px-2 py-1 text-xs font-semibold text-text-primary"
-                    >
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                      <option value={200}>200</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setNotifPage((p) => Math.max(1, p - 1))}
-                      disabled={safePage <= 1}
-                      className="h-7 px-2"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </Button>
-                    <span className="px-2 font-semibold text-text-primary">
-                      {safePage} / {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setNotifPage((p) => Math.min(totalPages, p + 1))}
-                      disabled={safePage >= totalPages}
-                      className="h-7 px-2"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
                 </div>
-              </div>
-            );
-          })()}
-        </div>
+              );
+            })()}
+          </div>
+        </>
       )}
 
       {/* Task Modal */}

@@ -25,6 +25,7 @@ import { TeachersRepository, SAFE_USER_SELECT as TEACHER_SAFE_USER_SELECT } from
 import { TeachersService } from '../../teachers/teachers.service';
 import { PackagesRepository } from '../../packages/packages.repository';
 import { PackagesService } from '../../packages/packages.service';
+import { jlptActiveEnrollmentWhere, parseJlptActiveState } from '../../../shared/utils/jlpt-active-state-filter';
 import {
   parsePaginationQuery,
   parseSearchQuery,
@@ -44,6 +45,28 @@ const EXPECTED_SAFE_USER_SELECT = {
 describe('Query Validation & Security/Pagination across 5 modules', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('applies the JLPT activity state to scoped student, enrollment and class filters', async () => {
+    const jlptActiveState = parseJlptActiveState('DEACTIVE');
+    expect(() => parseJlptActiveState('STUDYING')).toThrow();
+    const state = jlptActiveEnrollmentWhere(jlptActiveState!);
+    expect(state.OR).toContainEqual({ program_metadata: { path: '$.active_state', equals: 'Deactive' } });
+    const actor = { id: 8, roles: ['CS'] };
+    mockPrisma.student.findMany.mockResolvedValue([]);
+    await new StudentsRepository().findAll({ actor, jlptActiveState, isPaginated: true, pageSize: 10 });
+    const query = mockPrisma.student.findMany.mock.calls[0][0];
+    expect(query.take).toBe(10);
+    expect(query.include.enrollments.where.AND).toEqual(expect.arrayContaining([
+      expect.objectContaining({ OR: expect.arrayContaining([{ cs_id: { in: [8] } }]) }),
+      state,
+    ]));
+    expect(new EnrollmentsRepository().buildWhereClause([8], undefined, { jlptActiveState }).AND).toContainEqual(state);
+    const classWhere = new ClassesRepository().buildWhereClause([12], { jlptActiveState });
+    expect(classWhere.AND).toEqual([
+      { id: { in: [12] } },
+      { program_type: 'JLPT', enrollment_classes: { some: { enrollment: { student: { deleted_at: null }, ...state } } } },
+    ]);
   });
 
   describe('1. Password hash leak prevention (SAFE_USER_SELECT)', () => {

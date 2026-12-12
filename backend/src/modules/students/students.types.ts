@@ -1,3 +1,4 @@
+import type { JlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 export interface CreateStudentDTO {
   // Student core info
   external_id?: string;
@@ -118,6 +119,7 @@ export interface StudentListQueryOptions {
   isPaginated?: boolean;
   search?: string;
   programType?: string;
+  jlptActiveState?: JlptActiveState;
   csId?: number;
   cvht?: string;
   gender?: string;
@@ -185,6 +187,7 @@ export interface JlptAttendanceReportQueryOptions {
   class_code?: string;
   course_track?: string;
   status?: string;
+  jlptActiveState?: JlptActiveState;
   cvht?: string;
   warning_filter?: string;
   student_id?: number;

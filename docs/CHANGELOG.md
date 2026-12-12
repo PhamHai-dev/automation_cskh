@@ -1,5 +1,25 @@
 # Project Changelog
 
+## 2026-12-12 — Đồng nhất tìm kiếm và bộ lọc
+
+- Dùng khung lọc Học viên cho các danh sách nghiệp vụ, quản trị, dữ liệu và lịch sử hoạt động. Đồng bộ và Sao lưu vẫn mặc định lọc tất cả chương trình.
+- Đưa bộ lọc ngày xuống hàng riêng trong Đối soát và Việc cần xử lý. Chuyển thao tác mở rộng/thu gọn sang cạnh phải bảng lớp.
+- Sửa cụm Ngày học bị tách dòng khi thanh lọc vẫn còn đủ chỗ.
+- Gỡ mục Lịch dạy. URL cũ của staff mở Việc cần xử lý. URL cũ của giáo viên mở Lịch sử điểm danh theo tuần.
+
+## 2026-12-12 — Thanh lọc nhiệm vụ chăm sóc
+
+- Đưa số nhiệm vụ và nút Xóa lọc xuống hàng thứ hai, cùng các điều kiện đang áp dụng.
+
+## 2026-12-12 — Bố cục tìm kiếm và bộ lọc
+
+- Tăng chiều rộng ô tìm kiếm và giãn đều các ô lọc trên hàng.
+
+## 2026-12-12 — Bộ lọc trạng thái, ngày và số
+
+- Kaiwa có sáu trạng thái học. JLPT có Active và Deactive, đọc từ ghi danh trước phân trang.
+- Mở rộng ô tìm kiếm trên thanh lọc. Bộ lọc giá trị có Bằng hoặc Từ … đến với mũi tên giữa hai ô.
+
 ## 2026-12-12 — Google Service Account trong Cấu hình hệ thống
 
 - Thay card Cấu hình sao lưu dữ liệu bằng card Google Service Account dành cho ADMIN.

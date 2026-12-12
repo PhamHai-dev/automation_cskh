@@ -61,10 +61,6 @@ export const CareTaskList: React.FC<CareTaskListProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-end px-1 text-xs font-semibold text-text-muted">
-        Tổng số: <span className="ml-1 font-black text-text-primary">{total.toLocaleString('vi-VN')}</span> nhiệm vụ
-      </div>
-
       {/* Task List / Table */}
       {loading ? (
         <div className="py-12 text-center text-text-muted bg-surface rounded-xl border border-border">

@@ -132,17 +132,78 @@ svg.lucide { flex-shrink: 0; }
 }
 
 .learning-filter-row[data-filter-row="conditions"] {
-  justify-content: flex-start;
+  justify-content: space-between;
   align-items: flex-end;
 }
 
-.learning-filter-row[data-filter-row="conditions"] > :not(button):not([role="presentation"]) {
-  flex: 1 1 9rem;
+.filter-bar-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
+.filter-bar-fields > :not(button),
+.learning-filter-row[data-filter-row="conditions"] > :where(:not(button):not([role="presentation"])) {
+  flex: 0 1 9rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.filter-bar-fields > .filter-search,
+.filter-bar-fields > :has(input.filter-search),
 .learning-filter-row[data-filter-row="conditions"] > .learning-filter-search {
-  flex: 2 1 20rem;
-  max-width: none;
+  flex: 1 1 28rem;
+  max-width: min(100%, max(28rem, 55%));
+}
+
+.filter-bar-fields > .filter-bar-wide {
+  flex: 0 1 24rem;
+}
+
+.learning-filter-row[data-filter-row="conditions"] > .learning-filter-wide {
+  flex: 0 1 12rem;
+}
+
+.filter-bar-fields > .filter-range-field,
+.learning-filter-row[data-filter-row="conditions"] > .filter-range-field {
+  flex: 0 1 14rem;
+}
+
+.filter-bar-fields > .filter-range-field[data-operator="RANGE"],
+.learning-filter-row[data-filter-row="conditions"] > .filter-range-field[data-operator="RANGE"] {
+  flex-basis: 23rem;
+}
+
+.filter-range-controls,
+.filter-range-values {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.filter-range-controls {
+  flex-wrap: wrap;
+}
+
+.filter-range-controls > select {
+  flex: 0 0 auto;
+}
+
+.filter-range-values {
+  flex: 1 1 auto;
+  width: 7rem;
+}
+
+.filter-range-field[data-operator="RANGE"] .filter-range-values {
+  width: 14.5rem;
+}
+
+.filter-range-values > input {
+  flex: 1 1 0;
+  width: 0;
 }
 
 .learning-filter-display {
@@ -184,7 +245,7 @@ svg.lucide { flex-shrink: 0; }
 
 .learning-filter-active-content {
   display: flex;
-  flex: 1 1 16rem;
+  flex: 1 1 0%;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
@@ -202,9 +263,24 @@ svg.lucide { flex-shrink: 0; }
 }
 
 @media (max-width: 639px) {
-  .learning-filter-row > :not(button),
-  .learning-filter-row[data-filter-row="conditions"] > :not(button):not([role="presentation"]) {
+  .learning-filter-display > :not(button) {
     flex: 1 1 100%;
     width: 100%;
+  }
+
+  .filter-bar-fields > :not(button),
+  .learning-filter-row[data-filter-row="conditions"] > :where(:not(button):not([role="presentation"])) {
+    flex: 1 1 calc(50% - 0.75rem);
+  }
+
+  .filter-bar-fields > .filter-search,
+  .filter-bar-fields > :has(input.filter-search),
+  .filter-bar-fields > .filter-range-field,
+  .filter-bar-fields > .filter-bar-wide,
+  .learning-filter-row[data-filter-row="conditions"] > .filter-range-field,
+  .learning-filter-row[data-filter-row="conditions"] > .learning-filter-wide,
+  .learning-filter-row[data-filter-row="conditions"] > .learning-filter-search {
+    flex: 1 1 100%;
+    max-width: 100%;
   }
 }

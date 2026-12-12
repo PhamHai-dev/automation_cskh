@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
-import { FilterBar } from '../../../components/common/FilterBar';
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { DataTable, type Column } from '../../../components/common/DataTable';
 import { HorizontalTabs } from '../../../components/ui/HorizontalTabs';
 import { Card } from '../../../components/ui/Card';
@@ -625,39 +626,61 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
 
 
 
-  // Active filter count & clear handler for `<FilterBar>`
-  const activeFilterCount = useMemo(() => {
-    let count = 0;
-    if (searchQuery.trim()) count += 1;
-    if (selectedClassId) count += 1;
-    if (modelFilter !== 'ALL') count += 1;
-    if (mainTab === 'schedule') {
-      if (completionFilter !== 'ALL') count += 1;
-    } else {
-      if (trackingStartDate) count += 1;
-      if (trackingEndDate) count += 1;
-    }
-    return count;
-  }, [
-    searchQuery,
-    selectedClassId,
-    modelFilter,
-    mainTab,
-    completionFilter,
-    trackingStartDate,
-    trackingEndDate,
-  ]);
+  const filterChips: ActiveFilterChip[] = [];
+  const resetFilterPages = () => {
+    setCurrentPage(1);
+    setTrackingPage(1);
+  };
 
-  const handleClearFilters = () => {
+  const clearSearch = () => {
     setSearchQuery('');
     setDebouncedSearch('');
+    resetFilterPages();
+  };
+
+  const changeTrackingDates = (from: string, to: string) => {
+    setTrackingStartDate(from);
+    setTrackingEndDate(to);
+    setTrackingPage(1);
+  };
+
+  if (searchQuery.trim()) {
+    filterChips.push({ id: 'search', label: 'Tìm kiếm', value: searchQuery.trim(), onRemove: clearSearch });
+  }
+  if (selectedClassId) {
+    const className = availableClasses.find((item) => item.id === selectedClassId)?.class_name;
+    filterChips.push({ id: 'class', label: 'Lớp học', value: className ?? String(selectedClassId), onRemove: () => {
+      setSelectedClassId(undefined);
+      resetFilterPages();
+    } });
+  }
+  if (modelFilter !== 'ALL') {
+    filterChips.push({ id: 'model', label: 'Mô hình lớp', value: modelFilter, onRemove: () => {
+      setModelFilter('ALL');
+      resetFilterPages();
+    } });
+  }
+  if (mainTab === 'schedule' && completionFilter !== 'ALL') {
+    filterChips.push({ id: 'completion', label: 'Trạng thái chấm', value: completionFilter === 'PENDING' ? 'Chờ chấm / Chấm thiếu' : 'Đã chấm đủ', onRemove: () => {
+      setCompletionFilter('ALL');
+      setCurrentPage(1);
+    } });
+  }
+  if (mainTab !== 'schedule' && (trackingStartDate || trackingEndDate)) {
+    filterChips.push({
+      id: 'date',
+      label: 'Ngày học',
+      value: trackingStartDate === trackingEndDate ? trackingStartDate : `${trackingStartDate || '…'} → ${trackingEndDate || '…'}`,
+      onRemove: () => changeTrackingDates('', ''),
+    });
+  }
+
+  const handleClearFilters = () => {
+    clearSearch();
     setSelectedClassId(undefined);
     setModelFilter('ALL');
     setCompletionFilter('ALL');
-    setTrackingStartDate('');
-    setTrackingEndDate('');
-    setCurrentPage(1);
-    setTrackingPage(1);
+    changeTrackingDates('', '');
   };
 
   // Helper to mark a single student in a session
@@ -1483,16 +1506,42 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
 
       {/* Cụm FilterBar chuẩn Design System dùng chung cho cả 3 Tab */}
       <FilterBar
-        title="Bộ lọc & Tìm kiếm"
-        activeCount={activeFilterCount}
+        variant="learning"
+        chips={filterChips}
+        resultSummary={`${(mainTab === 'schedule' ? enrichedSessions.length : trackingTotal).toLocaleString('vi-VN')} kết quả`}
         onClear={handleClearFilters}
-        gridClassName="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-end"
+        viewControls={mainTab !== 'schedule' && (
+          <BoundedFilterField
+            className="learning-filter-date"
+            label="Ngày học"
+            inlineLabel
+            from={trackingStartDate}
+            to={trackingEndDate}
+            onChange={changeTrackingDates}
+          />
+        )}
       >
+        <div className="learning-filter-search relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 pointer-events-none" />
+          <input
+            id="sessions-quick-search"
+            type="search"
+            aria-label="Tìm kiếm việc cần xử lý"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              resetFilterPages();
+            }}
+            placeholder="Mã lớp, tên lớp, tên/mã/SĐT HV, bài học..."
+            className="w-full h-9 pl-8 pr-3 border border-border rounded-xl text-xs bg-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
+          />
+        </div>
+
         {isPrivileged && (
-          <div>
+          <div className="learning-filter-wide">
             <label
               htmlFor="sessions-teacher-select"
-              className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
+              className="sr-only"
             >
               Giáo viên phụ trách
             </label>
@@ -1518,49 +1567,10 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
           </div>
         )}
 
-        <div>
-          <label
-            htmlFor="sessions-quick-search"
-            className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
-          >
-            Tìm kiếm nhanh
-          </label>
-          <div className="relative flex items-center">
-            <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 pointer-events-none" />
-            <input
-              id="sessions-quick-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-                setTrackingPage(1);
-              }}
-              placeholder="Mã lớp, tên lớp, tên/mã/SĐT HV, bài học..."
-              className="w-full h-9 pl-8 pr-7 border border-border rounded-xl text-xs bg-surface text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setDebouncedSearch('');
-                  setCurrentPage(1);
-                  setTrackingPage(1);
-                }}
-                className="absolute right-2 text-text-muted hover:text-text-primary cursor-pointer"
-                title="Xóa tìm kiếm"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div>
+        <div className="learning-filter-wide">
           <label
             htmlFor="sessions-class-filter"
-            className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
+            className="sr-only"
           >
             Lớp học
           </label>
@@ -1586,7 +1596,7 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
         <div>
           <label
             htmlFor="sessions-model-filter"
-            className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
+            className="sr-only"
           >
             Mô hình lớp
           </label>
@@ -1608,11 +1618,11 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
           </select>
         </div>
 
-        {mainTab === 'schedule' ? (
+        {mainTab === 'schedule' && (
           <div>
             <label
               htmlFor="sessions-status-filter"
-              className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
+              className="sr-only"
             >
               Trạng thái chấm
             </label>
@@ -1630,46 +1640,6 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
               <option value="PENDING">Chờ chấm / Chấm thiếu</option>
               <option value="COMPLETED">Đã chấm đủ</option>
             </select>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label
-                htmlFor="tracking-start-date"
-                className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
-              >
-                Từ ngày
-              </label>
-              <input
-                id="tracking-start-date"
-                type="date"
-                value={trackingStartDate}
-                onChange={(e) => {
-                  setTrackingStartDate(e.target.value);
-                  setTrackingPage(1);
-                }}
-                className="w-full h-9 px-2.5 border border-border rounded-xl text-xs font-semibold bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="tracking-end-date"
-                className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5"
-              >
-                Đến ngày
-              </label>
-              <input
-                id="tracking-end-date"
-                type="date"
-                value={trackingEndDate}
-                min={trackingStartDate || undefined}
-                onChange={(e) => {
-                  setTrackingEndDate(e.target.value);
-                  setTrackingPage(1);
-                }}
-                className="w-full h-9 px-2.5 border border-border rounded-xl text-xs font-semibold bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
-              />
-            </div>
           </div>
         )}
       </FilterBar>

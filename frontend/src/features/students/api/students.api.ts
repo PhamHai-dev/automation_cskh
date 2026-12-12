@@ -1,3 +1,4 @@
+import type { JlptActiveState } from '../../../lib/learning-status-filter';
 import { apiClient } from '../../../api/client';
 import { PaginatedMeta, PaginatedResponse, normalizePaginatedResponse } from '../../../api/pagination.types';
 import {
@@ -26,6 +27,7 @@ export interface StudentsListParams {
   pageSize?: number;
   search?: string;
   program_type?: string;
+  jlpt_active_state?: JlptActiveState;
   cs_id?: number;
   cvht?: string;
   gender?: string;

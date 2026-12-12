@@ -1,3 +1,4 @@
+import { parseJlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 import { Request, Response, NextFunction } from 'express';
 import { EnrollmentsService } from './enrollments.service';
 import {
@@ -101,6 +102,7 @@ export class EnrollmentsController {
           csId: csId && csId > 0 ? csId : undefined,
           sale,
           status,
+          jlptActiveState: parseJlptActiveState(q.jlpt_active_state),
           packageName,
           courseCategory,
           courseLevel,

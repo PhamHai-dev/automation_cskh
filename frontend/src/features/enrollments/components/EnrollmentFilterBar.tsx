@@ -1,4 +1,6 @@
+import { FilterRangeField } from '../../../components/common/FilterRangeField';
 import type { ProgramFilter } from '../../../lib/program-filter';
+import { getLearningStatusOptions } from '../../../lib/learning-status-filter';
 import React, { useState, useMemo } from 'react';
 import {
   EnrollmentFilterState,
@@ -213,7 +215,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
 
     if (filters.searchQuery) chips.push({ id: 'search', label: 'Tìm kiếm', value: filters.searchQuery, onRemove: () => clearField('searchQuery') });
     if (filters.packageName) chips.push({ id: 'package', label: 'Gói học', value: filters.packageName, onRemove: () => clearField('packageName') });
-    if (filters.statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: filters.statusFilter, onRemove: () => clearField('statusFilter') });
+    if (filters.statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: getLearningStatusOptions(programFilter).find(option => option.value === filters.statusFilter)?.label || filters.statusFilter, onRemove: () => clearField('statusFilter') });
     if (filters.modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: filters.modelFilter, onRemove: () => clearField('modelFilter') });
     if (filters.courseLevel) chips.push({ id: 'level', label: 'Trình độ Kaiwa', value: filters.courseLevel, tone: 'kaiwa', onRemove: () => clearField('courseLevel') });
     addNumericChip('total-sessions', 'Tổng số buổi', filters.totalSessionsOp, filters.totalSessionsExact, filters.totalSessionsMin, filters.totalSessionsMax, ['totalSessionsOp', 'totalSessionsExact', 'totalSessionsMin', 'totalSessionsMax']);
@@ -228,7 +230,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
     if (filters.schedulePattern) chips.push({ id: 'schedule', label: 'Lịch học', value: filters.schedulePattern, onRemove: () => clearField('schedulePattern') });
     if (filters.startTime) chips.push({ id: 'start-time', label: 'Giờ học', value: filters.startTime, onRemove: () => clearField('startTime') });
     return chips;
-  }, [filters, onChange]);
+  }, [filters, onChange, programFilter]);
 
   return (
     <FilterBar variant="learning" chips={[...activeChips, ...contextChips]} onClear={onReset}
@@ -288,13 +290,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
             className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="STUDYING">Đang học</option>
-            <option value="WAITING_CLASS">Chờ lớp</option>
-            <option value="PAUSED">Bảo lưu</option>
-            <option value="FINISHED">Kết thúc</option>
-            <option value="UPCOMING">Sắp học</option>
-            <option value="NOT_STARTED">Chưa học</option>
-            <option value="CANCELLED">Đã hủy</option>
+            {getLearningStatusOptions(programFilter).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
         </div>
 
@@ -376,149 +372,40 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
                 </div>
               )}
 
-              {/* Lọc Tổng số buổi */}
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-text-secondary">
-                    Tổng số buổi
-                  </label>
-                  <select
-                    value={advancedFilters.totalSessionsOp}
-                    onChange={(e) => setAdvancedField('totalSessionsOp', e.target.value as FilterOperator)}
-                    className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
-                    aria-label="Toán tử Tổng số buổi"
-                  >
-                    <option value="RANGE">Khoảng</option>
-                    <option value="EXACT">Bằng</option>
-                  </select>
-                </div>
+              <FilterRangeField
+                label="Tổng số buổi"
+                type="number"
+                min="0"
+                operator={advancedFilters.totalSessionsOp}
+                value={advancedFilters.totalSessionsOp === 'EXACT' ? advancedFilters.totalSessionsExact : advancedFilters.totalSessionsMin}
+                end={advancedFilters.totalSessionsMax}
+                onOperatorChange={operator => setAdvancedField('totalSessionsOp', operator)}
+                onChange={value => setAdvancedField(advancedFilters.totalSessionsOp === 'EXACT' ? 'totalSessionsExact' : 'totalSessionsMin', value)}
+                onEndChange={value => setAdvancedField('totalSessionsMax', value)}
+              />
 
-                {advancedFilters.totalSessionsOp === 'EXACT' ? (
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Nhập số buổi chính xác (vd: 30)"
-                    value={advancedFilters.totalSessionsExact}
-                    onChange={(e) => setAdvancedField('totalSessionsExact', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Tối thiểu"
-                      value={advancedFilters.totalSessionsMin}
-                      onChange={(e) => setAdvancedField('totalSessionsMin', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                    <span className="text-text-muted">—</span>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Tối đa"
-                      value={advancedFilters.totalSessionsMax}
-                      onChange={(e) => setAdvancedField('totalSessionsMax', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                  </div>
-                )}
-              </div>
+              <FilterRangeField
+                label="Số buổi đã học"
+                type="number"
+                min="0"
+                operator={advancedFilters.attendedSessionsOp}
+                value={advancedFilters.attendedSessionsOp === 'EXACT' ? advancedFilters.attendedSessionsExact : advancedFilters.attendedSessionsMin}
+                end={advancedFilters.attendedSessionsMax}
+                onOperatorChange={operator => setAdvancedField('attendedSessionsOp', operator)}
+                onChange={value => setAdvancedField(advancedFilters.attendedSessionsOp === 'EXACT' ? 'attendedSessionsExact' : 'attendedSessionsMin', value)}
+                onEndChange={value => setAdvancedField('attendedSessionsMax', value)}
+              />
 
-              {/* Lọc Số buổi đã học */}
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-text-secondary">
-                    Số buổi đã học
-                  </label>
-                  <select
-                    value={advancedFilters.attendedSessionsOp}
-                    onChange={(e) => setAdvancedField('attendedSessionsOp', e.target.value as FilterOperator)}
-                    className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
-                    aria-label="Toán tử Số buổi đã học"
-                  >
-                    <option value="RANGE">Khoảng</option>
-                    <option value="EXACT">Bằng</option>
-                  </select>
-                </div>
-
-                {advancedFilters.attendedSessionsOp === 'EXACT' ? (
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Nhập số buổi chính xác (vd: 10)"
-                    value={advancedFilters.attendedSessionsExact}
-                    onChange={(e) => setAdvancedField('attendedSessionsExact', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Tối thiểu"
-                      value={advancedFilters.attendedSessionsMin}
-                      onChange={(e) => setAdvancedField('attendedSessionsMin', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                    <span className="text-text-muted">—</span>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="Tối đa"
-                      value={advancedFilters.attendedSessionsMax}
-                      onChange={(e) => setAdvancedField('attendedSessionsMax', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Lọc Số buổi còn lại */}
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-text-secondary">
-                    Số buổi còn lại
-                  </label>
-                  <select
-                    value={advancedFilters.remainingSessionsOp}
-                    onChange={(e) => setAdvancedField('remainingSessionsOp', e.target.value as FilterOperator)}
-                    className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
-                    aria-label="Toán tử Số buổi còn lại"
-                  >
-                    <option value="RANGE">Khoảng</option>
-                    <option value="EXACT">Bằng</option>
-                  </select>
-                </div>
-
-                {advancedFilters.remainingSessionsOp === 'EXACT' ? (
-                  <input
-                    type="number"
-                    placeholder="Nhập số buổi chính xác (vd: 0, 5, -2...)"
-                    value={advancedFilters.remainingSessionsExact}
-                    onChange={(e) => setAdvancedField('remainingSessionsExact', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      placeholder="Tối thiểu"
-                      value={advancedFilters.remainingSessionsMin}
-                      onChange={(e) => setAdvancedField('remainingSessionsMin', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                    <span className="text-text-muted">—</span>
-                    <input
-                      type="number"
-                      placeholder="Tối đa"
-                      value={advancedFilters.remainingSessionsMax}
-                      onChange={(e) => setAdvancedField('remainingSessionsMax', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2.5 text-xs text-text-primary outline-none focus:border-primary"
-                    />
-                  </div>
-                )}
-              </div>
+              <FilterRangeField
+                label="Số buổi còn lại"
+                type="number"
+                operator={advancedFilters.remainingSessionsOp}
+                value={advancedFilters.remainingSessionsOp === 'EXACT' ? advancedFilters.remainingSessionsExact : advancedFilters.remainingSessionsMin}
+                end={advancedFilters.remainingSessionsMax}
+                onOperatorChange={operator => setAdvancedField('remainingSessionsOp', operator)}
+                onChange={value => setAdvancedField(advancedFilters.remainingSessionsOp === 'EXACT' ? 'remainingSessionsExact' : 'remainingSessionsMin', value)}
+                onEndChange={value => setAdvancedField('remainingSessionsMax', value)}
+              />
             </div>
           </div>
 
@@ -624,97 +511,27 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {/* Lọc Ngày bắt đầu học */}
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-text-secondary">
-                    Ngày bắt đầu học
-                  </label>
-                  <select
-                    value={advancedFilters.startDateOp}
-                    onChange={(e) => setAdvancedField('startDateOp', e.target.value as FilterOperator)}
-                    className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
-                    aria-label="Toán tử Ngày bắt đầu"
-                  >
-                    <option value="RANGE">Khoảng</option>
-                    <option value="EXACT">Bằng</option>
-                  </select>
-                </div>
+              <FilterRangeField
+                label="Ngày bắt đầu học"
+                type="date"
+                operator={advancedFilters.startDateOp}
+                value={advancedFilters.startDateOp === 'EXACT' ? advancedFilters.startDateExact : advancedFilters.startDateFrom}
+                end={advancedFilters.startDateTo}
+                onOperatorChange={operator => setAdvancedField('startDateOp', operator)}
+                onChange={value => setAdvancedField(advancedFilters.startDateOp === 'EXACT' ? 'startDateExact' : 'startDateFrom', value)}
+                onEndChange={value => setAdvancedField('startDateTo', value)}
+              />
 
-                {advancedFilters.startDateOp === 'EXACT' ? (
-                  <input
-                    type="date"
-                    value={advancedFilters.startDateExact}
-                    onChange={(e) => setAdvancedField('startDateExact', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                    aria-label="Đúng ngày bắt đầu"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={advancedFilters.startDateFrom}
-                      onChange={(e) => setAdvancedField('startDateFrom', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                      aria-label="Ngày bắt đầu từ"
-                    />
-                    <span className="text-text-muted">—</span>
-                    <input
-                      type="date"
-                      value={advancedFilters.startDateTo}
-                      onChange={(e) => setAdvancedField('startDateTo', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                      aria-label="Ngày bắt đầu đến"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Lọc Ngày kết thúc / Bảo lưu */}
-              <div>
-                <div className="mb-1 flex items-center justify-between">
-                  <label className="text-[11px] font-semibold text-text-secondary">
-                    Ngày kết thúc / Bảo lưu
-                  </label>
-                  <select
-                    value={advancedFilters.endDateOp}
-                    onChange={(e) => setAdvancedField('endDateOp', e.target.value as FilterOperator)}
-                    className="h-6 rounded-md border border-border/80 bg-surface px-1.5 text-[10px] font-bold text-text-secondary outline-none transition focus:border-primary"
-                    aria-label="Toán tử Ngày kết thúc"
-                  >
-                    <option value="RANGE">Khoảng</option>
-                    <option value="EXACT">Bằng</option>
-                  </select>
-                </div>
-
-                {advancedFilters.endDateOp === 'EXACT' ? (
-                  <input
-                    type="date"
-                    value={advancedFilters.endDateExact}
-                    onChange={(e) => setAdvancedField('endDateExact', e.target.value)}
-                    className="h-9 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                    aria-label="Đúng ngày kết thúc"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      value={advancedFilters.endDateFrom}
-                      onChange={(e) => setAdvancedField('endDateFrom', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                      aria-label="Ngày kết thúc từ"
-                    />
-                    <span className="text-text-muted">—</span>
-                    <input
-                      type="date"
-                      value={advancedFilters.endDateTo}
-                      onChange={(e) => setAdvancedField('endDateTo', e.target.value)}
-                      className="h-9 w-1/2 rounded-lg border border-border bg-surface px-2 text-[11px] font-semibold text-text-primary outline-none focus:border-primary"
-                      aria-label="Ngày kết thúc đến"
-                    />
-                  </div>
-                )}
-              </div>
+              <FilterRangeField
+                label="Ngày kết thúc học"
+                type="date"
+                operator={advancedFilters.endDateOp}
+                value={advancedFilters.endDateOp === 'EXACT' ? advancedFilters.endDateExact : advancedFilters.endDateFrom}
+                end={advancedFilters.endDateTo}
+                onOperatorChange={operator => setAdvancedField('endDateOp', operator)}
+                onChange={value => setAdvancedField(advancedFilters.endDateOp === 'EXACT' ? 'endDateExact' : 'endDateFrom', value)}
+                onEndChange={value => setAdvancedField('endDateTo', value)}
+              />
 
               {/* Lọc Lịch học: Input text tìm kiếm (246, 357, LKCD...) */}
               <div>

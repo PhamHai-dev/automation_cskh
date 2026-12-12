@@ -1,3 +1,4 @@
+import type { JlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 export interface CreateEnrollmentDTO {
   external_id?: string;
   student_id: number;
@@ -64,6 +65,7 @@ export interface EnrollmentListFilters {
   isPaginated?: boolean;
   search?: string;
   programType?: string;
+  jlptActiveState?: JlptActiveState;
   csId?: number;
   sale?: string;
   status?: string;

@@ -95,5 +95,6 @@ Dashboard endpoint phải mô tả filter + data scope; CareTask/CareLog write p
    - Tổng quan nhiệm vụ: Quá hạn, đến hạn hôm nay, hạn trong tuần, khẩn cấp/điểm nóng.
 3. Frontend:
    - Trang `CarePage`: 2 tabs (Nhiệm vụ CS + Lịch sử nhật ký Care Timeline).
+   - Thanh lọc nhiệm vụ đặt số kết quả bên trái và nút Xóa lọc bên phải ở hàng thứ hai.
    - Trang `DashboardPage`: KPI cards, thanh phân bổ chuyên cần, ma trận Pivot Care và tổng quan nhiệm vụ.
    - Đã kiểm tra build production hoàn tất không lỗi (`tsc -b && vite build` exit code 0).

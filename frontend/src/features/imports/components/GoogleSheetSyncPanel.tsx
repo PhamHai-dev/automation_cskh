@@ -1,3 +1,5 @@
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { EditIcon } from '../../../components/ui/EditIcon';
 import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -443,11 +445,29 @@ export const GoogleSheetSyncPanel: React.FC = () => {
 
   const refreshHistory = () => setHistoryRefresh(current => current + 1);
 
-  const openSourceHistory = (code: string) => {
+  const resetHistoryFilters = () => {
     setHistoryProgramFilter('ALL');
     setHistoryStatusFilter('ALL');
     setHistoryFromDate('');
     setHistoryToDate('');
+  };
+  const historyFilterChips: ActiveFilterChip[] = [];
+  if (historyProgramFilter !== 'ALL') historyFilterChips.push({
+    id: 'program', label: 'Chương trình', value: historyProgramFilter === 'KAIWA' ? 'Kaiwa' : historyProgramFilter,
+    onRemove: () => setHistoryProgramFilter('ALL'),
+  });
+  if (historyStatusFilter !== 'ALL') historyFilterChips.push({
+    id: 'status', label: 'Kết quả', value: historyStatusFilter === 'SUCCESS' ? 'Thành công' : 'Thất bại',
+    onRemove: () => setHistoryStatusFilter('ALL'),
+  });
+  if (historyFromDate || historyToDate) historyFilterChips.push({
+    id: 'date', label: 'Ngày chạy',
+    value: historyFromDate === historyToDate ? historyFromDate : `${historyFromDate || '…'} → ${historyToDate || '…'}`,
+    onRemove: () => { setHistoryFromDate(''); setHistoryToDate(''); },
+  });
+
+  const openSourceHistory = (code: string) => {
+    resetHistoryFilters();
     const params = new URLSearchParams({ tab: 'history', code });
     navigate(`/data-sync?${params}`);
   };
@@ -996,6 +1016,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
           <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, tab, mã học viên, lớp hoặc liên kết..."
             program={programFilter} onProgram={setProgramFilter}
             status={statusFilter} onStatus={v => setStatusFilter(v as typeof statusFilter)}
+            resultSummary={`${filteredConfigs.length.toLocaleString('vi-VN')} nguồn`}
             activeCount={Number(sourceTypeFilter !== 'ALL') + Number(autoModeFilter !== 'ALL')}
             onReset={() => { setSearchQuery(''); setProgramFilter('ALL'); setStatusFilter('ALL'); setSourceTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>
             <label className="text-xs text-text-secondary">Loại nguồn
@@ -1318,30 +1339,30 @@ export const GoogleSheetSyncPanel: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex items-center gap-1.5 bg-surface border border-border rounded-lg px-2.5 h-9 text-xs text-text-secondary">
-              <span className="text-text-muted">Từ:</span>
-              <input
-                type="date"
-                value={historyFromDate}
-                onChange={(e) => setHistoryFromDate(e.target.value)}
-                className="text-xs text-text-secondary focus:outline-none bg-transparent"
+          <FilterBar
+            variant="learning"
+            className="data-filter-panel"
+            resultSummary={`${(historyData?.total ?? 0).toLocaleString('vi-VN')} lượt đồng bộ`}
+            chips={historyFilterChips}
+            onClear={resetHistoryFilters}
+            viewControls={
+              <BoundedFilterField
+                className="learning-filter-date"
+                label="Ngày chạy"
+                inlineLabel
+                from={historyFromDate}
+                to={historyToDate}
+                onChange={(from, to) => {
+                  setHistoryFromDate(from);
+                  setHistoryToDate(to);
+                }}
               />
-              <span className="text-slate-300">—</span>
-              <span className="text-text-muted">Đến:</span>
-              <input
-                type="date"
-                value={historyToDate}
-                onChange={(e) => setHistoryToDate(e.target.value)}
-                className="text-xs text-text-secondary focus:outline-none bg-transparent"
-              />
-            </div>
-
+            }
+          >
             <select
               value={historyProgramFilter}
               onChange={(event) => setHistoryProgramFilter(event.target.value as DataProgramFilter)}
               aria-label="Chương trình"
-              className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả chương trình</option>
               <option value="KAIWA">Kaiwa</option>
@@ -1349,9 +1370,9 @@ export const GoogleSheetSyncPanel: React.FC = () => {
             </select>
 
             <select
+              aria-label="Kết quả"
               value={historyStatusFilter}
               onChange={(e) => setHistoryStatusFilter(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả kết quả</option>
               <option value="SUCCESS">Thành công</option>
@@ -1363,13 +1384,14 @@ export const GoogleSheetSyncPanel: React.FC = () => {
               onClick={refreshHistory}
               disabled={historyLoading}
               title="Làm mới lịch sử"
+              aria-label="Làm mới lịch sử"
               className="h-9 w-9 rounded-lg border border-border bg-surface flex items-center justify-center text-text-secondary hover:bg-surface-subtle transition-colors cursor-pointer"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`}
               />
             </button>
-          </div>
+          </FilterBar>
 
           {historyData && <div className="bg-surface rounded-2xl border border-border/90 shadow-xs overflow-hidden">
             <div className="data-table-scroll">

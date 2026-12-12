@@ -109,8 +109,8 @@ export function GroupDirectory({ scope, initialPlatform = 'ALL' }: { scope: 'all
     </div> },
   ];
   return <div className="space-y-4" data-group-scope={scope}>
-    <FilterBar title={isClassList ? 'Nhóm đã liên kết lớp' : 'Nhóm và cộng đồng'} gridClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5 items-end" hasActiveFilters={program !== 'ALL' || platform !== 'ALL' || accountKey !== 'ALL' || !!searchInput} onReset={() => { setProgram('ALL'); setPlatform('ALL'); setAccountKey('ALL'); setSearchInput(''); setPage(1); }}>
-      <Input label="Tìm kiếm" aria-label="Tìm nhóm" placeholder="Tên nhóm, lớp, học viên..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
+    <FilterBar title={isClassList ? 'Nhóm đã liên kết lớp' : 'Nhóm và cộng đồng'} hasActiveFilters={program !== 'ALL' || platform !== 'ALL' || accountKey !== 'ALL' || !!searchInput} onReset={() => { setProgram('ALL'); setPlatform('ALL'); setAccountKey('ALL'); setSearchInput(''); setPage(1); }}>
+      <Input className="filter-search" label="Tìm kiếm" aria-label="Tìm nhóm" placeholder="Tên nhóm, lớp, học viên..." value={searchInput} onChange={(e) => setSearchInput(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
       <Select label="Nền tảng" value={platform} onChange={(e) => { setPlatform(e.target.value as Platform); setAccountKey('ALL'); setPage(1); }} options={[{ value: 'ALL', label: 'Tất cả' }, { value: 'ZALO', label: 'Zalo' }, { value: 'LINE', label: 'LINE' }]} />
       <Select label="Chương trình" value={program} onChange={e => { setProgram(e.target.value as typeof program); setPage(1); }} options={[{ value: 'ALL', label: 'Tất cả chương trình' }, { value: 'KAIWA', label: 'Kaiwa' }, { value: 'JLPT', label: 'JLPT' }]} />
       <Select label="Tài khoản" value={accountKey} onChange={(e) => { setAccountKey(e.target.value); setPage(1); }} options={[{ value: 'ALL', label: 'Tất cả tài khoản' }, ...visibleAccounts.map((a) => ({ value: `${a.platform}:${a.id}`, label: `${a.platform === 'ZALO' ? 'Zalo' : 'LINE'} · ${a.name}` }))]} />

@@ -1,4 +1,5 @@
 import { Enrollment, ProgramMetadata } from '../../enrollments/types/enrollments.types';
+import type { JlptActiveState } from '../../../lib/learning-status-filter';
 
 export type { ProgramMetadata };
 
@@ -181,6 +182,7 @@ export interface JlptAttendanceReportParams {
   class_code?: string;
   course_track?: string;
   status?: string;
+  jlpt_active_state?: JlptActiveState;
   cvht?: string;
   warning_filter?: string;
   student_id?: number;

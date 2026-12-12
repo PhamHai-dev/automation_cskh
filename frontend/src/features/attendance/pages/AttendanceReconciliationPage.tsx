@@ -1,3 +1,4 @@
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -943,15 +944,6 @@ export const AttendanceReconciliationPage: React.FC = () => {
     { value: 'PENDING_TEACHER', label: 'Chờ GV', count: stats.pendingTeacherCount },
   ];
 
-  const activeFiltersCount = useMemo(
-    () =>
-      (search.trim() ? 1 : 0) +
-      (classId ? 1 : 0) +
-      (startDate || endDate ? 1 : 0) +
-      (activeTab === 'pending' && pendingFilter !== 'all' ? 1 : 0),
-    [search, classId, startDate, endDate, activeTab, pendingFilter]
-  );
-
   const resetListPages = () => {
     setConflictPage(1);
     setPendingPage(1);
@@ -1017,7 +1009,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
       chips.push({
         id: 'date-range',
         label: 'Ngày học',
-        value: `${startDate || 'Từ đầu'} – ${endDate || 'Đến nay'}`,
+        value: startDate === endDate ? startDate : `${startDate || 'Từ đầu'} → ${endDate || 'Đến nay'}`,
         onRemove: () => handleDateChange('', ''),
       });
     }
@@ -1038,13 +1030,13 @@ export const AttendanceReconciliationPage: React.FC = () => {
       />
 
       <FilterBar
-        variant="toolbar"
-        title="Bộ lọc đối soát điểm danh"
-        activeCount={activeFiltersCount}
+        variant="learning"
+        resultSummary={`${(activeTab === 'conflicts' ? conflictTotal : activeTab === 'pending' ? pendingTotal : historyTotal).toLocaleString('vi-VN')} kết quả`}
         chips={activeFilterChips}
         onClear={handleResetFilters}
+        viewControls={<BoundedFilterField className="learning-filter-date" label="Ngày học" inlineLabel from={startDate} to={endDate} onChange={handleDateChange} />}
       >
-        <div className="relative min-w-[240px] flex-1 xl:min-w-[300px]">
+        <div className="learning-filter-search relative">
           <label htmlFor="reconciliation-search" className="sr-only">
             Tìm kiếm học viên hoặc lớp học
           </label>
@@ -1077,7 +1069,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
           </select>
         </div>
 
-        <div className="min-w-[190px] flex-1 xl:max-w-[270px]">
+        <div className="learning-filter-wide">
           <label htmlFor="reconciliation-class-filter" className="sr-only">
             Lớp học
           </label>
@@ -1105,7 +1097,7 @@ export const AttendanceReconciliationPage: React.FC = () => {
         </div>
 
         {activeTab === 'pending' && (
-          <div className="w-[190px] shrink-0">
+          <div className="learning-filter-wide">
             <label htmlFor="reconciliation-pending-filter" className="sr-only">
               Trạng thái chờ đối soát
             </label>
@@ -1126,36 +1118,6 @@ export const AttendanceReconciliationPage: React.FC = () => {
             </select>
           </div>
         )}
-
-        <div className="w-[145px] shrink-0">
-          <label htmlFor="reconciliation-start-date" className="sr-only">
-            Từ ngày
-          </label>
-          <input
-            id="reconciliation-start-date"
-            type="date"
-            value={startDate}
-            max={endDate || undefined}
-            onChange={(event) => handleDateChange(event.target.value, endDate)}
-            className="h-9 w-full rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary"
-            title="Từ ngày"
-          />
-        </div>
-
-        <div className="w-[145px] shrink-0">
-          <label htmlFor="reconciliation-end-date" className="sr-only">
-            Đến ngày
-          </label>
-          <input
-            id="reconciliation-end-date"
-            type="date"
-            value={endDate}
-            min={startDate || undefined}
-            onChange={(event) => handleDateChange(startDate, event.target.value)}
-            className="h-9 w-full rounded-xl border border-border bg-white px-3 text-xs font-semibold text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary"
-            title="Đến ngày"
-          />
-        </div>
       </FilterBar>
 
       {/* Khung Bảng chuẩn Design System kèm Thanh công cụ KPI trên đầu bảng */}

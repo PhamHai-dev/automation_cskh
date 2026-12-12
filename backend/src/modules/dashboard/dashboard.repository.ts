@@ -13,6 +13,10 @@ import { prisma } from '../../prisma/client';
 import { isCareMilestoneAttendance, isConsumedAttendance } from '../enrollments/enrollment-entitlement';
 import { DashboardFilterParams } from './dashboard.types';
 
+function inclusiveDateEnd(value: string): Date {
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T23:59:59.999Z` : value);
+}
+
 export class DashboardRepository {
   private db: PrismaClient;
 
@@ -46,7 +50,7 @@ export class DashboardRepository {
     if (filter.date_from || filter.date_to) {
       where.created_at = {};
       if (filter.date_from) where.created_at.gte = new Date(filter.date_from);
-      if (filter.date_to) where.created_at.lte = new Date(filter.date_to);
+      if (filter.date_to) where.created_at.lte = inclusiveDateEnd(filter.date_to);
     }
 
     return where;
@@ -190,7 +194,7 @@ export class DashboardRepository {
     if (filter.date_from || filter.date_to) {
       where.created_at = {};
       if (filter.date_from) where.created_at.gte = new Date(filter.date_from);
-      if (filter.date_to) where.created_at.lte = new Date(filter.date_to);
+      if (filter.date_to) where.created_at.lte = inclusiveDateEnd(filter.date_to);
     }
 
     return this.db.careLog.findMany({
@@ -216,11 +220,7 @@ export class DashboardRepository {
     if (filter.date_from || filter.date_to) {
       logWhere.created_at = {};
       if (filter.date_from) logWhere.created_at.gte = new Date(filter.date_from);
-      if (filter.date_to) {
-        const dateTo = new Date(filter.date_to);
-        dateTo.setHours(23, 59, 59, 999);
-        logWhere.created_at.lte = dateTo;
-      }
+      if (filter.date_to) logWhere.created_at.lte = inclusiveDateEnd(filter.date_to);
     }
 
     const [enrollments, milestones] = await Promise.all([
@@ -1139,7 +1139,7 @@ function buildCareLogWhere(csIds: number[] | null, filter: DashboardFilterParams
   if (filter.date_from || filter.date_to) {
     where.created_at = {};
     if (filter.date_from) where.created_at.gte = new Date(filter.date_from);
-    if (filter.date_to) where.created_at.lte = new Date(filter.date_to);
+    if (filter.date_to) where.created_at.lte = inclusiveDateEnd(filter.date_to);
   }
   return where;
 }

@@ -1,3 +1,4 @@
+import { parseJlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 import { Request, Response, NextFunction } from 'express';
 import { StudentsService } from './students.service';
 import {
@@ -155,6 +156,7 @@ export class StudentsController {
         cvht,
         gender,
         status,
+        jlptActiveState: parseJlptActiveState(req.query.jlpt_active_state),
         model: rawModel,
         payment,
         sale,
@@ -295,6 +297,7 @@ export class StudentsController {
         class_code,
         course_track,
         status,
+        jlptActiveState: parseJlptActiveState(req.query.jlpt_active_state),
         cvht,
         warning_filter,
         student_id: student_id && student_id > 0 ? student_id : undefined,

@@ -90,6 +90,22 @@ test('legacy filter variants do not gain the persistent learning empty row', () 
   assert.doesNotMatch(html, /Chưa áp dụng bộ lọc|data-filter-row="active"/);
 });
 
+test('task filters show the total in the header and keep the display count and reset on row two', () => {
+  const render = chips => renderToStaticMarkup(React.createElement(FilterBar, {
+    variant: 'learning', resultSummary: '0 nhiệm vụ', activeSummary: 'Hiển thị: 0 / 0 nhiệm vụ', chips, onClear() {},
+  }, React.createElement('input', { id: 'care-task-search' })));
+  const active = render([{ id: 'task-status', label: 'Trạng thái', value: 'PENDING', onRemove() {} }]);
+  const row = active.indexOf('data-filter-row="active"');
+  assert.match(active, /role="status">0 nhiệm vụ/);
+  assert.equal((active.match(/data-filter-row=/g) || []).length, 2);
+  assert.ok(row > active.indexOf('id="care-task-search"'));
+  assert.ok(active.indexOf('Hiển thị: 0 / 0 nhiệm vụ') > row);
+  assert.ok(active.indexOf('Xóa lọc') > active.indexOf('remove-filter-task-status'));
+  assert.doesNotMatch(active.match(/<button[^>]*id="learning-clear-filters"[^>]*>/)[0], /disabled=/);
+  assert.match(render([]).match(/<button[^>]*id="learning-clear-filters"[^>]*>/)[0], /disabled=""/);
+  assert.doesNotMatch(source('features/care/components/CareTaskList.tsx'), /Tổng số:/);
+});
+
 test('embedded inbox filters support hidden headers without a nested card shell', () => {
   const html = renderToStaticMarkup(React.createElement(FilterBar, {
     variant: 'embedded', showHeader: false, gridClassName: 'space-y-2',
@@ -172,14 +188,42 @@ test('student table column controls stay beside counts before loading and legend
   assert.ok(teacherTools.indexOf('Cột hiển thị:') < teacherTools.indexOf('Đã điểm danh Có mặt'));
 });
 
-test('learning condition fields share flexible sizing and fixed gaps without changing legacy filters', () => {
+test('filter rows distribute compact fields and give the search control a wider basis', () => {
   const css = source('styles/globals.css');
-  assert.match(css, /\.learning-filter-row\[data-filter-row="conditions"\]\s*\{\s*justify-content: flex-start;/);
-  assert.match(css, /\.learning-filter-row\[data-filter-row="conditions"\] > \.learning-filter-search\s*\{\s*flex: 2 1 20rem;\s*max-width: none;/);
+  assert.match(css, /\.learning-filter-row\[data-filter-row="conditions"\]\s*\{\s*justify-content: space-between;/);
+  assert.match(css, /\.filter-bar-fields\s*\{[^}]*justify-content: space-between;/);
+  assert.match(css, /\.learning-filter-row\[data-filter-row="conditions"\] > \.learning-filter-search\s*\{\s*flex: 1 1 28rem;\s*max-width: min\(100%, max\(28rem, 55%\)\);/);
+  assert.equal((css.match(/\.learning-filter-row\[data-filter-row="conditions"\] > :where\(:not\(button\):not\(\[role="presentation"\]\)\)/g) || []).length, 2);
+  assert.match(css, /\.filter-bar-fields > :not\(button\),[^]*?flex: 0 1 9rem;/);
   assert.match(css, /\.learning-filter-date\s*\{\s*margin-left: auto;/);
   assert.match(css, /\.learning-filter-display-start \.column-visibility-menu\s*\{\s*left: 0;\s*right: auto;\s*max-width: min\(100%, calc\(100vw - 2rem\)\);/);
-  assert.match(css, /@media \(max-width: 639px\)[^]*flex: 1 1 100%;/);
+  assert.match(css, /@media \(max-width: 639px\)[^]*\.learning-filter-search\s*\{\s*flex: 1 1 100%;\s*max-width: 100%;/);
   for (const file of ['features/enrollments/components/EnrollmentFilterBar.tsx', 'features/students/pages/StudentsPage.tsx', 'features/students/pages/JlptAttendanceReportPage.tsx', 'features/attendance/pages/TeacherStudentInfoPage.tsx']) {
     assert.match(source(file), /className="learning-filter-search/);
   }
+});
+
+test('learning status options separate the six Kaiwa states from the JLPT activity states', () => {
+  const { getLearningStatusOptions, normalizeLearningStatus } = req('./src/lib/learning-status-filter.ts');
+  assert.equal(getLearningStatusOptions('KAIWA').length, 6);
+  assert.deepEqual(getLearningStatusOptions('JLPT').map(option => option.label), ['Active', 'Deactive']);
+  assert.equal(normalizeLearningStatus('JLPT', 'Deative'), 'DEACTIVE');
+  assert.equal(normalizeLearningStatus('JLPT', 'STUDYING'), '');
+  assert.equal(normalizeLearningStatus('KAIWA', 'ACTIVE'), '');
+});
+
+test('range control keeps one input by default and adds an arrow and a second input in range mode', () => {
+  const { BoundedFilterField, FilterRangeField } = req('./src/components/common/FilterRangeField.tsx');
+  const exact = renderToStaticMarkup(React.createElement(BoundedFilterField, {
+    label: 'Ngày học', from: '', to: '', onChange() {},
+  }));
+  assert.equal((exact.match(/<input\b/g) || []).length, 1);
+  assert.match(exact, /value="EXACT" selected="">Bằng/);
+  const range = renderToStaticMarkup(React.createElement(FilterRangeField, {
+    label: 'Số buổi', type: 'number', operator: 'RANGE', value: '0', end: '10',
+    onOperatorChange() {}, onChange() {}, onEndChange() {},
+  }));
+  assert.equal((range.match(/<input\b/g) || []).length, 2);
+  assert.match(range, /value="RANGE" selected="">Từ … đến/);
+  assert.match(range, /<input[^>]*value="0"[^]*<svg[^]*<input[^>]*value="10"/);
 });

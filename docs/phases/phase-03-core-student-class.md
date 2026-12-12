@@ -131,6 +131,11 @@ Không để frontend tự đoán cấu trúc Student/Enrollment/Class response.
 - Kiểm tra trình duyệt với dữ liệu giả lập ở 390, 768 và 1440 px đã xác nhận bộ cột, menu cột và đường dẫn đến đúng ghi danh. Kiểm thử tích hợp đồng bộ trên MySQL tạm và kiểm tra riêng ánh xạ AC/AZ từ dữ liệu hiện tại và dữ liệu cũ đều đạt.
 
 
+### Trạng thái và khoảng lọc — 2026-12-12
+
+- Hồ sơ học viên và Báo cáo HV lọc Kaiwa theo sáu trạng thái học. JLPT và Báo cáo chuyên cần JLPT lọc theo Active/Deactive của ghi danh. Trạng thái ghi danh vẫn dùng trong form và dữ liệu nghiệp vụ.
+- Các bộ lọc ngày, số buổi và năm sinh dùng Bằng hoặc Từ … đến. Các liên kết với giá trị từ/đến cũ tiếp tục mở được.
+
 ## Agent notes
 
 Khi tạo/sửa API module: áp dụng `.agents/skills/api-module-scaffold/SKILL.md`; khi sửa Prisma: áp dụng `prisma-schema-guard`.

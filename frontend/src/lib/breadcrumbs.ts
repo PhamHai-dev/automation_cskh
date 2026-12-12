@@ -32,19 +32,16 @@ const ROUTE_MAP: RouteMap[] = [
   { prefix: '/packages', group: 'Đào tạo', page: 'Gói học' },
 
   // ── Giáo viên ──────────────────────────────────────────────────────────────
-  { prefix: '/teachers/schedule', group: 'Giáo viên', page: 'Lịch dạy' },
   { prefix: '/teachers/tasks', group: 'Giáo viên', page: 'Việc cần xử lý' },
   { prefix: '/teachers', group: 'Giáo viên', page: 'Danh sách giáo viên' },
 
   // ── Không gian Giáo viên ──────────────────────────────────────────────────
   { prefix: '/teacher/dashboard', group: 'Tổng quan', page: 'Dashboard giáo viên' },
   { prefix: '/teacher/attendance', group: 'Giảng dạy', page: 'Điểm danh' },
-  { prefix: '/teacher/schedule', group: 'Giảng dạy', page: 'Lịch dạy' },
   { prefix: '/teacher/tasks', group: 'Giảng dạy', page: 'Việc cần xử lý' },
   { prefix: '/teacher/students', group: 'Giảng dạy', page: 'Học viên của tôi' },
   { prefix: '/teacher/notifications', group: 'Cá nhân', page: 'Thông báo' },
   { prefix: '/teacher/profile', group: 'Cá nhân', page: 'Hồ sơ giáo viên' },
-  { prefix: '/teacher/my-sessions', group: 'Giảng dạy', page: 'Lịch dạy' },
   { prefix: '/teacher/attendance-tracking', group: 'Giảng dạy', page: 'Việc cần xử lý' },
 
   // ── Đa kênh ──────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import { EditIcon } from '../../../components/ui/EditIcon';
 import React, { useState, useEffect, useMemo } from 'react';
+import { JLPT_STATUS_OPTIONS, normalizeJlptActiveState } from '../../../lib/learning-status-filter';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { studentsApi } from '../api/students.api';
 import {
@@ -186,10 +187,7 @@ const COURSE_TRACK_OPTIONS = [
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Tất cả trạng thái' },
-  { value: 'STUDYING', label: 'Đang học' },
-  { value: 'WAITING_CLASS', label: 'Chờ lớp' },
-  { value: 'PAUSED', label: 'Bảo lưu' },
-  { value: 'FINISHED', label: 'Kết thúc' },
+  ...JLPT_STATUS_OPTIONS,
 ];
 
 const WARNING_FILTER_OPTIONS = [
@@ -729,7 +727,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
     () => searchParams.get('course_track') || ''
   );
   const [statusFilter, setStatusFilter] = useState(
-    () => searchParams.get('jlpt_status') || ''
+    () => normalizeJlptActiveState(searchParams.get('jlpt_status')) || ''
   );
   const [warningFilter, setWarningFilter] = useState(
     () => searchParams.get('warning_filter') || 'ALL'
@@ -805,7 +803,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
       search: debouncedSearch || undefined,
       class_code: classCodeFilter || undefined,
       course_track: courseTrackFilter || undefined,
-      status: statusFilter || undefined,
+      jlpt_active_state: normalizeJlptActiveState(statusFilter),
       warning_filter: warningFilter !== 'ALL' ? warningFilter : undefined,
       cvht: isAdminOrManage && cvhtFilter ? cvhtFilter : undefined,
     }),
@@ -876,7 +874,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
   if (searchTerm.trim()) reportChips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
   if (classCodeFilter) reportChips.push({ id: 'class', label: 'Lớp', value: classCodeFilter, onRemove: () => setClassCodeFilter('') });
   if (courseTrackFilter) reportChips.push({ id: 'course', label: 'Nhóm khóa JLPT', value: COURSE_TRACK_OPTIONS.find(option => option.value === courseTrackFilter)?.label || courseTrackFilter, onRemove: () => setCourseTrackFilter('') });
-  if (statusFilter) reportChips.push({ id: 'status', label: 'Trạng thái ghi danh', value: STATUS_OPTIONS.find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
+  if (statusFilter) reportChips.push({ id: 'status', label: 'Trạng thái', value: STATUS_OPTIONS.find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
   if (warningFilter !== 'ALL') reportChips.push({ id: 'warning', label: 'Cảnh báo', value: WARNING_FILTER_OPTIONS.find(option => option.value === warningFilter)?.label || warningFilter, onRemove: () => setWarningFilter('ALL') });
   if (isAdminOrManage && cvhtFilter) reportChips.push({ id: 'cvht', label: 'CVHT', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
   const activeFiltersCount = reportChips.length;
@@ -1010,7 +1008,7 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
 
         <div>
           <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Trạng thái ghi danh
+            Trạng thái
           </label>
           <select
             value={statusFilter}

@@ -1,3 +1,4 @@
+import { jlptActiveEnrollmentWhere } from '../../shared/utils/jlpt-active-state-filter';
 import { prisma } from '../../prisma/client';
 import {
   CreateStudentDTO,
@@ -179,6 +180,7 @@ export class StudentsRepository {
 
     const hasAdvanced =
       Boolean(options.cvht && options.cvht.trim()) ||
+      Boolean(options.jlptActiveState) ||
       Boolean(includeStatus && options.status && options.status.trim()) ||
       Boolean(normalizedModel) ||
       Boolean(normalizedPayment) ||
@@ -266,6 +268,8 @@ export class StudentsRepository {
     if (normalizedProgram) {
       andClauses.push({ program_type: normalizedProgram });
     }
+
+    if (options.jlptActiveState) andClauses.push(jlptActiveEnrollmentWhere(options.jlptActiveState));
 
     if (includeStatus && options.status && options.status.trim()) {
       const st = options.status.trim().toUpperCase();
@@ -1485,6 +1489,10 @@ export class StudentsRepository {
           ],
         };
       }
+    }
+
+    if (options.jlptActiveState) {
+      enrollmentScopeFilter.AND = [jlptActiveEnrollmentWhere(options.jlptActiveState)];
     }
 
     const studentWhere: any = {

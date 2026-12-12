@@ -7,7 +7,7 @@ import type { Teacher, TeacherTeachingProgram, CreateTeacherDTO, UpdateTeacherDT
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { DataTable, Column } from '../../../components/common/DataTable';
-import { FilterBar } from '../../../components/common/FilterBar';
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { Input } from '../../../components/ui/Input';
@@ -233,8 +233,19 @@ export const TeachersPage: React.FC = () => {
     }
   };
 
-  const activeFiltersCount =
-    (searchTerm ? 1 : 0) + (typeFilter ? 1 : 0) + (accountStatusFilter ? 1 : 0);
+  const teacherTypes: Record<string, string> = {
+    VIETNAMESE: 'Giáo viên Việt',
+    JAPANESE: 'Giáo viên bản ngữ',
+    OTHER: 'Khác',
+  };
+  const accountStatuses: Record<string, string> = {
+    PROVISIONED: 'Đã cấp tài khoản',
+    UNPROVISIONED: 'Chưa cấp tài khoản',
+  };
+  const filterChips: ActiveFilterChip[] = [];
+  if (searchTerm.trim()) filterChips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
+  if (typeFilter) filterChips.push({ id: 'type', label: 'Phân loại giáo viên', value: teacherTypes[typeFilter] ?? typeFilter, onRemove: () => setTypeFilter('') });
+  if (accountStatusFilter) filterChips.push({ id: 'account-status', label: 'Trạng thái tài khoản', value: accountStatuses[accountStatusFilter] ?? accountStatusFilter, onRemove: () => setAccountStatusFilter('') });
 
   const columns: Column<Teacher>[] = [
     {
@@ -366,58 +377,49 @@ export const TeachersPage: React.FC = () => {
       />
 
       <FilterBar
-        title="Tìm kiếm & Lọc giáo viên"
-        activeCount={activeFiltersCount}
+        variant="learning"
+        chips={filterChips}
+        resultSummary={`${(meta?.total ?? teachers.length).toLocaleString('vi-VN')} giáo viên`}
         onClear={() => {
           setSearchTerm('');
           setTypeFilter('');
           setAccountStatusFilter('');
         }}
-        gridClassName="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-end"
       >
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Tìm theo Tên, Email hoặc Mã GV
-          </label>
+        <div className="learning-filter-search">
           <Input
+            type="search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Nhập tên giáo viên..."
+            placeholder="Họ tên, email hoặc mã giáo viên..."
             leftIcon={<Search className="w-4 h-4" aria-hidden="true" />}
             aria-label="Tìm theo tên, email hoặc mã giáo viên"
           />
         </div>
 
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Phân loại giáo viên
-          </label>
+        <label className="learning-filter-wide grid gap-1 text-xs font-semibold text-text-secondary">
+          Phân loại giáo viên
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
-            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
+            className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary"
           >
             <option value="">Tất cả phân loại</option>
-            <option value="VIETNAMESE">Giáo viên Việt</option>
-            <option value="JAPANESE">Giáo viên Bản ngữ</option>
-            <option value="OTHER">Khác</option>
+            {Object.entries(teacherTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </div>
+        </label>
 
-        <div>
-          <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-            Trạng thái tài khoản
-          </label>
+        <label className="learning-filter-wide grid gap-1 text-xs font-semibold text-text-secondary">
+          Trạng thái tài khoản
           <select
             value={accountStatusFilter}
             onChange={(e) => setAccountStatusFilter(e.target.value)}
-            className="w-full h-9 px-3 border border-border rounded-xl text-sm bg-surface text-text-primary focus:outline-none focus:ring-2 focus:ring-primary shadow-xs transition"
+            className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm text-text-primary shadow-xs transition focus:outline-none focus:ring-2 focus:ring-primary"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="PROVISIONED">Đã cấp tài khoản</option>
-            <option value="UNPROVISIONED">Chưa cấp tài khoản</option>
+            {Object.entries(accountStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </div>
+        </label>
       </FilterBar>
 
       <DataTable

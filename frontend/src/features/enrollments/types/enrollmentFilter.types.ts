@@ -1,4 +1,5 @@
-export type FilterOperator = 'RANGE' | 'EXACT';
+import type { FilterOperator } from '../../../components/common/FilterRangeField';
+export type { FilterOperator } from '../../../components/common/FilterRangeField';
 
 export interface EnrollmentFilterState {
   // Tìm kiếm chung
@@ -54,17 +55,17 @@ export const INITIAL_ENROLLMENT_FILTERS: EnrollmentFilterState = {
   packageName: '',
   courseLevel: '',
 
-  totalSessionsOp: 'RANGE',
+  totalSessionsOp: 'EXACT',
   totalSessionsExact: '',
   totalSessionsMin: '',
   totalSessionsMax: '',
 
-  attendedSessionsOp: 'RANGE',
+  attendedSessionsOp: 'EXACT',
   attendedSessionsExact: '',
   attendedSessionsMin: '',
   attendedSessionsMax: '',
 
-  remainingSessionsOp: 'RANGE',
+  remainingSessionsOp: 'EXACT',
   remainingSessionsExact: '',
   remainingSessionsMin: '',
   remainingSessionsMax: '',
@@ -74,12 +75,12 @@ export const INITIAL_ENROLLMENT_FILTERS: EnrollmentFilterState = {
   className: '',
   modelFilter: '',
 
-  startDateOp: 'RANGE',
+  startDateOp: 'EXACT',
   startDateExact: '',
   startDateFrom: '',
   startDateTo: '',
 
-  endDateOp: 'RANGE',
+  endDateOp: 'EXACT',
   endDateExact: '',
   endDateFrom: '',
   endDateTo: '',

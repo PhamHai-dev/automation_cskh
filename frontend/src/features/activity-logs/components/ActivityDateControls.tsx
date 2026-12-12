@@ -1,5 +1,5 @@
-﻿import { CalendarDays } from 'lucide-react';
-import { Input } from '../../../components/ui/Input';
+import { useRef } from 'react';
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 
 type Preset = 'today' | '7d' | '30d' | 'custom';
 
@@ -22,6 +22,7 @@ export function ActivityDateControls({
   toDate: string;
   onChange: (fromDate: string, toDate: string) => void;
 }) {
+  const dateControls = useRef<HTMLDivElement>(null);
   const today = localDate();
   const activePreset: Preset =
     fromDate === today && toDate === today
@@ -39,7 +40,7 @@ export function ActivityDateControls({
   };
 
   return (
-    <div className="space-y-2 sm:col-span-2 lg:col-span-3">
+    <div ref={dateControls} className="flex flex-wrap items-center justify-between gap-3 sm:w-full">
       <div className="flex flex-wrap gap-1.5" aria-label="Khoảng thời gian nhanh">
         {([
           ['today', 'Hôm nay'],
@@ -51,17 +52,18 @@ export function ActivityDateControls({
             id={`activity-range-${value}`}
             key={value}
             type="button"
-            onClick={() => value !== 'custom' && applyPreset(value)}
+            aria-pressed={activePreset === value}
+            onClick={() => {
+              if (value === 'custom') dateControls.current?.querySelector<HTMLInputElement>('input[type="date"]')?.focus();
+              else applyPreset(value);
+            }}
             className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${activePreset === value ? 'border-primary-border bg-primary-soft text-primary' : 'border-border bg-surface text-text-secondary hover:bg-surface-muted'}`}
           >
             {label}
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Input id="activity-from-date" type="date" label="Từ ngày" value={fromDate} max={toDate || today} onChange={(event) => onChange(event.target.value, toDate)} leftIcon={<CalendarDays className="h-4 w-4" />} />
-        <Input id="activity-to-date" type="date" label="Đến ngày" value={toDate} min={fromDate} max={today} onChange={(event) => onChange(fromDate, event.target.value)} leftIcon={<CalendarDays className="h-4 w-4" />} />
-      </div>
+      <BoundedFilterField className="learning-filter-date" label="Ngày" inlineLabel from={fromDate} to={toDate} max={today} onChange={onChange} />
     </div>
   );
 }

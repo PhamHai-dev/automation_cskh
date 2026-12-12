@@ -17,7 +17,6 @@ import {
   Zap,
   Link2,
   MessageSquare,
-  CalendarCheck,
   ClipboardCheck,
   Sliders,
   RefreshCw,
@@ -155,12 +154,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: <UserCheck className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE'],
           end: true,
-        },
-        {
-          name: 'Lịch dạy',
-          path: '/teachers/schedule',
-          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE'],
         },
         {
           name: 'Việc cần xử lý',
@@ -334,12 +327,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           name: 'Điểm danh',
           path: '/teacher/attendance',
           icon: <ClipboardCheck className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['TEACHER'],
-        },
-        {
-          name: 'Lịch dạy',
-          path: '/teacher/schedule',
-          icon: <CalendarCheck className="w-5 h-5 shrink-0" />,
           allowedRoles: ['TEACHER'],
         },
         {

@@ -1,3 +1,4 @@
+import { parseJlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 import { Request, Response, NextFunction } from 'express';
 import { ClassesService } from './classes.service';
 import {
@@ -113,6 +114,7 @@ export class ClassesController {
         summaryMonth,
         programType,
         status,
+        jlptActiveState: parseJlptActiveState(q.jlpt_active_state),
         packageName,
         courseCategory,
         courseLevel,

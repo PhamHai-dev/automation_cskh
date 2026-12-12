@@ -35,7 +35,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
   if (chips.length === 0) return null;
 
   return (
-    <div className={`flex flex-wrap items-center gap-2 ${className}`} aria-label="Điều kiện lọc đang áp dụng">
+    <div className={`flex min-w-0 flex-wrap items-center gap-2 ${className}`} aria-label="Điều kiện lọc đang áp dụng">
       {chips.map((chip) => (
         <span
           key={chip.id}
@@ -43,7 +43,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
             chipToneClasses[chip.tone || 'neutral']
           }`}
         >
-          <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide opacity-70">
+          <span className="text-[10px] font-bold uppercase tracking-wide opacity-70">
             {chip.label}
           </span>
           {chip.value && <span className="truncate font-bold">{chip.value}</span>}
@@ -72,19 +72,22 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
   );
 };
 
-export const LearningActiveFilters: React.FC<ActiveFilterChipsProps> = ({ chips, onClear }) => {
+export const LearningActiveFilters: React.FC<ActiveFilterChipsProps & {
+  summary?: ReactNode;
+  hasActiveFilters?: boolean;
+}> = ({ chips, onClear, summary, hasActiveFilters = chips.length > 0, clearLabel = 'Xóa tất cả' }) => {
   return (
     <div className="learning-filter-active" data-filter-row="active">
       <div className="learning-filter-active-content">
-        <span className="text-xs font-semibold text-text-secondary">Đang áp dụng:</span>
-        {chips.length > 0 ? <ActiveFilterChips chips={chips} /> : (
+        <span className="text-xs font-semibold text-text-secondary">{summary ?? 'Đang áp dụng:'}</span>
+        {chips.length > 0 ? <ActiveFilterChips chips={chips} /> : !summary && !hasActiveFilters && (
           <span className="text-xs text-text-muted">Chưa áp dụng bộ lọc</span>
         )}
       </div>
       {onClear && (
-        <Button id="learning-clear-filters" type="button" variant="ghost" size="sm" onClick={onClear} disabled={chips.length === 0}
+        <Button id="learning-clear-filters" type="button" variant="ghost" size="sm" onClick={onClear} disabled={!hasActiveFilters}
           leftIcon={<RotateCcw className="h-3.5 w-3.5" />} className="shrink-0 text-xs text-text-muted hover:text-danger">
-          Xóa tất cả
+          {clearLabel}
         </Button>
       )}
     </div>
@@ -98,6 +101,7 @@ export interface FilterBarProps {
   title?: string;
   description?: string;
   resultSummary?: ReactNode;
+  activeSummary?: ReactNode;
   chips?: ActiveFilterChip[];
   onReset?: () => void;
   onClear?: () => void;
@@ -113,10 +117,11 @@ export interface FilterBarProps {
 export const FilterBar: React.FC<FilterBarProps> = ({
   children,
   className = '',
-  gridClassName = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 items-end',
+  gridClassName = 'filter-bar-fields',
   title = 'Bộ lọc dữ liệu',
   description,
   resultSummary,
+  activeSummary,
   chips = [],
   onReset,
   onClear,
@@ -131,48 +136,65 @@ export const FilterBar: React.FC<FilterBarProps> = ({
   const [mobileExpanded, setMobileExpanded] = useState(defaultMobileExpanded);
   const resetFn = onClear || onReset;
   const semanticActiveCount = chips.length > 0 ? chips.length : activeCount;
-  const showReset = Boolean(resetFn && (hasActiveFilters || semanticActiveCount > 0));
+  const filtersApplied = hasActiveFilters || semanticActiveCount > 0;
+  const showReset = Boolean(resetFn && filtersApplied);
 
   if (variant === 'learning') {
     return (
       <section className={`learning-filter-panel shadow-soft ${className}`} aria-label="Tìm kiếm & Bộ lọc">
         <div className="learning-filter-heading">
           <h2 className="text-text-primary"><Filter className="h-4 w-4 text-primary" aria-hidden="true" />Tìm kiếm & Bộ lọc</h2>
-          {resultSummary && <span className="text-xs font-semibold text-text-muted">{resultSummary}</span>}
+          {resultSummary != null && <span className="ml-auto text-xs font-semibold text-text-muted" role="status">{resultSummary}</span>}
         </div>
         <div className="learning-filter-row" data-filter-row="conditions">{children}</div>
         {viewControls && <div className="learning-filter-row learning-filter-display" data-filter-row="display">{viewControls}</div>}
-        <LearningActiveFilters chips={chips} onClear={resetFn} />
+        <LearningActiveFilters
+          chips={chips}
+          onClear={resetFn}
+          hasActiveFilters={filtersApplied}
+          summary={activeSummary}
+          clearLabel={activeSummary != null ? 'Xóa lọc' : undefined}
+        />
       </section>
     );
   }
 
   if (variant === 'toolbar') {
+    const hasSummary = resultSummary != null;
+    const toolbarReset = resetFn && (showReset || hasSummary) && (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onClick={resetFn}
+        disabled={!showReset}
+        aria-label="Xóa lọc"
+        className={`h-9 shrink-0 px-2.5 text-xs text-text-muted hover:text-danger${hasSummary ? ' ml-auto' : ''}`}
+        leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+      >
+        <span className={hasSummary ? undefined : 'hidden 2xl:inline'}>Xóa lọc</span>
+      </Button>
+    );
     return (
       <section
         className={`mb-3 rounded-2xl border border-border/80 bg-surface p-3 shadow-soft transition-all ${className}`}
         aria-label={title}
       >
-        <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
+        <div className="filter-bar-fields">
           {children}
-          {resultSummary && (
-            <div className="ml-auto hidden shrink-0 text-xs font-semibold text-text-muted 2xl:block">
-              {resultSummary}
-            </div>
-          )}
-          {showReset && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={resetFn}
-              className="h-9 shrink-0 px-2.5 text-xs text-text-muted hover:text-danger"
-              leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-            >
-              <span className="hidden 2xl:inline">Xóa lọc</span>
-            </Button>
-          )}
+          {!hasSummary && toolbarReset}
         </div>
-        <ActiveFilterChips chips={chips} onClear={resetFn} className="mt-3 border-t border-border/60 pt-3" />
+        {hasSummary ? (
+          <div className="learning-filter-active" data-filter-row="summary">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <span className="shrink-0 text-xs font-semibold text-text-secondary" role="status">{resultSummary}</span>
+              <ActiveFilterChips chips={chips} />
+            </div>
+            {toolbarReset}
+          </div>
+        ) : (
+          <ActiveFilterChips chips={chips} onClear={resetFn} className="mt-3 border-t border-border/60 pt-3" />
+        )}
       </section>
     );
   }

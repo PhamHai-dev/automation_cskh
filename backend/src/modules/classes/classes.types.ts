@@ -1,3 +1,4 @@
+import type { JlptActiveState } from '../../shared/utils/jlpt-active-state-filter';
 import type { ClassModelType, AttendanceSourceType, Prisma, ProgramType } from '@prisma/client';
 
 export type ClassModelInput = '1:1' | '1:2' | '1:n' | 'ONE_TO_ONE' | 'ONE_TO_TWO' | 'ONE_TO_N';
@@ -62,6 +63,7 @@ export interface ClassListQueryOptions {
   sessionTo?: string;
   summaryMonth?: string;
   programType?: string;
+  jlptActiveState?: JlptActiveState;
   status?: string;
   packageName?: string;
   courseCategory?: 'KAIWA' | 'JLPT' | string;

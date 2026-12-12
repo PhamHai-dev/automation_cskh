@@ -1,3 +1,5 @@
+import { FilterBar, type ActiveFilterChip } from '../../../components/common/FilterBar';
+import { BoundedFilterField } from '../../../components/common/FilterRangeField';
 import { EditIcon } from '../../../components/ui/EditIcon';
 import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -305,6 +307,37 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
     (BackupHistoryItem & { batchId?: string }) | null
   >(null);
 
+  const resetHistoryFilters = () => {
+    setHistoryProgramFilter('ALL');
+    setHistoryStatusFilter('ALL');
+    setHistoryFromDate('');
+    setHistoryToDate('');
+    setHistorySearch('');
+    setHistoryFlowFilter('ALL');
+    setHistoryPage(1);
+  };
+  const historyFilterChips: ActiveFilterChip[] = [];
+  if (historyProgramFilter !== 'ALL') historyFilterChips.push({
+    id: 'program', label: 'Chương trình', value: historyProgramFilter === 'KAIWA' ? 'Kaiwa' : historyProgramFilter,
+    onRemove: () => setHistoryProgramFilter('ALL'),
+  });
+  if (historyStatusFilter !== 'ALL') historyFilterChips.push({
+    id: 'status', label: 'Kết quả', value: historyStatusFilter === 'SUCCESS' ? 'Thành công' : 'Thất bại',
+    onRemove: () => setHistoryStatusFilter('ALL'),
+  });
+  if (historyFromDate || historyToDate) historyFilterChips.push({
+    id: 'date', label: 'Ngày chạy',
+    value: historyFromDate === historyToDate ? historyFromDate : `${historyFromDate || '…'} → ${historyToDate || '…'}`,
+    onRemove: () => { setHistoryFromDate(''); setHistoryToDate(''); },
+  });
+  if (historySearch.trim()) historyFilterChips.push({
+    id: 'search', label: 'Tìm kiếm', value: historySearch.trim(), onRemove: () => setHistorySearch(''),
+  });
+  if (historyFlowFilter !== 'ALL') historyFilterChips.push({
+    id: 'group', label: 'Nhóm sao lưu', value: FLOW_TABS.find((flow) => flow.key === historyFlowFilter)?.label ?? historyFlowFilter,
+    onRemove: () => setHistoryFlowFilter('ALL'),
+  });
+
   const loadConfigs = useCallback(async () => {
     try {
       setLoading(true);
@@ -500,7 +533,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
   useEffect(() => {
     setHistoryPage(1);
-  }, [historyFlowFilter, historyProgramFilter, historyStatusFilter, historySearch, historyPageSize]);
+  }, [historyFlowFilter, historyProgramFilter, historyStatusFilter, historySearch, historyFromDate, historyToDate, historyPageSize]);
 
   const totalHistoryPages = Math.max(1, Math.ceil(flatHistoryItems.length / historyPageSize));
   const paginatedHistoryItems = useMemo(() => {
@@ -833,6 +866,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
           <DataFilters search={searchQuery} onSearch={setSearchQuery} placeholder="Tìm tên nguồn, mã học viên, lớp hoặc liên kết..."
             program={programFilter} onProgram={setProgramFilter}
             status={statusFilter} onStatus={v => setStatusFilter(v as typeof statusFilter)}
+            resultSummary={`${filteredConfigs.length.toLocaleString('vi-VN')} nguồn`}
             activeCount={Number(destTypeFilter !== 'ALL') + Number(autoModeFilter !== 'ALL')}
             onReset={() => { setSearchQuery(''); setProgramFilter('ALL'); setStatusFilter('ALL'); setDestTypeFilter('ALL'); setAutoModeFilter('ALL'); }}>
             <label className="text-xs text-text-secondary">Nơi lưu
@@ -1110,40 +1144,42 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
           </div>
 
           {/* 2. Bộ lọc lịch sử */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative min-w-[200px]">
+          <FilterBar
+            variant="learning"
+            className="data-filter-panel"
+            resultSummary={`${flatHistoryItems.length.toLocaleString('vi-VN')} lượt sao lưu`}
+            chips={historyFilterChips}
+            onClear={resetHistoryFilters}
+            viewControls={
+              <BoundedFilterField
+                className="learning-filter-date"
+                label="Ngày chạy"
+                inlineLabel
+                from={historyFromDate}
+                to={historyToDate}
+                onChange={(from, to) => {
+                  setHistoryFromDate(from);
+                  setHistoryToDate(to);
+                }}
+              />
+            }
+          >
+            <div className="learning-filter-search relative">
               <Search className="w-3.5 h-3.5 text-text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="text"
+                type="search"
+                aria-label="Tìm kiếm lịch sử sao lưu"
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
                 placeholder="Tìm tên nguồn, mã CVHT, GV, mã batch..."
-                className="w-full h-9 rounded-lg border border-border bg-surface pl-8 pr-3 text-xs text-text-primary focus:outline-none"
-              />
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 bg-surface border border-border rounded-lg px-2.5 h-9 text-xs text-text-secondary">
-              <span className="text-text-muted">Từ:</span>
-              <input
-                type="date"
-                value={historyFromDate}
-                onChange={(e) => setHistoryFromDate(e.target.value)}
-                className="text-xs text-text-secondary focus:outline-none bg-transparent"
-              />
-              <span className="text-slate-300">—</span>
-              <span className="text-text-muted">Đến:</span>
-              <input
-                type="date"
-                value={historyToDate}
-                onChange={(e) => setHistoryToDate(e.target.value)}
-                className="text-xs text-text-secondary focus:outline-none bg-transparent"
+                className="w-full h-10 rounded-xl border border-border bg-surface pl-8 pr-3 text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
 
             <select
+              aria-label="Nhóm sao lưu"
               value={historyFlowFilter}
               onChange={(e) => setHistoryFlowFilter(e.target.value as BackupFlowGroup)}
-              className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả nhóm</option>
               <option value="ADMIN">Sổ tổng</option>
@@ -1156,17 +1192,16 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
               value={historyProgramFilter}
               onChange={(event) => setHistoryProgramFilter(event.target.value as DataProgramFilter)}
               aria-label="Chương trình"
-              className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả chương trình</option>
               <option value="JLPT">JLPT</option>
-              <option value="KAIWA">KAIWA</option>
+              <option value="KAIWA">Kaiwa</option>
             </select>
 
             <select
+              aria-label="Kết quả"
               value={historyStatusFilter}
               onChange={(e) => setHistoryStatusFilter(e.target.value)}
-              className="h-9 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-text-secondary focus:outline-none"
             >
               <option value="ALL">Tất cả kết quả</option>
               <option value="SUCCESS">Thành công</option>
@@ -1178,11 +1213,12 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
               onClick={loadHistory}
               disabled={historyLoading}
               title="Làm mới lịch sử"
+              aria-label="Làm mới lịch sử"
               className="h-9 w-9 rounded-lg border border-border bg-surface flex items-center justify-center text-text-secondary hover:bg-surface-subtle transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
             </button>
-          </div>
+          </FilterBar>
 
           {/* 3. Bảng phẳng Lịch sử sao lưu (10 cột) */}
           <div className="bg-surface rounded-2xl border border-border/90 shadow-xs overflow-hidden">

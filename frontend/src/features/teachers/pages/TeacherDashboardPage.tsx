@@ -212,7 +212,7 @@ export const TeacherDashboardPage: React.FC = () => {
           <Card className="overflow-hidden p-0">
             <div className="flex items-center justify-between border-b border-border/80 px-5 py-4">
               <div><h2 className="text-base font-bold text-text-primary">Buổi dạy tiếp theo</h2><p className="mt-0.5 text-xs text-text-muted">Thông tin quan trọng để bắt đầu nhanh</p></div>
-              <Link to="/teacher/schedule" className="text-xs font-bold text-primary hover:text-primary-hover">Xem lịch dạy</Link>
+              <Link to="/teacher/attendance?tab=detailed&period=week" className="text-xs font-bold text-primary hover:text-primary-hover">Xem lịch tuần</Link>
             </div>
             {nextSession ? (
               <div className="p-5 sm:p-6">
