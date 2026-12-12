@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ProgramType } from '@prisma/client';
+import type { Prisma, ProgramType } from '@prisma/client';
 import type { NormalizedSheetRow } from './sheet-sync.parser';
 
 const MASTER_KEY_PREFIX = 'STUDENT_MASTER::';
@@ -47,8 +47,8 @@ export function indexStudentMasterClasses<T extends MasterClass>(classes: T[]) {
   }
 
   return (row: MasterClassSource) => {
-    const matches = byCode.get(normalizeMasterIdentity(row.classCode)) ??
-      byName.get(normalizeMasterIdentity(row.className)) ?? [];
+    const code = normalizeMasterIdentity(row.classCode);
+    const matches = (code ? byCode.get(code) : byName.get(normalizeMasterIdentity(row.className))) ?? [];
     const label = row.classCode || row.className;
     const otherProgram = matches.find(cls => cls.program_type !== row.programType);
     if (otherProgram) {
@@ -62,6 +62,43 @@ export function indexStudentMasterClasses<T extends MasterClass>(classes: T[]) {
     }
     return { existingClass: matches[0] ?? null, error: null };
   };
+}
+
+type MasterTeacherSource = Pick<NormalizedSheetRow, 'teacherCode' | 'teacherName' | 'programType'>;
+const masterTeacherSelect = { id: true, code: true, name: true } satisfies Prisma.TeacherSelect;
+type MasterTeacher = Prisma.TeacherGetPayload<{ select: typeof masterTeacherSelect }>;
+
+export function indexStudentMasterTeachers(teachers: MasterTeacher[]) {
+  const byCode = new Map<string, MasterTeacher>();
+  const byName = new Map<string, MasterTeacher | null>();
+  for (const teacher of teachers) {
+    byCode.set(normalizeMasterIdentity(teacher.code), teacher);
+    const name = normalizeMasterIdentity(teacher.name);
+    byName.set(name, byName.has(name) ? null : teacher);
+  }
+  return (row: MasterTeacherSource) => {
+    const code = normalizeMasterIdentity(row.teacherCode);
+    const codeMatch = code ? byCode.get(code) : undefined;
+    if (codeMatch) return codeMatch;
+    const name = normalizeMasterIdentity(row.teacherName);
+    if (!name) return null;
+    const nameMatch = byName.get(name);
+    if (nameMatch !== undefined) return nameMatch;
+    // Older JLPT workbooks can carry a teacher code in the teacher name column.
+    return row.programType === 'JLPT' && !code ? byCode.get(name) ?? null : null;
+  };
+}
+
+export function loadStudentMasterTeachers(db: Pick<Prisma.TransactionClient, 'teacher'>, row?: MasterTeacherSource) {
+  const code = row?.teacherCode?.trim() || (row?.programType === 'JLPT' ? row.teacherName?.trim() : undefined);
+  const name = row?.teacherName?.trim();
+  return db.teacher.findMany({
+    select: masterTeacherSelect,
+    ...(row ? { where: { OR: [
+      ...(code ? [{ code }] : []),
+      ...(name ? [{ name }] : []),
+    ] } } : {}),
+  });
 }
 
 type MasterEnrollment = {

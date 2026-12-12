@@ -143,7 +143,8 @@ Xuất file Excel dữ liệu thực tế đang có trong hệ thống để đ�
 - Chạy tự động chỉ áp dụng cho hai cấu hình nguồn tổng học viên `JLPT` và `KAIWA` thuộc luồng `STUDENT_MASTER`, có link Google Sheets hợp lệ. Nguồn Excel và mọi cấu hình còn lại dùng chế độ thủ công. API cập nhật trả `400` khi bật `enabled` cho nguồn chỉ chạy thủ công. API tạo nguồn mới, dán link hàng loạt và tự phát hiện báo cáo mặc định lưu các nguồn đó với `enabled=false`.
 - `PUT /api/v1/imports/sheet-sync/configs/:code` nhận `{ "enabled": false }` để tắt lịch tự động kể cả khi đang đồng bộ. Phiên đã bắt đầu có thể chạy xong. Các cập nhật cấu hình khác trong lúc đó trả `409`.
 - Nguồn tổng học viên JLPT đọc `Data JLPT_Inhouse!A:Y` ở mẫu có `Mã GV` tại W và tra số buổi theo mã khóa trong `Setting`. Mẫu cũ dùng `A:X`. Preview và lần chạy không ghi các trường chăm sóc của học viên.
-- Nguồn tổng tạo lớp theo chương trình của dòng nguồn. Hệ thống ưu tiên khớp mã lớp rồi mới khớp tên. Với dòng đủ điều kiện ghi, nếu lớp khớp khác chương trình hoặc có nhiều lớp khớp, bản xem trước đánh dấu `INVALID`. Bước ghi kiểm tra lại trong transaction và ghi lỗi theo dòng khi gặp xung đột.
+- Nguồn tổng tạo lớp theo chương trình của dòng nguồn. Khi nguồn có mã lớp, hệ thống tìm theo mã và tạo lớp mới nếu mã chưa tồn tại. Chỉ dùng tên để tìm khi dòng nguồn thiếu mã lớp. Với dòng đủ điều kiện ghi, lớp khớp khác chương trình hoặc có nhiều lớp khớp được đánh dấu `INVALID`. Bước ghi kiểm tra lại trong transaction và ghi lỗi theo dòng khi gặp xung đột.
+- Nguồn tổng JLPT và Kaiwa ưu tiên đối chiếu Mã GV với danh mục Giáo viên trên Web. Nếu mã trống hoặc không khớp, hệ thống dùng tên khi tìm được đúng một hồ sơ. Nếu không có mã riêng, JLPT vẫn nhận mã đã tồn tại ở cột Giáo viên khi không tìm được tên tương ứng. Xem trước và ghi dữ liệu dùng tên và mã từ hồ sơ đó. Dòng không khớp không tạo phân công mới. Các phân công đang có trên lớp được giữ nguyên.
 - Nguồn Học viên tổng Kaiwa và JLPT ghi lần đầu các trường do file tổng quản lý. Hồ sơ và ghi danh đã từng đồng bộ được giữ nguyên ở các lần chạy sau, kể cả `/sync` với `forceFullSync`, xác nhận từ bản xem trước cũ và chạy theo lịch. Hồ sơ Web chưa từng đồng bộ vẫn được nhận dữ liệu lần đầu.
 - Ghi danh được nhận diện bằng mã học viên, chương trình, gói học và ngày đóng phí. Ghi danh mới của học viên đã đồng bộ giữ thông tin cá nhân trên Web. Dòng trùng bộ nhận diện được tính một lần. Nếu thiếu ngày và hệ thống không phân biệt được các ghi danh cùng gói, dòng cần bổ sung ngày trước khi xác nhận.
 - `JLPT_CARE` là luồng thủ công riêng. Nguồn đọc `Z:BE` ở mẫu có `Mã GV` tại W và `Y:AZ` ở mẫu cũ. Các cột định danh trước vùng chăm sóc dùng để khớp đúng một ghi danh JLPT hiện có. Mẫu mới đọc điểm kiểm tra 1–11 từ `AM:AW`. Preview áp dụng phạm vi ADMIN, MANAGE và CS. Xác nhận và hoàn tác dành cho ADMIN hoặc MANAGE trong phạm vi được giao. Chỉ cập nhật ô có giá trị. Luồng Kaiwa vẫn dùng tab `1.Chăm sóc`.
@@ -160,6 +161,8 @@ Xuất file Excel dữ liệu thực tế đang có trong hệ thống để đ�
 `GET /api/v1/imports/sheet-sync/history/:runId` áp dụng cùng data scope khi xem chi tiết.
 
 `POST /api/v1/imports/sheet-sync/history/:runId/rollback` chỉ dành cho `ADMIN`/`MANAGE` và vẫn kiểm tra nguồn thuộc scope trước khi hoàn tác.
+
+Hoàn tác nguồn tổng xóa ghi danh và liên kết lớp được tạo bởi các dòng đã chọn, khôi phục trường đã ghi đè trên hồ sơ có sẵn và gỡ trạng thái đồng bộ để có thể nhập lại. Hồ sơ, lớp và cấu hình được xóa khi phiên ghi nhận đã tạo các tài nguyên đó và chúng chưa được sửa hoặc dùng ở nơi khác. Nếu ghi danh có dữ liệu liên quan phát sinh sau phiên, yêu cầu trả `409`. Lịch sử phiên ghi lại việc hoàn tác. Nếu dòng vẫn đủ điều kiện trên Sheet, lần đồng bộ tiếp theo có thể nhập lại.
 
 ### 2.12. Lịch sử Sao lưu Sheet/Excel
 

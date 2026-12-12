@@ -234,6 +234,7 @@ export interface UpdateClassDTO {
   model_type?: '1:1' | '1:2' | '1:n';
   attendance_source?: 'LEARNING_SYSTEM' | 'ZOOM';
   active?: boolean;
+  program_type?: ProgramType;
 }
 
 export interface AssignTeacherDTO {

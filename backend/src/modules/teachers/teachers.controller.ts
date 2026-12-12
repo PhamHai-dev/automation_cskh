@@ -146,4 +146,18 @@ export class TeachersController {
       next(error);
     }
   }
+
+  async delete(req: Request, res: Response, next: NextFunction) {
+    try {
+      const id = Number(req.params.id);
+      if (!/^\d+$/.test(req.params.id) || id < 1 || id > 2_147_483_647) {
+        throw new AppError(400, 'Mã định danh giáo viên không hợp lệ');
+      }
+      if (!req.user?.id) throw new AppError(401, 'Chưa xác thực');
+      await teachersService.deleteTeacher(id, req.user.id);
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
 }

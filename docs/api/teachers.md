@@ -34,6 +34,12 @@ Invalid pagination, boolean, enum, or filter values return `400 VALIDATION_ERROR
 - Body phải có ít nhất một field; field ngoài contract bị từ chối.
 - Thay đổi được ghi `AuditLog`.
 
+### `DELETE /api/v1/teachers/{teacherId}`
+
+- Chỉ `ADMIN` được xóa hồ sơ giáo viên. `teacherId` là số nguyên dương.
+- Trả `204` và ghi `AuditLog` khi xóa thành công.
+- Trả `400` nếu mã định danh không hợp lệ, `404` nếu hồ sơ không tồn tại và `409` nếu hồ sơ có tài khoản, lịch sử phân công lớp/buổi học hoặc đang được tham chiếu trong cấu hình đồng bộ.
+
 ### Other endpoints
 
 - `GET /api/v1/teachers/{teacherId}`

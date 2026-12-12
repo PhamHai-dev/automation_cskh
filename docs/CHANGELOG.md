@@ -1,5 +1,30 @@
 # Project Changelog
 
+## 2026-12-12 — Google Service Account trong Cấu hình hệ thống
+
+- Thay card Cấu hình sao lưu dữ liệu bằng card Google Service Account dành cho ADMIN.
+- Bỏ trang Ánh xạ CVHT và kết nối của Đồng bộ và trang Cấu hình và kết nối của Sao lưu.
+
+## 2026-12-11 — Đối chiếu giáo viên khi đồng bộ học viên
+
+- Nguồn tổng JLPT và Kaiwa điền tên và mã từ hồ sơ giáo viên trên Web. Không tìm được hồ sơ phù hợp thì không thêm phân công.
+
+## 2026-12-11 — Hoàn tác nguồn tổng học viên
+
+- Xóa ghi danh do phiên tạo, khôi phục ghi danh có sẵn và dọn các tài nguyên do phiên tạo khi không còn được sử dụng.
+
+## 2026-12-11 — Mã lớp đồng bộ và chỉnh sửa chương trình lớp
+
+- Nguồn tổng dùng mã lớp khi có mã và tạo lớp đúng chương trình nguồn khi mã chưa tồn tại. Form sửa lớp có trường **Chương trình** và lưu cùng thông tin lớp.
+
+## 2026-12-11 — Lịch sử điểm danh theo tuần cho giáo viên
+
+- Thêm lịch theo ca trong chế độ **Theo tuần**, có trạng thái chấm, chi tiết chỉ đọc và lối mở đúng ca ở **Nhập điểm danh**.
+
+## 2026-12-07 — Xóa hồ sơ giáo viên
+
+- Bỏ cột Loại giáo viên khỏi danh sách. Thêm thao tác xóa dành cho ADMIN có xác nhận và audit.
+
 ## 2026-12-07 — Mẫu nguồn tổng JLPT có Mã GV
 
 - Đọc Mã GV ở W, Mã lớp ở X, Tên lớp ở Y và nội dung chăm sóc ở Z–BE. Preview và sao lưu xác định vị trí theo tiêu đề mẫu, hỗ trợ bố cục JLPT cũ.

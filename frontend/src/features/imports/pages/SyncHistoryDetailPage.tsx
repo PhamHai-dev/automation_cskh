@@ -343,7 +343,11 @@ export const SyncHistoryDetailPage: React.FC = () => {
                 </span>
                 {run.status === 'ROLLED_BACK' ? (
                   <Badge variant="neutral" dot>
-                    Đã hủy thay đổi
+                    Đã hoàn tác
+                  </Badge>
+                ) : run.status === 'PARTIAL_ROLLED_BACK' ? (
+                  <Badge variant="warning" dot>
+                    Hoàn tác một phần
                   </Badge>
                 ) : run.status === 'SUCCESS' ? (
                   <Badge variant="success" dot>
@@ -395,7 +399,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
                 onClick={() => executeRollback({ rollbackAll: true })}
                 leftIcon={<RotateCcw className="w-4 h-4" />}
               >
-                Hủy toàn bộ thay đổi phiên này ({rollbackableIds.length})
+                Hoàn tác cả phiên ({rollbackableIds.length})
               </Button>
             )}
           </div>
@@ -527,7 +531,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
                   { key: 'CONFLICT_OR_ERROR', label: 'Xung đột / Lỗi' },
                   {
                     key: 'ROLLED_BACK',
-                    label: 'Đã hủy thay đổi (ROLLED_BACK)',
+                    label: 'Đã hoàn tác',
                   },
                 ] as const
               ).map((tab) => (
@@ -799,7 +803,7 @@ export const SyncHistoryDetailPage: React.FC = () => {
         isOpen={conflictModalOpen}
         onClose={() => setConflictModalOpen(false)}
         size="xl"
-        title="Cảnh báo xung đột khi hủy thay đổi (Rollback)"
+        title="Xung đột khi hoàn tác"
         description="Phát hiện một số bản ghi đã bị người dùng chỉnh sửa thủ công trên Web sau thời điểm phiên đồng bộ này chạy."
         footer={
           <div className="flex flex-wrap items-center justify-end gap-2.5 w-full">

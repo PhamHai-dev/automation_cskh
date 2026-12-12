@@ -508,7 +508,7 @@ export interface SyncHistoryItem {
   programType: string;
   triggerType: 'AUTO' | 'MANUAL';
   mode: 'DELTA' | 'FULL';
-  status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED' | 'ROLLED_BACK';
+  status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED' | 'ROLLED_BACK' | 'PARTIAL_ROLLED_BACK';
   durationSec: number;
   createdAt: string;
   totalRows: number;
@@ -584,7 +584,7 @@ export interface SyncHistoryDetailResponse {
     programType: 'JLPT' | 'KAIWA' | string;
     triggerType: 'AUTO' | 'MANUAL';
     mode: 'DELTA' | 'FULL';
-    status: 'SUCCESS' | 'PARTIAL_FAILED' | 'FAILED' | 'ROLLED_BACK';
+    status: SyncHistoryItem['status'];
     durationSec: number;
     createdAt: string;
     actorName?: string | null;

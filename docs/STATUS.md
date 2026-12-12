@@ -1,5 +1,30 @@
 # Project Status
 
+## Cấu hình Google Service Account — 2026-12-12
+
+- ADMIN quản lý khóa dùng chung cho Đồng bộ và Sao lưu tại Cấu hình hệ thống → Google Service Account. Hai mục kết nối cũ đã được gỡ khỏi menu Dữ liệu.
+
+## Giáo viên trong nguồn tổng — 2026-12-11
+
+- Xem trước và xác nhận JLPT/Kaiwa ưu tiên mã giáo viên trên Web, sau đó đối chiếu tên duy nhất. Dòng không khớp vẫn có thể đồng bộ học viên và lớp.
+
+## Hoàn tác nguồn tổng học viên — 2026-12-11
+
+- Hoàn tác xóa hồ sơ mới và tài nguyên tạo trong phiên khi không còn được sử dụng, khôi phục các trường của ghi danh có sẵn và cho phép nhập lại.
+
+## Cấu hình chương trình lớp — 2026-12-11
+
+- ADMIN và MANAGE đổi chương trình trong form sửa lớp theo phạm vi được cấp. Đồng bộ nguồn tổng tìm lớp theo mã khi nguồn có mã.
+
+## Lịch sử điểm danh theo tuần cho giáo viên — 2026-12-11
+
+- **Điểm danh → Lịch sử điểm danh → Theo tuần** hiển thị các ca đã ghi nhận từ thứ Hai đến Chủ nhật, dùng chung bố cục với **Lịch dạy**. Bộ lọc lớp và chương trình áp dụng cho cả tuần.
+- Thẻ ca mở kết quả của từng học viên, bài học và ghi chú ở chế độ chỉ đọc. **Đến Nhập điểm danh** chuyển tới đúng lớp, ngày và ca để thao tác.
+
+## Danh sách giáo viên — 2026-12-07
+
+- Bỏ cột Loại giáo viên khỏi bảng. ADMIN có thể xóa hồ sơ sau khi xác nhận. Hồ sơ có tài khoản, phân công lớp, buổi học hoặc nguồn đồng bộ được bảo vệ.
+
 ## Mẫu nguồn tổng JLPT cập nhật — 2026-12-07
 
 - Mẫu mới của `Data JLPT_Inhouse` có Mã GV W, Mã lớp X, Tên lớp Y và vùng chăm sóc Z–BE. Parser và Preview nhận cả mẫu cũ. Báo cáo HV JLPT hiển thị các lần kiểm tra 1–11.

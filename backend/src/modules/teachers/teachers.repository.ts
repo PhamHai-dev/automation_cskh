@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import {
   CreateTeacherDTO,
@@ -221,6 +222,40 @@ export class TeachersRepository {
 
       return updated;
     });
+  }
+
+  async deleteUnlinked(id: number, actorId: number) {
+    return prisma.$transaction(async (tx) => {
+      const teacher = await tx.teacher.findUnique({
+        where: { id },
+        select: { id: true, code: true, name: true, user_id: true, _count: { select: { class_teachers: true } } },
+      });
+      if (!teacher) return 'NOT_FOUND';
+      if (teacher.user_id !== null) return 'ACCOUNT_LINKED';
+      if (teacher._count.class_teachers > 0) return 'CLASS_LINKED';
+
+      // Some legacy sessions refer to the profile ID rather than the linked user ID.
+      const session = await tx.classSession.findFirst({ where: { teacher_id: id }, select: { id: true } });
+      if (session) return 'SESSION_LINKED';
+
+      const syncConfig = await tx.googleSheetSyncConfig.findFirst({
+        where: { target_teacher_code: teacher.code },
+        select: { id: true },
+      });
+      if (syncConfig) return 'SYNC_LINKED';
+
+      await tx.teacher.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          user_id: actorId,
+          action: 'DELETE',
+          entity_type: 'Teacher',
+          entity_id: String(id),
+          before_data: { code: teacher.code, name: teacher.name },
+        },
+      });
+      return 'DELETED';
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   async provisionAccount(teacherId: number, email: string, passwordHash: string, creatorId?: number) {

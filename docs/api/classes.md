@@ -74,13 +74,14 @@ Base: `/api/v1/classes/{classId}/sessions`
 
 `Class.program_type` là nguồn tường minh `KAIWA|JLPT`; API không còn suy ra chương trình của Class chỉ từ tên lớp hoặc Enrollment. Class không có `jlpt_template_id` vì mọi lớp JLPT dùng template toàn cục.
 
-- tạo/đổi sang `JLPT` chỉ nhận `program_type`;
-- đổi `JLPT → KAIWA` trả `409` nếu đã có `JlptLearningRecord`;
+- Đổi sang `JLPT` yêu cầu template toàn cục đang hoạt động.
+- Đổi `JLPT → KAIWA` trả `409` nếu đã có `JlptLearningRecord` hoặc yêu cầu đổi template đang chờ. Đổi chương trình cũng trả `409` nếu lớp có ghi danh thuộc chương trình khác với chương trình đích.
 - response Class trả `program_type`, không trả template binding.
 
 Endpoint:
 
 - `PATCH /api/v1/classes/{classId}/program` — ADMIN/MANAGE trong scope; body `{ program_type }`.
+- `PATCH /api/v1/classes/{classId}` — form sửa lớp có thể gửi thêm `program_type` (`KAIWA|JLPT`). Thông tin lớp và chương trình được lưu cùng transaction trong phạm vi quyền đổi chương trình.
 - `GET /api/v1/classes/{classId}/jlpt-template-status` — so lớp với template toàn cục, trả session khớp/lệch/thiếu và cảnh báo.
 - `POST /api/v1/classes/{classId}/jlpt-template/apply` — ADMIN/MANAGE trong scope; chỉ cập nhật `session_type/session_title` của session đã tồn tại có cùng `session_number`, không tạo/xóa/đổi lịch.
 

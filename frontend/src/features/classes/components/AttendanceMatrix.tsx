@@ -207,7 +207,7 @@ export const formatSessionDate = (raw: string | Date | null | undefined): string
 // Khi thiếu giờ học thì giữ theo thứ tự tạo thực tế (session_number, rồi id).
 export const compareSessionsInDay = (a: ClassSession, b: ClassSession): number => {
   if (a.start_time && b.start_time) {
-    const byTime = a.start_time.localeCompare(b.start_time);
+    const byTime = a.start_time.localeCompare(b.start_time, 'vi-VN', { numeric: true });
     if (byTime !== 0) return byTime;
   }
   return a.session_number - b.session_number || a.id - b.id;

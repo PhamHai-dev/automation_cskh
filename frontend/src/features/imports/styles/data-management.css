@@ -117,8 +117,6 @@
 .data-form label { font-size:12px; text-transform:none; letter-spacing:normal; }
 .data-form .data-form-title { font-size:14px; font-weight:600; color:var(--color-text-primary); margin-bottom:12px; }
 .data-form [class*="rounded-2xl"] { border-radius:12px; }
-.data-connection { align-items:start; }
-.data-connection code { overflow-wrap:anywhere; white-space:normal; }
 .data-error { border:1px solid var(--color-danger); border-radius:12px; padding:16px; background:var(--color-danger-soft); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; font-size:13px; }
 @media(max-width:1023px) { .data-heading { padding:18px; } }
 @media(max-width:639px) { .data-toolbar .data-search { flex-basis:100%; width:100%; } .data-toolbar select { flex:1 1 120px; max-width:100%; } .data-detail-grid { grid-template-columns:1fr; } }
@@ -128,8 +126,6 @@
 .data-heading > div > div { flex-wrap:wrap; align-items:center; }
 .data-heading > div > div > div:first-child { flex:1 1 220px; }
 .data-heading > div > div > div:last-child { flex-wrap:wrap; }
-.data-connection :is(select,textarea) { max-width:100%; }
-.data-connection .flex { min-width:0; }
 .data-source-table tbody [class*="text-[10px]"] { font-size:12px; }
 .data-source-table .data-source-row td:nth-child(5) > div:first-child { flex-direction:column; align-items:flex-start; gap:4px; }
 .data-source-table .data-source-row td:nth-child(5) > div:first-child > span:first-child { font-size:12px; }

@@ -62,7 +62,6 @@ const ROUTE_MAP: RouteMap[] = [
 
   // ── Dữ liệu ────────────────────────────────────────────────────────────────
   { prefix: '/data-backup/history', group: 'Dữ liệu', page: 'Lịch sử sao lưu' },
-  { prefix: '/data-backup/connection', group: 'Dữ liệu', page: 'Cấu hình & Kết nối' },
   { prefix: '/data-backup/configs', group: 'Dữ liệu', page: 'Danh sách nguồn sao lưu' },
   { prefix: '/data-backup', group: 'Dữ liệu', page: 'Danh sách nguồn sao lưu' },
   { prefix: '/data-sync', group: 'Dữ liệu', page: 'Đồng bộ dữ liệu' },
@@ -73,7 +72,7 @@ const ROUTE_MAP: RouteMap[] = [
   { prefix: '/activity-logs', group: 'Quản trị hệ thống', page: 'Lịch sử hoạt động' },
   { prefix: '/settings/users', group: 'Quản trị hệ thống', page: 'Người dùng & phân quyền' },
   { prefix: '/settings/config/auto-attendance', group: 'Quản trị hệ thống', page: 'Cấu hình điểm danh tự động' },
-  { prefix: '/settings/config/sheet-backup', group: 'Quản trị hệ thống', page: 'Cấu hình sao lưu Sheet' },
+  { prefix: '/settings/config/google-service-account', group: 'Quản trị hệ thống', page: 'Google Service Account' },
   { prefix: '/settings/config', group: 'Quản trị hệ thống', page: 'Cấu hình hệ thống' },
 ];
 
@@ -94,12 +93,6 @@ export const getBreadcrumbs = (pathname: string, search = ''): BreadcrumbSegment
       return [
         { label: 'Dữ liệu', to: '/data-backup' },
         { label: 'Lịch sử sao lưu', to: '/data-backup/history' },
-      ];
-    }
-    if (tab === 'connection') {
-      return [
-        { label: 'Dữ liệu', to: '/data-backup' },
-        { label: 'Cấu hình & Kết nối', to: '/data-backup/connection' },
       ];
     }
     return [

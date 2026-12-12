@@ -14,6 +14,7 @@ import {
   AttendanceSide,
   CreateClassDTO,
   UpdateClassDTO,
+  type ProgramType,
   formatClassCode,
   cleanClassIdentifier,
   normalizeClassModel,
@@ -50,6 +51,8 @@ import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { ActiveFilterChip } from '../../../components/common/FilterBar';
 import { AttendanceViewControls } from '../components/AttendanceViewControls';
+import { TeacherWeeklyAttendance } from '../components/TeacherWeeklyAttendance';
+import { getCalendarWeek } from '../../attendance/components/WeeklySessionCalendar';
 import { EnrollmentFilterBar } from '../../enrollments/components/EnrollmentFilterBar';
 import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import {
@@ -281,8 +284,15 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     }
     return 'quick';
   });
+  const [quickClassFocus, setQuickClassFocus] = useState<{
+    id: number;
+    name: string;
+    lookup: string;
+    sessionId: number;
+  } | null>(null);
   const setActiveTab = (next: AttendanceTab) => {
     setActiveTabState(next);
+    if (next !== 'quick') setQuickClassFocus(null);
     try {
       sessionStorage.setItem(`${storageKeyPrefix}_activeTab`, next);
     } catch {
@@ -370,6 +380,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   // Lịch sử: lọc theo tuần/tháng và ngày có buổi học.
   const [detailedFilterMode, setDetailedFilterMode] = useState<DetailedFilterMode>('month');
+  const showTeacherWeek = isTeacher && activeTab === 'detailed' && detailedFilterMode === 'week';
   const [onlyDaysWithSessions, setOnlyDaysWithSessions] = useState<boolean>(false);
   const [currentPeriodDate, setCurrentPeriodDate] = useState<Date>(() => {
     const urlMonth = searchParams.get('month');
@@ -436,11 +447,13 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   // Modal Thêm/Sửa Lớp học
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<Class | null>(null);
+  const [savingClass, setSavingClass] = useState(false);
   const [formData, setFormData] = useState({
     class_name: '',
     class_code: '',
     model_type: '1:1' as '1:1' | '1:2' | '1:n',
     attendance_source: 'LEARNING_SYSTEM' as 'LEARNING_SYSTEM' | 'ZOOM',
+    program_type: '' as ProgramType | '',
     level: '',
     active: true,
   });
@@ -489,11 +502,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     const summaryMonth = `${year}-${String(month + 1).padStart(2, '0')}`;
 
     if (activeTab === 'detailed' && detailedFilterMode === 'week') {
-      const day = currentPeriodDate.getDay();
-      const diff = currentPeriodDate.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(year, month, diff);
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
+      const week = getCalendarWeek(currentPeriodDate);
+      const monday = week[0];
+      const sunday = week[6];
+      if (showTeacherWeek) {
+        return {
+          session_from: toLocalDateString(monday),
+          session_to: toLocalDateString(sunday),
+          summary_month: summaryMonth,
+        };
+      }
       const monthFirst = new Date(year, month, 1);
       const monthLast = new Date(year, month + 1, 0);
       const fromDate = monday < monthFirst ? monday : monthFirst;
@@ -512,7 +530,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       session_to: toLocalDateString(lastDay),
       summary_month: summaryMonth,
     };
-  }, [activeTab, selectedDate, currentPeriodDate, detailedFilterMode]);
+  }, [activeTab, selectedDate, currentPeriodDate, detailedFilterMode, showTeacherWeek]);
 
   const sharedFilterParams = useMemo(
     () => ({
@@ -660,12 +678,12 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   const classQueryParams = useMemo(
     () => ({
-      page,
-      pageSize,
+      ...(!showTeacherWeek && !quickClassFocus ? { page, pageSize } : {}),
       model_type: filters.modelFilter || undefined,
       ...sharedFilterParams,
+      ...(quickClassFocus ? { class_name: quickClassFocus.lookup } : {}),
     }),
-    [page, pageSize, filters.modelFilter, sharedFilterParams]
+    [page, pageSize, filters.modelFilter, sharedFilterParams, showTeacherWeek, quickClassFocus]
   );
 
   const {
@@ -687,12 +705,14 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     data: classesResult,
     isLoading: loadingClasses,
     isFetching: fetchingClasses,
+    error: classQueryError,
+    refetch: refetchClasses,
   } = useQuery({
     queryKey: ['classes', 'paginated', classQueryParams],
     queryFn: (signal) => classesApi.listPaginated(classQueryParams, signal),
     enabled: isClassesQueryMode,
     staleTime: 30 * 1000,
-    keepPreviousData: true,
+    keepPreviousData: !showTeacherWeek && !quickClassFocus,
     onError: (err: any) => {
       toast.error(err.response?.data?.error?.message || 'Không thể tải danh sách lớp học');
     },
@@ -705,10 +725,24 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   const enrollmentsMeta = enrollmentsResult?.meta;
 
   const classes = useMemo(
-    () => (isClassesQueryMode ? classesResult?.data || [] : []),
-    [isClassesQueryMode, classesResult]
+    () => {
+      if (!isClassesQueryMode) return [];
+      const rows = classesResult?.data || [];
+      return quickClassFocus ? rows.filter((cls) => cls.id === quickClassFocus.id) : rows;
+    },
+    [isClassesQueryMode, classesResult, quickClassFocus]
   );
   const classesMeta = classesResult?.meta;
+
+  useEffect(() => {
+    if (!quickClassFocus || fetchingClasses || !classesResult) return;
+    const frame = requestAnimationFrame(() => {
+      const session = document.getElementById(`attendance-session-${quickClassFocus.sessionId}`);
+      session?.focus({ preventScroll: true });
+      session?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [quickClassFocus, fetchingClasses, classesResult]);
 
   const loading = isStudentsQueryMode ? loadingEnrollments : loadingClasses;
   const isFetching = isStudentsQueryMode ? fetchingEnrollments : fetchingClasses;
@@ -1363,6 +1397,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   }, [classes, allStudentRows, enrollmentsMeta, classesMeta, filters.className]);
 
   const handleProgramChange = (program: ProgramFilter) => {
+    setQuickClassFocus(null);
     setProgramFilter(program);
     setFilters((previous) => ({
       ...previous,
@@ -1372,6 +1407,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   const handleResetFilters = () => {
+    setQuickClassFocus(null);
     setFilters(INITIAL_ENROLLMENT_FILTERS);
     setOnlyScheduledOnDate(false);
     setOnlyDaysWithSessions(false);
@@ -1498,26 +1534,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   // Dates list for Tab 2 (Điểm danh chi tiết: Theo tuần | Theo tháng)
   const periodDates = useMemo(() => {
-    const dates: Date[] = [];
+    if (detailedFilterMode === 'week') return getCalendarWeek(currentPeriodDate);
     const year = currentPeriodDate.getFullYear();
     const month = currentPeriodDate.getMonth();
-
-    if (detailedFilterMode === 'week') {
-      const day = currentPeriodDate.getDay();
-      const diff = currentPeriodDate.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(year, month, diff);
-      for (let i = 0; i < 7; i++) {
-        const d = new Date(monday);
-        d.setDate(monday.getDate() + i);
-        dates.push(d);
-      }
-    } else {
-      const daysInMonth = new Date(year, month + 1, 0).getDate();
-      for (let i = 1; i <= daysInMonth; i++) {
-        dates.push(new Date(year, month, i));
-      }
-    }
-    return dates;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    return Array.from({ length: daysInMonth }, (_, index) => new Date(year, month, index + 1));
   }, [currentPeriodDate, detailedFilterMode]);
 
   // Danh sách ngày hiển thị trên Bảng tháng (hỗ trợ lọc "Chỉ ngày có buổi học")
@@ -1569,6 +1590,24 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
 
   const setSelectedCa = (classId: number, dateStr: string, caNumber: number) => {
     setQuickSelectedCa((prev) => ({ ...prev, [`${classId}_${dateStr}`]: caNumber }));
+  };
+
+  const openQuickFromHistory = (cls: Class, session: ClassSession, caNumber: number) => {
+    const date = formatSessionDate(session.session_date);
+    setActiveTab('quick');
+    setDisplayMode('classes');
+    setSelectedDate(date);
+    setSelectedCa(cls.id, date, caNumber);
+    setBulkSessionIndex(caNumber - 1);
+    setCollapsedClassIds(new Set());
+    setFilters(INITIAL_ENROLLMENT_FILTERS);
+    setQuickClassFocus({
+      id: cls.id,
+      name: cls.class_name,
+      lookup: cls.class_code || cls.class_name,
+      sessionId: session.id,
+    });
+    setPage(1);
   };
 
   // Số ca hiển thị trong ngày của 1 lớp (tối thiểu 1 ca; khi bấm + tạo ca n+1 sẽ tăng tương ứng
@@ -3332,6 +3371,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         class_code: formatClassCode(cls.class_code, cls.id),
         model_type: normalizeModel(cls.model_type),
         attendance_source: cls.attendance_source,
+        program_type: cls.program_type ?? '',
         level: cls.level || '',
         active: cls.active,
       });
@@ -3342,6 +3382,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         class_code: generateNextClassCode(),
         model_type: '1:1',
         attendance_source: 'LEARNING_SYSTEM',
+        program_type: '',
         level: '',
         active: true,
       });
@@ -3350,18 +3391,20 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   const closeModal = () => {
-    if (savingTeacherAssignment) return;
+    if (savingClass || savingTeacherAssignment) return;
     setIsModalOpen(false);
     setEditingClass(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingClass) return;
     if (!formData.class_name.trim()) {
       toast.warning('Vui lòng nhập tên lớp học.');
       return;
     }
 
+    setSavingClass(true);
     try {
       if (editingClass) {
         const payload: UpdateClassDTO = {
@@ -3371,6 +3414,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
           attendance_source: formData.attendance_source,
           level: formData.level.trim() || undefined,
           active: formData.active,
+          program_type: formData.program_type && formData.program_type !== editingClass.program_type
+            ? formData.program_type : undefined,
         };
         await classesApi.update(editingClass.id, payload);
         toast.success('Cập nhật lớp học thành công!');
@@ -3388,7 +3433,9 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       closeModal();
       fetchClasses();
     } catch (err: any) {
-      toast.error(err.response?.data?.error?.message || 'Thao tác không thành công');
+      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Thao tác không thành công');
+    } finally {
+      setSavingClass(false);
     }
   };
 
@@ -3459,7 +3506,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   };
 
   const totalStudentsCount = enrollmentsMeta?.total ?? classesMeta?.total ?? matrixStudents.length;
-  const totalClassesCount = classesMeta?.total ?? tableClasses.length;
+  const totalClassesCount = quickClassFocus ? classes.length : classesMeta?.total ?? tableClasses.length;
   const showJlptLearningColumns = jlptLearningLogEnabled && programFilter === 'JLPT';
 
   const visibleOptionalColsCount = ['level', 'model_type', 'teacher_name', 'schedule_pattern', 'status']
@@ -3470,6 +3517,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     (canManageClasses ? 1 : 0) + (activeTab === 'quick' && showJlptLearningColumns ? 4 : 0);
 
   const contextFilterChips: ActiveFilterChip[] = [];
+  if (quickClassFocus) contextFilterChips.push({ id: 'quick-class', label: 'Lớp đang xem', value: quickClassFocus.name, onRemove: () => setQuickClassFocus(null) });
   if (activeTab === 'quick' && onlyScheduledOnDate) contextFilterChips.push({ id: 'scheduled-day', label: 'Lịch/ca', value: 'Ngày đang chọn', onRemove: () => setOnlyScheduledOnDate(false) });
   if (activeTab === 'detailed' && onlyDaysWithSessions) contextFilterChips.push({ id: 'session-days', label: 'Ngày học', value: 'Chỉ ngày có buổi học', onRemove: () => setOnlyDaysWithSessions(false) });
   if (activeTab === 'stats' && statsAttendanceFilter) contextFilterChips.push({ id: 'attendance-level', label: 'Chuyên cần', value: statsAttendanceFilter === 'GOOD' ? 'Đạt yêu cầu' : 'Cần chú ý', onRemove: () => setStatsAttendanceFilter('') });
@@ -3546,7 +3594,10 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       {/* Bộ lọc Quản lý Điểm danh & Lớp học chuyên nghiệp 2 tầng (giống test_diem_danh) */}
       <EnrollmentFilterBar
         filters={filters}
-        onChange={setFilters}
+        onChange={(update) => {
+          setQuickClassFocus(null);
+          setFilters(update);
+        }}
         onReset={handleResetFilters}
         salesList={salesList}
         packagesList={packagesList}
@@ -3555,20 +3606,20 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         classesList={classesList}
         programFilter={programFilter}
         onProgramChange={handleProgramChange}
-        resultCount={displayMode === 'students' ? totalStudentsCount : totalClassesCount}
+        resultCount={displayMode === 'students' && !showTeacherWeek ? totalStudentsCount : totalClassesCount}
         isCS={isCSOnly || isTeacher}
         isTeacher={isTeacher}
         contextChips={contextFilterChips}
         contextControls={
           <>
-            <div className="learning-filter-display-start" data-table-tools="attendance">
+            {!showTeacherWeek && <div className="learning-filter-display-start" data-table-tools="attendance">
               {displayMode === 'students' || activeTab === 'stats' ? (
                 <>
                   <span className="text-xs font-semibold text-text-secondary">Hiển thị: <strong className="text-primary">{matrixStudents.length}</strong> / {totalStudentsCount} học viên</span>
                   <ColumnVisibilityDropdown scope={prefScope} />
                 </>
               ) : classTableTools}
-            </div>
+            </div>}
             {activeTab === 'quick' && (
               <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-text-secondary">
                 <input id="attendance-only-scheduled" type="checkbox" checked={onlyScheduledOnDate}
@@ -3600,7 +3651,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
               </select>
             )}
 
-            <div
+            {!showTeacherWeek && <div
               className="inline-flex h-9 rounded-lg border border-border bg-surface-muted p-0.5"
               role="tablist"
               aria-label="Chế độ hiển thị Theo Học viên hoặc Theo Lớp học"
@@ -3629,13 +3680,16 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                 <GraduationCap className="h-3.5 w-3.5" />
                 Theo Lớp học
               </button>
-            </div>
+            </div>}
 
             {isFetching && !loading && (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2 py-1 text-[10px] font-bold text-primary">
                 <span className="h-1.5 w-1.5 animate-ping rounded-full bg-primary" />
                 Đang đồng bộ...
               </span>
+            )}
+            {showTeacherWeek && (
+              <Button variant="outline" size="sm" onClick={() => setCurrentPeriodDate(new Date())}>Tuần này</Button>
             )}
             <AttendanceViewControls
               activeTab={activeTab} selectedDate={selectedDate} onDateChange={setSelectedDate}
@@ -3647,7 +3701,28 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
       />
 
       {/* NỘI DUNG CHÍNH: THEO HỌC VIÊN (hoặc Tab 3 Thống kê) ⇄ THEO LỚP HỌC */}
-      {displayMode === 'students' || activeTab === 'stats' ? (
+      {showTeacherWeek ? (
+        <div className="min-w-0 rounded-2xl border border-border bg-surface" aria-busy={loadingClasses}>
+          {loadingClasses || (!classesResult && !classQueryError) ? (
+            <p role="status" className="py-10 text-center text-sm text-text-secondary">Đang tải lịch sử điểm danh...</p>
+          ) : classQueryError ? (
+            <div role="alert" className="space-y-3 py-10 text-center text-sm text-text-secondary">
+              <p>Không thể tải lịch sử điểm danh.</p>
+              <Button variant="outline" size="sm" onClick={() => void refetchClasses()}>Thử lại</Button>
+            </div>
+          ) : (
+            <TeacherWeeklyAttendance
+              days={periodDates}
+              classes={filteredClasses}
+              hideEmptyDays={onlyDaysWithSessions}
+              getStudents={getStudentsOfClass}
+              getDaySessions={getDaySessions}
+              getAttendance={(enrollmentClassId, sessionId) => attendanceByEcAndSession.get(`${enrollmentClassId}_session_${sessionId}`)}
+              onOpenAttendance={openQuickFromHistory}
+            />
+          )}
+        </div>
+      ) : displayMode === 'students' || activeTab === 'stats' ? (
         loading && allStudentRows.length === 0 ? (
           <div className="flex items-center justify-center p-12 bg-surface rounded-2xl border border-border/80 text-text-muted">
             <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin mr-3" />
@@ -4361,6 +4436,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                                         const totalCa = getVisibleCaCount(cls, selectedDate);
                                         const isLastCa = caNo === totalCa;
                                         const sess = getDaySessions(cls.id, selectedDate)[caNo - 1];
+                                        const isFocusedSession = !!sess && sess.id === quickClassFocus?.sessionId;
                                         const marked = countMarkedInCa(cls, selectedDate, caNo);
                                         const isBulkSaving =
                                           savingKey ===
@@ -4385,10 +4461,13 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                                         return (
                                           <div
                                             key={caNo}
+                                            id={sess ? `attendance-session-${sess.id}` : undefined}
+                                            tabIndex={isFocusedSession ? -1 : undefined}
+                                            aria-current={isFocusedSession ? true : undefined}
                                             className="flex min-h-7 flex-nowrap items-center gap-1.5 whitespace-nowrap"
                                           >
                                             <span
-                                              className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-bold ${progressChipClass}`}
+                                              className={`inline-flex h-7 shrink-0 items-center rounded-lg border px-2.5 text-[11px] font-bold ${progressChipClass} ${isFocusedSession ? 'ring-2 ring-primary' : ''}`}
                                               title={`Tiến độ điểm danh Ca ${caNo} của lớp`}
                                             >
                                               {progressLabel}
@@ -5114,11 +5193,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         size={editClassTab === 'teachers' ? 'lg' : 'md'}
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="outline" size="sm" type="button" onClick={closeModal} disabled={savingTeacherAssignment}>
+            <Button variant="outline" size="sm" type="button" onClick={closeModal} disabled={savingClass || savingTeacherAssignment}>
               {editClassTab === 'teachers' ? 'Đóng' : 'Hủy'}
             </Button>
             {editClassTab === 'details' && (
-              <Button variant="primary" size="sm" form="class-form" type="submit">
+              <Button variant="primary" size="sm" form="class-form" type="submit" isLoading={savingClass}>
                 {editingClass ? 'Lưu thay đổi' : 'Tạo lớp học'}
               </Button>
             )}
@@ -5133,8 +5212,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             size="sm"
             className="mb-4"
             items={[
-              { value: 'details', label: 'Thông tin lớp', panelId: 'class-form', disabled: savingTeacherAssignment },
-              { value: 'teachers', label: 'Giáo viên', panelId: 'class-teachers-panel' },
+              { value: 'details', label: 'Thông tin lớp', panelId: 'class-form', disabled: savingClass || savingTeacherAssignment },
+              { value: 'teachers', label: 'Giáo viên', panelId: 'class-teachers-panel', disabled: savingClass },
             ]}
           />
         )}
@@ -5203,6 +5282,20 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                 { value: 'ZOOM', label: 'Học qua Zoom' },
               ]}
             />
+
+            {editingClass && (
+              <Select
+                label="Chương trình"
+                required
+                value={formData.program_type}
+                disabled={savingClass}
+                onChange={(e) => setFormData({ ...formData, program_type: e.target.value as ProgramType })}
+              >
+                <option value="" disabled>Chọn chương trình</option>
+                <option value="KAIWA">Kaiwa</option>
+                <option value="JLPT">JLPT</option>
+              </Select>
+            )}
 
             {editingClass && (
               <div className="flex items-center pt-2">

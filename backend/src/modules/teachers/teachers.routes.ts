@@ -19,5 +19,6 @@ router.get('/:id', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']), controlle
 router.post('/', requireRoles(['ADMIN', 'MANAGE']), controller.create);
 router.patch('/:id', requireRoles(['ADMIN', 'MANAGE']), controller.update);
 router.post('/:id/account', requireRoles(['ADMIN', 'MANAGE']), controller.provisionAccount);
+router.delete('/:id', requireRoles(['ADMIN']), controller.delete);
 
 export { router as teachersRouter };

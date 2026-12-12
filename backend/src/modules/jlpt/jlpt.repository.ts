@@ -5,6 +5,8 @@ import {
   ProgramType,
 } from '@prisma/client';
 import { prisma } from '../../prisma/client';
+import { AppError } from '../../middlewares/error.middleware';
+import type { ClassDetailsPatch } from '../classes/classes.types';
 import {
   ClassTemplatePreview,
   JlptLearningRecordPatchInput,
@@ -231,14 +233,29 @@ export class JlptRepository {
     return prisma.class.findUnique({ where: { id: classId } });
   }
 
-  updateClassProgram(classId: number, programType: ProgramType, actorId: number) {
+  updateClassProgram(classId: number, programType: ProgramType, expectedProgram: ProgramType, actorId: number, details?: ClassDetailsPatch) {
     return prisma.$transaction(async (tx) => {
       const before = await tx.class.findUnique({ where: { id: classId } });
       if (!before) return null;
-      const updated = await tx.class.update({ where: { id: classId }, data: { program_type: programType } });
-      await this.createAudit(tx, actorId, 'CLASS_PROGRAM_CHANGED', 'Class', String(classId), before, updated);
+      if (before.program_type !== expectedProgram) {
+        throw new AppError(409, 'Chương trình lớp đã thay đổi. Vui lòng tải lại và thử lại');
+      }
+      const changingProgram = before.program_type !== programType;
+      if (changingProgram) {
+        const conflictingEnrollment = await tx.enrollmentClass.findFirst({
+          where: { class_id: classId, enrollment: { program_type: { not: programType } } },
+          select: { id: true },
+        });
+        if (conflictingEnrollment) {
+          throw new AppError(409, 'Lớp có ghi danh thuộc chương trình khác với chương trình đích');
+        }
+      }
+      const updated = await tx.class.update({ where: { id: classId }, data: { ...details, program_type: programType } });
+      if (changingProgram) {
+        await this.createAudit(tx, actorId, 'CLASS_PROGRAM_CHANGED', 'Class', String(classId), before, updated);
+      }
       return updated;
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
   createChangeRequest(

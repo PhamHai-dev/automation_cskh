@@ -2,6 +2,7 @@ import { ClassesRepository } from './classes.repository';
 import {
   CreateClassDTO,
   UpdateClassDTO,
+  ClassDetailsPatch,
   AssignTeacherDTO,
   EndTeacherAssignmentDTO,
   ClassListQueryOptions,
@@ -12,6 +13,7 @@ import { ClassModelType, AttendanceSourceType } from '@prisma/client';
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { getAccessibleClassIds, assertClassAccess } from './classes.scope';
 import { presentClassForActor } from '../attendance/attendance.presenter';
+import { JlptService } from '../jlpt/jlpt.service';
 
 class CustomError extends Error {
   status: number;
@@ -172,11 +174,11 @@ export class ClassesService {
     return this.formatClass(created);
   }
 
-  async updateClass(id: number, data: UpdateClassDTO) {
+  async updateClass(id: number, data: UpdateClassDTO, actor?: AuthUser) {
     const existing = await this.repository.findById(id);
     if (!existing) throw new CustomError('Class not found', 404);
 
-    const updatePayload: any = {};
+    const updatePayload: ClassDetailsPatch = {};
     if (data.class_name !== undefined) {
       updatePayload.class_name = data.class_name.trim();
     }
@@ -194,6 +196,12 @@ export class ClassesService {
     }
     if (data.active !== undefined) {
       updatePayload.active = data.active;
+    }
+
+    if (data.program_type !== undefined) {
+      if (!actor) throw new CustomError('Cần đăng nhập để đổi chương trình lớp học', 401);
+      const updated = await new JlptService().changeClassProgram(id, data.program_type, actor, updatePayload);
+      return this.formatClass(updated, actor);
     }
 
     const updated = await this.repository.update(id, updatePayload);

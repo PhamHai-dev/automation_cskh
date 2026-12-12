@@ -508,6 +508,7 @@ Theo yêu cầu mới nhất, ô chưa điểm danh mặc định hiển thị `
 
 - Bảng hiển thị trực tiếp với bộ chọn Theo tuần/Theo tháng. Dòng Trạng thái ô điểm danh nằm dưới vùng cuộn ngang và trên phân trang.
 - Ô chưa có kết quả dùng `–`. Nếu ô có ghi chú thì giữ dấu chỉ báo để mở chi tiết. Ô đã chấm hiển thị mã kết quả và tình trạng đối soát theo quyền.
+- Với tài khoản thuần TEACHER, Theo tuần dùng lưới ngày và thẻ ca chung với Lịch dạy. Lưới có 7 cột trên desktop, 2 cột trên tablet và 1 cột trên mobile. Chi tiết ca ở chế độ chỉ đọc.
 
 ## Shared learning filter panel — 2026-11-25
 

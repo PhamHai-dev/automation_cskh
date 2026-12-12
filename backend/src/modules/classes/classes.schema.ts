@@ -20,6 +20,7 @@ export const updateClassSchema = z.object({
     model_type: z.enum(['1:1', '1:2', '1:n', 'ONE_TO_ONE', 'ONE_TO_TWO', 'ONE_TO_N']).optional(),
     attendance_source: z.enum(['LEARNING_SYSTEM', 'ZOOM']).optional(),
     active: z.boolean().optional(),
+    program_type: z.enum(['KAIWA', 'JLPT']).optional(),
   })
 });
 

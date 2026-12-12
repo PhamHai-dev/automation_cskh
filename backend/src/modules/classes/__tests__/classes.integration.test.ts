@@ -107,4 +107,42 @@ describe('Classes API & Random ID / Model Type Integration Tests', () => {
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
   });
+
+  it('saves the class program with its details and rejects both changes when a roster conflicts', async () => {
+    const cls = await prisma.class.create({ data: {
+      class_name: 'Lớp JLPT cần đổi chương trình', program_type: 'JLPT',
+      model_type: 'ONE_TO_N', attendance_source: 'LEARNING_SYSTEM',
+    } });
+    createdClassIds.push(cls.id);
+    const student = await prisma.student.create({ data: { full_name: 'Học viên kiểm thử chương trình lớp' } });
+    const enrollment = await prisma.enrollment.create({ data: {
+      student_id: student.id, cs_id: adminId, program_type: 'JLPT', total_sessions: 10,
+    } });
+    await prisma.enrollmentClass.create({ data: {
+      class_id: cls.id, enrollment_id: enrollment.id, status: 'ACTIVE', sequence_no: 1,
+    } });
+    const update = (body: Record<string, string>) => request(app).patch(`/api/v1/classes/${cls.id}`)
+      .set('Authorization', `Bearer ${adminToken}`).send(body);
+
+    try {
+      await update({ program_type: 'OTHER' }).expect(400);
+      await update({ class_name: 'Tên lớp Kaiwa', program_type: 'KAIWA' }).expect(409);
+      expect(await prisma.class.findUnique({ where: { id: cls.id } })).toMatchObject({
+        class_name: cls.class_name, program_type: 'JLPT',
+      });
+
+      await prisma.enrollmentClass.deleteMany({ where: { enrollment_id: enrollment.id } });
+      const updated = await update({ class_name: 'Tên lớp Kaiwa', program_type: 'KAIWA' }).expect(200);
+      expect(updated.body.data).toMatchObject({ class_name: 'Tên lớp Kaiwa', program_type: 'KAIWA' });
+      expect(await prisma.auditLog.findFirst({ where: {
+        action: 'CLASS_PROGRAM_CHANGED', entity_type: 'Class', entity_id: String(cls.id),
+      } })).toMatchObject({ before_data: expect.objectContaining({ program_type: 'JLPT' }),
+        after_data: expect.objectContaining({ program_type: 'KAIWA', class_name: 'Tên lớp Kaiwa' }) });
+    } finally {
+      await prisma.auditLog.deleteMany({ where: { action: 'CLASS_PROGRAM_CHANGED', entity_type: 'Class', entity_id: String(cls.id) } });
+      await prisma.enrollmentClass.deleteMany({ where: { enrollment_id: enrollment.id } });
+      await prisma.enrollment.delete({ where: { id: enrollment.id } });
+      await prisma.student.delete({ where: { id: student.id } });
+    }
+  });
 });

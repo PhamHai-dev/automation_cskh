@@ -7,7 +7,7 @@ import { UsersPage } from './pages/admin/UsersPage';
 import {
   AdminConfigPage,
   AutoAttendanceConfigPage,
-  SheetBackupAdminConfigPage,
+  GoogleServiceAccountConfigPage,
 } from './pages/admin/AdminConfigPage';
 import { PackagesPage } from './features/packages/pages/PackagesPage';
 import { TeachersPage } from './features/teachers/pages/TeachersPage';
@@ -74,7 +74,8 @@ function App() {
               <Route path="/cai-dat/nguoi-dung" element={<Navigate to="/settings/users" replace />} />
               <Route path="/settings/config" element={<AdminConfigPage />} />
               <Route path="/settings/config/auto-attendance" element={<AutoAttendanceConfigPage />} />
-              <Route path="/settings/config/sheet-backup" element={<SheetBackupAdminConfigPage />} />
+              <Route path="/settings/config/google-service-account" element={<GoogleServiceAccountConfigPage />} />
+              <Route path="/settings/config/sheet-backup" element={<Navigate to="/settings/config/google-service-account" replace />} />
               <Route path="/cai-dat/he-thong" element={<Navigate to="/settings/config" replace />} />
             </Route>
 
@@ -176,7 +177,7 @@ function App() {
               <Route path="/data-backup" element={<DataBackupPage />} />
               <Route path="/data-backup/configs" element={<DataBackupPage initialTab="configs" />} />
               <Route path="/data-backup/history" element={<DataBackupPage initialTab="history" />} />
-              <Route path="/data-backup/connection" element={<DataBackupPage initialTab="connection" />} />
+              <Route path="/data-backup/connection" element={<Navigate to="/data-backup" replace />} />
               <Route path="/care" element={<CarePage />} />
               <Route path="/cham-soc" element={<Navigate to="/care" replace />} />
 

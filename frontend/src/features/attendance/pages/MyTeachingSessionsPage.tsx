@@ -35,6 +35,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { teachersApi } from '../../teachers/api/teachers.api';
 import type { Teacher } from '../../teachers/types/teachers.types';
 import { reconciliationApi } from '../api/reconciliation.api';
+import { getCalendarWeek, WeeklySessionCalendar, type WeeklySessionCard } from '../components/WeeklySessionCalendar';
 import type {
   AttendanceStatus,
   TeacherTrackingHistoryItem,
@@ -62,7 +63,6 @@ const extractSessionDateStr = (raw: string | Date | null | undefined): string =>
 };
 
 const DAY_OF_WEEK_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
-const WEEKDAY_LONG_LABELS = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
 const formatSessionDayBadge = (ymd: string): { dow: string; dmy: string; full: string } => {
   if (!ymd) return { dow: '—', dmy: '—', full: '—' };
@@ -333,47 +333,11 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
     setCurrentPage(1);
   };
 
-  const getWeekBounds = useCallback((baseDate: Date) => {
-    const curr = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-    const day = curr.getDay();
-    const diffToMonday = day === 0 ? -6 : 1 - day;
-    const monday = new Date(curr);
-    monday.setDate(curr.getDate() + diffToMonday);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    const days: Array<{
-      ymd: string;
-      date: Date;
-      dowShort: string;
-      dowLong: string;
-      dmyShort: string;
-    }> = [];
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(monday);
-      d.setDate(monday.getDate() + i);
-      const ymd = toLocalDateString(d);
-      const dd = String(d.getDate()).padStart(2, '0');
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      days.push({
-        ymd,
-        date: d,
-        dowShort: DAY_OF_WEEK_LABELS[d.getDay()],
-        dowLong: WEEKDAY_LONG_LABELS[d.getDay()],
-        dmyShort: `${dd}/${mm}`,
-      });
-    }
-    return {
-      start: toLocalDateString(monday),
-      end: toLocalDateString(sunday),
-      days,
-    };
-  }, []);
-
   const calculateDates = useCallback(() => {
     const base = parseAnchorDate(anchorDate);
     if (viewMode === 'timetable' || dateRangeFilter === 'week') {
-      const { start, end } = getWeekBounds(base);
-      return { start, end };
+      const days = getCalendarWeek(base);
+      return { start: toLocalDateString(days[0]), end: toLocalDateString(days[6]) };
     }
     if (dateRangeFilter === 'today') {
       const ymd = toLocalDateString(base);
@@ -386,7 +350,7 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
       start: toLocalDateString(firstDay),
       end: toLocalDateString(lastDay),
     };
-  }, [anchorDate, dateRangeFilter, viewMode, getWeekBounds]);
+  }, [anchorDate, dateRangeFilter, viewMode]);
 
   // ADMIN/MANAGE need selectable teacher accounts, not merely the first page of profiles.
   // Filter on the server so unprovisioned profiles cannot fill the default 20-row page
@@ -567,7 +531,7 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
     byClassAndDate.forEach((list) => {
       const sorted = [...list].sort((a, b) => {
         if (a.start_time && b.start_time) {
-          const cmp = String(a.start_time).localeCompare(String(b.start_time));
+          const cmp = String(a.start_time).localeCompare(String(b.start_time), 'vi-VN', { numeric: true });
           if (cmp !== 0) return cmp;
         }
         return (a.session_number || 0) - (b.session_number || 0) || (a.id || 0) - (b.id || 0);
@@ -1120,32 +1084,31 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
   const displayedPendingItems = pendingItems;
   const displayedHistoryItems = historyItems;
 
-  // Weekly calendar days for Timetable mode (Tab 1)
-  const weekCalendar = useMemo(() => {
-    const base = parseAnchorDate(anchorDate);
-    const { days } = getWeekBounds(base);
-    const mapByDay = new Map<string, EnrichedSession[]>();
-    for (const d of days) {
-      mapByDay.set(d.ymd, []);
-    }
-    for (const item of filteredSessions) {
-      const list = mapByDay.get(item.dateYmd);
-      if (list) list.push(item);
-    }
-    mapByDay.forEach((list) => {
-      list.sort((a, b) => {
-        const tA = a.session.start_time || '99:99';
-        const tB = b.session.start_time || '99:99';
-        return String(tA).localeCompare(String(tB)) || a.caInDay - b.caInDay;
-      });
-    });
-    return days.map((d) => ({
-      ...d,
-      items: mapByDay.get(d.ymd) || [],
-    }));
-  }, [anchorDate, getWeekBounds, filteredSessions]);
-
-  const todayYmd = useMemo(() => toLocalDateString(new Date()), []);
+  const weekDates = useMemo(() => getCalendarWeek(parseAnchorDate(anchorDate)), [anchorDate]);
+  const weeklySessions = useMemo(() => filteredSessions.map<WeeklySessionCard>((item) => {
+    const { session, enrollmentClasses, isGroupClass } = item;
+    const student = isGroupClass ? undefined : enrollmentClasses[0]?.enrollment?.student;
+    const teacherStatus = enrollmentClasses[0]?.attendance?.find(
+      (attendance: any) => attendance.class_session_id === session.id && !attendance.deleted_at
+    )?.teacher_status as AttendanceStatus | undefined;
+    const progress = session.status === 'CANCELLED' ? 'cancelled'
+      : item.isFullyMarked ? 'complete' : item.isPartiallyMarked ? 'partial' : 'pending';
+    return {
+      id: session.id,
+      date: item.dateYmd,
+      caNumber: item.caInDay,
+      startTime: session.start_time,
+      endTime: session.end_time,
+      className: session.class?.class_name || 'Lớp học',
+      model: item.modelType,
+      participants: student?.full_name || `${item.totalStudents} học viên`,
+      progress,
+      status: progress === 'cancelled' ? 'Đã hủy' : progress === 'pending' ? 'Chưa chấm' : student
+        ? (teacherStatus ? STATUS_CONFIG[teacherStatus].shortLabel : 'Chưa chấm')
+        : `Đã chấm ${item.markedCount}/${item.totalStudents}`,
+      lesson: item.effectiveLessonTopic,
+    };
+  }), [filteredSessions]);
 
   // Columns for Tab 2 (`pending`)
   const pendingColumns: Column<TeacherTrackingPendingItem>[] = [
@@ -2346,137 +2309,15 @@ export const MyTeachingSessionsPage: React.FC<MyTeachingSessionsPageProps> = ({
               </div>
             </>
           ) : (
-            /* VIEW MODE 2: WEEKLY CALENDAR TIMETABLE (`timetable` — 7 Days Matrix) */
-            <div data-testid="sessions-timetable-view" className="p-3.5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-text-primary">
-                  <CalendarDays className="w-4 h-4 text-primary" />
-                  <span>
-                    Thời khóa biểu tuần ({weekCalendar[0]?.dmyShort} –{' '}
-                    {weekCalendar[6]?.dmyShort})
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-                  <span className="inline-flex items-center gap-1.5 text-emerald-700">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />
-                    Đã chấm đủ
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-amber-700">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" />
-                    Đang chấm dở
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-rose-700">
-                    <span className="h-2.5 w-2.5 rounded-sm bg-rose-400" />
-                    Chưa chấm
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
-                {weekCalendar.map((dayCol) => {
-                  const isToday = dayCol.ymd === todayYmd;
-                  return (
-                    <div
-                      key={dayCol.ymd}
-                      data-testid={`timetable-day-${dayCol.ymd}`}
-                      className={`flex flex-col rounded-xl border min-h-[220px] ${
-                        isToday
-                          ? 'border-primary/60 bg-primary-soft/15'
-                          : 'border-border/70 bg-surface-subtle/50'
-                      }`}
-                    >
-                      {/* Column Header */}
-                      <div
-                        className={`flex items-center justify-between border-b px-2.5 py-2 rounded-t-xl ${
-                          isToday
-                            ? 'border-primary/30 bg-primary text-white'
-                            : 'border-border/60 bg-surface-muted/80 text-text-primary'
-                        }`}
-                      >
-                        <div className="text-xs font-extrabold">{dayCol.dowLong}</div>
-                        <div
-                          className={`text-[11px] font-bold px-1.5 py-0.5 rounded ${
-                            isToday ? 'bg-surface/20 text-white' : 'text-text-secondary'
-                          }`}
-                        >
-                          {dayCol.dmyShort}
-                        </div>
-                      </div>
-
-                      {/* Session Chips */}
-                      <div className="flex-1 space-y-2 p-2">
-                        {dayCol.items.length === 0 ? (
-                          <div className="flex h-full min-h-[120px] items-center justify-center text-[11px] italic text-text-muted">
-                            Trống lịch
-                          </div>
-                        ) : (
-                          dayCol.items.map((item) => {
-                            const { session } = item;
-                            const singleSt =
-                              item.enrollmentClasses.length === 1
-                                ? item.enrollmentClasses[0]?.enrollment?.student
-                                : null;
-
-                            const chipTheme = item.isFullyMarked
-                              ? 'border-emerald-300 bg-emerald-50/90 hover:bg-emerald-100/80 text-emerald-950'
-                              : item.isPartiallyMarked
-                              ? 'border-amber-300 bg-amber-50/90 hover:bg-amber-100/80 text-amber-950'
-                              : 'border-rose-200 bg-rose-50/60 hover:bg-rose-100/60 text-text-primary';
-
-                            return (
-                              <button
-                                key={session.id}
-                                type="button"
-                                data-testid={`timetable-chip-${session.id}`}
-                                onClick={() => openQuickSessionModal(item)}
-                                className={`w-full text-left rounded-xl border p-2.5 shadow-2xs transition cursor-pointer ${chipTheme}`}
-                              >
-                                <div className="flex items-center justify-between gap-1 text-[11px] font-extrabold">
-                                  <span className="inline-flex items-center gap-1">
-                                    <Clock className="w-3 h-3 shrink-0" />
-                                    {session.start_time || '—'} - {session.end_time || '—'}
-                                  </span>
-                                  <span className="rounded bg-surface/80 px-1.5 py-0.2 text-[10px] font-extrabold border border-black/10">
-                                    {item.modelType}
-                                  </span>
-                                </div>
-
-                                <div title={String(session.class?.class_name ?? '')} className="mt-1 font-bold text-xs truncate">
-                                  {session.class?.class_name}
-                                </div>
-
-                                <div className="mt-1 flex items-center justify-between gap-1 text-[11px]">
-                                  {!item.isGroupClass && singleSt ? (
-                                    <span className="truncate font-medium">
-                                      HV: {singleSt.full_name}
-                                    </span>
-                                  ) : (
-                                    <span className="font-semibold">
-                                      Đã chấm: {item.markedCount}/{item.totalStudents} HV
-                                    </span>
-                                  )}
-                                  {!item.isGroupClass && singleSt && (
-                                    <span className="shrink-0 text-[10px] font-extrabold">
-                                      {item.isFullyMarked ? '1 · Có mặt' : 'Chưa chấm'}
-                                    </span>
-                                  )}
-                                </div>
-
-                                {item.effectiveLessonTopic && (
-                                  <div className="mt-1 truncate rounded bg-surface/70 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
-                                    Bài: {item.effectiveLessonTopic}
-                                  </div>
-                                )}
-                              </button>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <WeeklySessionCalendar
+              days={weekDates}
+              dateKey={toLocalDateString}
+              sessions={weeklySessions}
+              onSelect={(sessionId) => {
+                const item = filteredSessions.find(({ session }) => session.id === sessionId);
+                if (item) openQuickSessionModal(item);
+              }}
+            />
           )}
         </div>
       )}

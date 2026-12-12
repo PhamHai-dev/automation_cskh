@@ -91,9 +91,9 @@ test('closed row menu is accessible and does not expose destructive actions', ()
   assert.match(html, /aria-expanded="false"/);
   assert.doesNotMatch(html, />Delete</);
 });
-test('sync keeps preview route, system protection, file replacement and mapping', () => {
+test('sync keeps preview route, system protection and file replacement', () => {
   const code = source('GoogleSheetSyncPanel.tsx');
-  for (const token of ['/data-sync/preview/', '!isSystemMaster', 'handleTriggerInlineFileUpload(cfg.code)', 'handleSaveCvhtMapping(cfg.code)', 'renderFilterSummaryCell(cfg)']) assert.ok(code.includes(token), token);
+  for (const token of ['/data-sync/preview/', '!isSystemMaster', 'handleTriggerInlineFileUpload(cfg.code)', 'renderFilterSummaryCell(cfg)']) assert.ok(code.includes(token), token);
   assert.match(code, /<th\b[^>]*>Kết nối<\/th><th\b[^>]*>Phạm vi<\/th>/);
 });
 
@@ -213,14 +213,21 @@ test('source lists show filters and flow-colored rows without overview cards', (
   }
 });
 
-test('backup connection page hides column mapping while Admin settings retain it', () => {
+test('Google Service Account moves to Admin settings and old connection pages leave navigation', () => {
+  const sync = source('GoogleSheetSyncPanel.tsx');
   const backup = source('CsSheetBackupPanel.tsx');
-  const card = fs.readFileSync(path.join(__dirname, '../src/pages/admin/components/SheetBackupAdminConfigCard.tsx'), 'utf8');
   const admin = fs.readFileSync(path.join(__dirname, '../src/pages/admin/AdminConfigPage.tsx'), 'utf8');
-  assert.match(backup, /<SheetBackupAdminConfigCard showColumnMapping=\{false\} \/>/);
-  assert.match(card, /showColumnMapping = true/);
-  assert.match(card, /showColumnMapping && <Card/);
-  assert.match(admin, /<SheetBackupAdminConfigCard \/>/);
+  const sidebar = fs.readFileSync(path.join(__dirname, '../src/layouts/Sidebar.tsx'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '../src/App.tsx'), 'utf8');
+  for (const panel of [sync, backup]) {
+    assert.doesNotMatch(panel, /(?:activeSubTab|subTab) === 'connection'/);
+    assert.match(panel, /navigate\('\/settings\/config\/google-service-account'\)/);
+  }
+  assert.doesNotMatch(sidebar, /tab: 'connection'/);
+  assert.doesNotMatch(admin, /Cấu hình sao lưu dữ liệu/);
+  assert.match(admin, /<GoogleServiceAccountCard \/>/);
+  assert.match(app, /allowedRoles=\{\['ADMIN'\]\}[\s\S]*?path="\/settings\/config\/google-service-account" element=\{<GoogleServiceAccountConfigPage \/>\}[\s\S]*?<\/Route>/);
+  assert.match(app, /path="\/data-backup\/connection" element=\{<Navigate to="\/data-backup" replace \/>\}/);
 });
 
 test('data source tables are flat columns without per-row dropdown details', () => {

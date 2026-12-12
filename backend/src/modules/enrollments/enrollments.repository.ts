@@ -60,6 +60,7 @@ function buildEnrollmentIncludes(sessionRange?: { fromDate?: Date; toDate?: Date
         class: {
           select: {
             ...LEGACY_CLASS_SCALAR_SELECT,
+            program_type: true,
             class_teachers: {
               include: {
                 teacher: {

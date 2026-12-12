@@ -6,6 +6,7 @@ import {
   ClassListQueryOptions,
   ClassEnrollmentAttendanceStats,
   ClassListMeta,
+  ClassDetailsPatch,
 } from './classes.types';
 import { ClassModelType, AttendanceSourceType } from '@prisma/client';
 import {
@@ -911,14 +912,7 @@ export class ClassesRepository {
     });
   }
 
-  async update(id: number, data: {
-    class_code?: string;
-    class_name?: string;
-    level?: string;
-    model_type?: ClassModelType;
-    attendance_source?: AttendanceSourceType;
-    active?: boolean;
-  }) {
+  async update(id: number, data: ClassDetailsPatch) {
     return prisma.class.update({
       where: { id },
       data

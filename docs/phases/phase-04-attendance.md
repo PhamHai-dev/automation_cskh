@@ -136,6 +136,12 @@
 - [x] 75/75 bài kiểm tra frontend, TypeScript và bản build Vite đạt. Mẫu trình duyệt dùng các component thật ở 1440, 768 và 390 px đạt, gồm cả trạng thái bảng trống.
 - [ ] Trình duyệt toàn trang bị timeout khi đọc DOM. Lint bị chặn do workspace thiếu cấu hình ESLint.
 
+## Lịch sử điểm danh theo tuần cho giáo viên — 2026-12-11
+
+- [x] Tài khoản thuần TEACHER xem lịch theo ca trong tuần bằng bố cục dùng chung với Lịch dạy. Truy vấn danh sách lớp hiện có lấy trọn tuần theo bộ lọc.
+- [x] Chi tiết ca hiển thị trạng thái giáo viên, bài học và ghi chú theo quyền hiện có. Nút Đến Nhập điểm danh mở và đánh dấu đúng ca trong bảng của lớp.
+- [x] Chromium với API giả lập đạt ở 1440, 768 và 390 px. Kiểm tra lớp ngoài trang đầu, hai ca cùng ngày, lọc ngày trống, thử lại khi tải lỗi, chi tiết chỉ đọc và mở đúng ca trên bảng nhập.
+
 ## Chọn chương trình — 2026-12-01
 
 - [x] Lớp học/Điểm danh, Học viên của tôi và Đối soát điểm danh mặc định Kaiwa và cho phép chọn JLPT. Đổi chương trình đưa bảng về trang đầu. Xóa các bộ lọc bổ sung giữ chương trình đang chọn.

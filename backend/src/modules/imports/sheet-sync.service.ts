@@ -44,13 +44,24 @@ import { getJlptCareChanges, jlptCareSnapshotMatches, JLPT_CARE_ENROLLMENT_INCLU
 import type { JlptCareEnrollment, JlptCareSnapshot } from './jlpt-care-sync';
 import {
   indexStudentMasterClasses,
+  indexStudentMasterTeachers,
   isStudentMasterKey,
+  loadStudentMasterTeachers,
   matchStudentMasterEnrollment,
   normalizeMasterIdentity,
   STUDENT_MASTER_KEY_PREFIXES,
   studentMasterIdentityError,
   studentMasterKey,
 } from './student-master-sync';
+import {
+  isStudentMasterRollbackItem,
+  masterFieldChanged,
+  masterFields,
+  removeUnusedMasterArtifacts,
+  studentMasterSnapshotChanged,
+  undoStudentMasterItem,
+  type MasterArtifacts,
+} from './student-master-rollback';
 import { getStudentSyncPreviewSource } from './student-sync-preview-source';
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
 import type { AuthUser } from '../../middlewares/auth.middleware';
@@ -2457,7 +2468,7 @@ export class SheetSyncService {
             limit
           );
 
-    const [allPackages, allStudents, allEnrollments, defaultCvht, rowStates, classes] = await Promise.all([
+    const [allPackages, allStudents, allEnrollments, defaultCvht, rowStates, classes, teachers] = await Promise.all([
       prisma.package.findMany(),
       prisma.student.findMany({ where: { deleted_at: null } }),
       prisma.enrollment.findMany({
@@ -2471,7 +2482,7 @@ export class SheetSyncService {
               where: { active: true, role: 'MAIN' },
               orderBy: { id: 'desc' },
               take: 1,
-              select: { teacher: { select: { code: true } } },
+              select: { teacher: { select: { code: true, name: true } } },
             },
           } } } },
           care_logs: true,
@@ -2482,8 +2493,10 @@ export class SheetSyncService {
         sync_key: true, row_hash: true, enrollment_id: true,
       } }),
       prisma.class.findMany({ select: { class_code: true, class_name: true, program_type: true } }),
+      parsedRows.some(row => row.teacherCode || row.teacherName) ? loadStudentMasterTeachers(prisma) : [],
     ]);
     const matchClass = indexStudentMasterClasses(classes);
+    const matchTeacher = indexStudentMasterTeachers(teachers);
 
     const configuredMapping =
       config.cvht_mapping && typeof config.cvht_mapping === 'object'
@@ -2786,6 +2799,13 @@ export class SheetSyncService {
       }
       seenMasterKeys.add(masterKey);
 
+      const teacher = matchTeacher(row);
+      const teacherDiffs: SheetSyncFieldDiff[] = (row.teacherCode || row.teacherName) &&
+        (row.classCode || row.className || row.schedulePattern) ? [
+          { field: 'teacher_name', label: 'Giáo viên', before: null, after: teacher?.name ?? null },
+          { field: 'teacher_code', label: 'Mã giáo viên', before: null, after: teacher?.code ?? null },
+        ] : [];
+
       if (!existingEnrollment) {
         items.push({
           itemKey: row.syncKey,
@@ -2812,7 +2832,7 @@ export class SheetSyncService {
             ...(row.level ? [{ field: 'level', label: 'Trình độ', before: null, after: row.level }] : []),
             ...(row.classCode ? [{ field: 'class_code', label: row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', before: null, after: row.classCode }] : []),
             ...(row.programType === 'JLPT' && row.className ? [{ field: 'class_name', label: 'Tên lớp', before: null, after: row.className }] : []),
-            ...(row.teacherCode ? [{ field: 'teacher_code', label: 'Mã giáo viên', before: null, after: row.teacherCode }] : []),
+            ...teacherDiffs,
             ...(row.cvhtCode ? [{ field: 'cvht_code', label: 'CVHT', before: null, after: row.cvhtCode }] : []),
           ],
           warnings: rowWarnings,
@@ -2860,9 +2880,10 @@ export class SheetSyncService {
         if (row.classCode && row.classCode !== existingClsCode) {
           addDiff('class_code', row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', existingClsCode, row.classCode);
         }
-        if (row.teacherCode) {
-          const classTeacher = existingEnrollment.enrollment_classes?.[0]?.class?.class_teachers?.[0];
-          addDiff('teacher_code', 'Mã giáo viên', classTeacher?.teacher?.code, row.teacherCode);
+        const currentTeacher = existingEnrollment.enrollment_classes?.[0]?.class?.class_teachers?.[0]?.teacher;
+        if (teacherDiffs.length && teacher) {
+          addDiff('teacher_name', 'Giáo viên', currentTeacher?.name, teacher.name);
+          addDiff('teacher_code', 'Mã giáo viên', currentTeacher?.code, teacher.code);
         }
         const existingMeta = (existingEnrollment.program_metadata || {}) as Record<string, any>;
         const targetCsId =
@@ -4506,43 +4527,40 @@ export class SheetSyncService {
     const studentLocked = enrollments.some(enrollment => isStudentMasterKey(enrollment.external_sync_key));
     if (!studentLocked && !row.fullName) throw new AppError(400, 'Thiếu Họ tên học viên');
 
-    const classFilters: Prisma.ClassWhereInput[] = [];
-    if (row.classCode) classFilters.push({ class_code: row.classCode });
-    if (row.className) classFilters.push({ class_name: row.className });
-    const matchingClasses = classFilters.length > 0
+    const classFilter = row.classCode ? { class_code: row.classCode } : row.className ? { class_name: row.className } : null;
+    const matchingClasses = classFilter
       ? await tx.class.findMany({
-          where: { OR: classFilters },
+          where: classFilter,
           include: { class_schedules: true, class_teachers: true },
         })
       : [];
     const { existingClass, error: classError } = indexStudentMasterClasses(matchingClasses)(row);
     if (classError) throw new AppError(409, classError);
+    const artifacts: MasterArtifacts = {};
 
     // 1. Package
-    const pkg = await tx.package.upsert({
-      where: { code: row.packageCode },
-      update: {},
-      create: {
-        code: row.packageCode,
-        name: `Gói ${row.packageCode}`,
-        default_total_sessions: row.totalSessions || 30,
-        active: true,
-      },
-    });
+    const existingPackage = await tx.package.findUnique({ where: { code: row.packageCode } });
+    const pkg = existingPackage ?? await tx.package.create({ data: {
+      code: row.packageCode,
+      name: `Gói ${row.packageCode}`,
+      default_total_sessions: row.totalSessions || 30,
+      active: true,
+    } });
+    if (!existingPackage) artifacts.packageId = pkg.id;
 
     // 2. Sale
     let saleId: number | null = null;
     if (row.saleName) {
-      const sale = await tx.sale.upsert({
-        where: { code: row.saleName },
-        update: {},
-        create: {
+      const existingSale = await tx.sale.findUnique({ where: { code: row.saleName } });
+      const sale = existingSale ?? await tx.sale.create({
+        data: {
           code: row.saleName,
           name: row.saleName,
           active: true,
         },
       });
       saleId = sale.id;
+      if (!existingSale) artifacts.saleId = sale.id;
     }
 
     // 3. Student
@@ -4573,53 +4591,19 @@ export class SheetSyncService {
     });
 
     // 4. Enrollment before snapshot & upsert
-    const isJlptMaster = row.programType === 'JLPT';
-    const beforeSnapshot = existingEnrollment
-      ? {
-          existed: true,
-          studentId: student.id,
-          studentExisted: Boolean(existingStudent),
-          studentData: existingStudent && !studentLocked
-            ? {
-                full_name: existingStudent.full_name,
-                gender: existingStudent.gender,
-                phone: existingStudent.phone,
-                email: existingStudent.email,
-                date_of_birth: existingStudent.date_of_birth,
-                birth_year: existingStudent.birth_year,
-                occupation: existingStudent.occupation,
-              }
-            : null,
-          enrollmentId: existingEnrollment.id,
-          enrollmentData: {
-            status: existingEnrollment.status,
-            total_sessions: existingEnrollment.total_sessions,
-            total_attended: (existingEnrollment as any).total_attended,
-            attended_previous_years: existingEnrollment.attended_previous_years,
-            external_remaining_sessions: existingEnrollment.external_remaining_sessions,
-            ...(!isJlptMaster ? {
-              exchange_info: existingEnrollment.exchange_info,
-              callback_note: existingEnrollment.callback_note,
-              hot_issue_note: existingEnrollment.hot_issue_note,
-              post_course_care: existingEnrollment.post_course_care,
-              study_report_url: existingEnrollment.study_report_url,
-              program_metadata: existingEnrollment.program_metadata,
-            } : {}),
-            handed_over_at: existingEnrollment.handed_over_at,
-            account_created_at: (existingEnrollment as any).account_created_at,
-            package_id: existingEnrollment.package_id,
-            course_code: existingEnrollment.course_code,
-          },
-          ...(isJlptMaster ? { jlptMasterMetadata: Object.fromEntries(Object.keys(row.programMetadata).map(key => {
-            const metadata = (existingEnrollment.program_metadata || {}) as Record<string, unknown>;
-            return [key, { present: Object.prototype.hasOwnProperty.call(metadata, key), value: metadata[key] ?? null }];
-          })) } : {}),
-        }
-      : {
-          existed: false,
-          studentId: student.id,
-          studentExisted: Boolean(existingStudent),
-        };
+    const studentFields = (record: typeof student) => ({
+      full_name: record.full_name, gender: record.gender, phone: record.phone, email: record.email,
+      date_of_birth: record.date_of_birth, birth_year: record.birth_year, occupation: record.occupation,
+    });
+    const changedStudentFields = Object.fromEntries(Object.entries(studentFields(student)).filter(([key, value]) =>
+      !existingStudent || masterFieldChanged(existingStudent, { [key]: value })));
+    const beforeSnapshot = {
+      existed: Boolean(existingEnrollment),
+      studentId: student.id,
+      studentExisted: Boolean(existingStudent),
+      studentData: existingStudent && Object.keys(changedStudentFields).length
+        ? masterFields(existingStudent, changedStudentFields) : null,
+    };
 
     const paidAtDate = row.paidAt ? new Date(row.paidAt) : null;
     const startDateObj = row.startDate ? new Date(row.startDate) : null;
@@ -4707,12 +4691,12 @@ export class SheetSyncService {
         });
 
     if (!existingStudent && row.programType === 'KAIWA') {
-      await createKaiwaStudyReportSource(tx, student, savedEnrollment.cs_id);
+      artifacts.reportSourceCode = await createKaiwaStudyReportSource(tx, student, savedEnrollment.cs_id);
     }
 
     // 5. Class, Schedule, Teacher & EnrollmentClass
     if (row.className || row.classCode || row.schedulePattern) {
-      // JLPT W (code) and X (name) are independent. A generated internal name may
+      // JLPT class code and name are independent. A generated internal name may
       // satisfy the non-null DB field, but source code/name are never copied together.
       const generatedClassName = `Lớp nhập ${row.externalId}-${row.rowNumber}`;
       const resolvedClassName = row.className || generatedClassName;
@@ -4729,9 +4713,10 @@ export class SheetSyncService {
         },
         include: { class_schedules: true, class_teachers: true },
       });
+      if (!existingClass) artifacts.classId = cls.id;
 
       if (row.schedulePattern && cls.class_schedules.length === 0) {
-        await tx.classSchedule.create({
+        const schedule = await tx.classSchedule.create({
           data: {
             class_id: cls.id,
             schedule_pattern: row.schedulePattern,
@@ -4741,27 +4726,13 @@ export class SheetSyncService {
             active: true,
           },
         });
+        artifacts.scheduleId = schedule.id;
       }
 
       if (row.teacherName || row.teacherCode) {
-        const tCodeRaw = (row.teacherCode || (row.programType === 'JLPT' ? '' : row.teacherName) || '').trim().slice(0, 60);
-        const tNameRaw = (row.teacherName || row.teacherCode || '').trim();
-        const teacher = tCodeRaw
-          ? await tx.teacher.upsert({
-            where: { code: tCodeRaw },
-            update: {},
-            create: {
-              code: tCodeRaw,
-              name: tNameRaw || tCodeRaw,
-              active: true,
-            },
-          })
-          // A legacy JLPT sheet can supply a name or an existing code in V.
-          : await tx.teacher.findUnique({ where: { code: tNameRaw } }) ||
-            await tx.teacher.findMany({ where: { name: tNameRaw }, take: 2 }).then(matches =>
-              matches.length === 1 ? matches[0] : null);
+        const teacher = indexStudentMasterTeachers(await loadStudentMasterTeachers(tx, row))(row);
         if (teacher && !cls.class_teachers.some((ct) => ct.teacher_id === teacher.id)) {
-          await tx.classTeacher.create({
+          const assignment = await tx.classTeacher.create({
             data: {
               class_id: cls.id,
               teacher_id: teacher.id,
@@ -4769,12 +4740,13 @@ export class SheetSyncService {
               active: true,
             },
           });
+          artifacts.assignmentId = assignment.id;
         }
       }
 
       const hasEc = savedEnrollment.enrollment_classes.some((ec) => ec.class_id === cls.id);
       if (!hasEc) {
-        await tx.enrollmentClass.create({
+        const link = await tx.enrollmentClass.create({
           data: {
             enrollment_id: savedEnrollment.id,
             class_id: cls.id,
@@ -4784,6 +4756,7 @@ export class SheetSyncService {
             status: EnrollmentClassStatus.ACTIVE,
           },
         });
+        artifacts.enrollmentClassId = link.id;
       }
     }
 
@@ -4798,7 +4771,7 @@ export class SheetSyncService {
       for (const cl of row.careLogs) {
         const found = existingLogsBySession.get(cl.after_session_number);
         if (!found) {
-          await tx.careLog.create({
+          const log = await tx.careLog.create({
             data: {
               enrollment_id: savedEnrollment.id,
               cs_id: targetCsId,
@@ -4808,6 +4781,7 @@ export class SheetSyncService {
               created_by_id: actorId || targetCsId,
             },
           });
+          (artifacts.careLogs ??= []).push({ id: log.id, before: null });
         } else if (found.content !== cl.content || found.outcome !== cl.outcome) {
           await tx.careLog.update({
             where: { id: found.id },
@@ -4817,6 +4791,7 @@ export class SheetSyncService {
               cs_id: targetCsId,
             },
           });
+          (artifacts.careLogs ??= []).push({ id: found.id, before: { content: found.content, outcome: found.outcome, cs_id: found.cs_id } });
         }
       }
     }
@@ -4845,41 +4820,37 @@ export class SheetSyncService {
       },
     });
 
+    const savedFields = masterFields(savedEnrollment, enrollmentPayload);
+    const changedEnrollmentFields = existingEnrollment
+      ? Object.fromEntries(Object.entries(savedFields).filter(([key, value]) =>
+        key !== 'program_metadata' && masterFieldChanged(existingEnrollment, { [key]: value })))
+      : { ...savedFields, auto_message_enabled: savedEnrollment.auto_message_enabled };
+    const metadataKeys = existingEnrollment ? Object.keys(row.programMetadata).filter(key =>
+      masterFieldChanged(prevMeta, { [key]: mergedMeta[key] })) : [];
+    const metadataSnapshot = (metadata: Record<string, Prisma.JsonValue>) => Object.fromEntries(metadataKeys.map(key => [key, {
+      present: Object.prototype.hasOwnProperty.call(metadata, key), value: metadata[key] ?? null,
+    }]));
     const afterSnapshot = {
       studentId: student.id,
       studentData: studentLocked ? null : {
-        full_name: student.full_name,
-        gender: student.gender,
-        phone: student.phone,
-        email: student.email,
-        date_of_birth: student.date_of_birth,
-        birth_year: student.birth_year,
-        occupation: student.occupation,
+        ...changedStudentFields,
+        ...(!existingStudent ? { external_id: student.external_id, note: student.note, deleted_at: student.deleted_at } : {}),
       },
       enrollmentId: savedEnrollment.id,
       syncKey,
-      enrollmentData: {
-        status: savedEnrollment.status,
-        total_sessions: savedEnrollment.total_sessions,
-        total_attended: (savedEnrollment as any).total_attended,
-        attended_previous_years: savedEnrollment.attended_previous_years,
-        external_remaining_sessions: savedEnrollment.external_remaining_sessions,
-        exchange_info: savedEnrollment.exchange_info,
-        callback_note: savedEnrollment.callback_note,
-        hot_issue_note: savedEnrollment.hot_issue_note,
-        post_course_care: savedEnrollment.post_course_care,
-        study_report_url: savedEnrollment.study_report_url,
-        handed_over_at: savedEnrollment.handed_over_at,
-        account_created_at: (savedEnrollment as any).account_created_at,
-        package_id: savedEnrollment.package_id,
-        course_code: savedEnrollment.course_code,
-        program_metadata: savedEnrollment.program_metadata,
-      },
+      enrollmentData: changedEnrollmentFields,
+      ...(existingEnrollment ? { masterMetadata: metadataSnapshot(mergedMeta) } : {}),
+      artifacts,
     };
 
     return {
       enrollmentId: savedEnrollment.id,
-      beforeSnapshot,
+      beforeSnapshot: existingEnrollment ? {
+        ...beforeSnapshot,
+        enrollmentId: existingEnrollment.id,
+        enrollmentData: masterFields(existingEnrollment, changedEnrollmentFields),
+        masterMetadata: metadataSnapshot(prevMeta),
+      } : beforeSnapshot,
       afterSnapshot,
     };
   }
@@ -4911,6 +4882,7 @@ export class SheetSyncService {
           data: {
             class_code: resolvedClassCode,
             class_name: resolvedClassCode,
+            program_type: row.programType,
             model_type: mapClassModelType('1-1'),
             attendance_source: AttendanceSourceType.LEARNING_SYSTEM,
             active: true,
@@ -6009,9 +5981,13 @@ export class SheetSyncService {
         }
         const enr = await prisma.enrollment.findUnique({
           where: { id: Number(after.enrollmentId) },
+          include: { student: true },
         });
         if (!enr) return { hasConflict: false, reason: null };
         const expected = after.enrollmentData || {};
+        if (after.artifacts && studentMasterSnapshotChanged(enr, item.after_snapshot)) {
+          return { hasConflict: true, reason: 'Hồ sơ hoặc ghi danh đã thay đổi trên Web sau phiên đồng bộ.' };
+        }
         if (expected.status && enr.status !== expected.status) {
           return {
             hasConflict: true,
@@ -6110,9 +6086,27 @@ export class SheetSyncService {
 
     const allowedCareCsIds = run.flow_type === 'JLPT_CARE' ? await this.getJlptCareScope(options.actorId, true) : null;
     const allowedItems = run.flow_type === 'JLPT_CARE' ? await this.getScopedJlptCareRunItems(run.items, allowedCareCsIds) : run.items;
-    const targetItems = allowedItems.filter(
+    let targetItems = allowedItems.filter(
       (it) => it.status === 'APPLIED' && (!wantedIds || wantedIds.has(it.id))
     );
+    if (run.flow_type === 'STUDENT_MASTER') {
+      const legacyItems = allowedItems.filter(item => {
+        const after = (item.after_snapshot || {}) as Record<string, unknown>;
+        return item.status === 'ROLLED_BACK' && item.action === 'CREATE' && !after.artifacts &&
+          isStudentMasterRollbackItem(item) && (!wantedIds || wantedIds.has(item.id));
+      });
+      if (legacyItems.length) {
+        const residues = await prisma.enrollment.findMany({
+          where: { id: { in: legacyItems.map(item => Number(item.entity_id)).filter(Number.isSafeInteger) }, status: 'CANCELLED' },
+          select: { id: true, external_sync_key: true },
+        });
+        const legacyKeys = new Map(residues.map(enrollment => [enrollment.id, enrollment.external_sync_key]));
+        targetItems = targetItems.concat(legacyItems.filter(item => {
+          const key = (item.after_snapshot as Record<string, unknown>)?.syncKey;
+          return Boolean(key && key === legacyKeys.get(Number(item.entity_id)));
+        }));
+      }
+    }
 
     if (targetItems.length === 0) {
       throw new AppError(400, 'Không có bản ghi nào ở trạng thái APPLIED để hoàn tác (Rollback)');
@@ -6159,6 +6153,35 @@ export class SheetSyncService {
     // Step 2: Execute Rollback
     let rolledBackNow = 0;
     const now = new Date();
+
+    if (run.flow_type === 'STUDENT_MASTER' && targetItems.some(isStudentMasterRollbackItem)) {
+      if (!targetItems.every(isStudentMasterRollbackItem)) {
+        throw new AppError(409, 'Phiên có dòng thiếu dữ liệu hoàn tác. Vui lòng chọn các dòng có thể hoàn tác.');
+      }
+      const actorId = options.actorId;
+      return await prisma.$transaction(async tx => {
+        const config = await tx.googleSheetSyncConfig.findUnique({ where: { id: run.config_id }, select: { last_status: true } });
+        if (config?.last_status === 'SYNCING') throw new AppError(409, 'Nguồn đang đồng bộ. Vui lòng thử lại khi phiên kết thúc.');
+        for (const item of [...targetItems].sort((a, b) => b.id - a.id)) {
+          if (item.status === 'APPLIED') {
+            const claimed = await tx.googleSheetSyncRunItem.updateMany({ where: { id: item.id, status: 'APPLIED' },
+              data: { status: 'ROLLED_BACK', rolled_back_at: now, rolled_back_by_id: actorId } });
+            if (!claimed.count) throw new AppError(409, 'Phiên đã thay đổi. Vui lòng tải lại trước khi hoàn tác.');
+          }
+          await undoStudentMasterItem(tx, item, run.config_id, options.forceOverwriteConflicts === true);
+        }
+        const rolledBackItems = await tx.googleSheetSyncRunItem.findMany({ where: { run_id: run.id, status: 'ROLLED_BACK' } });
+        await removeUnusedMasterArtifacts(tx, rolledBackItems.filter(isStudentMasterRollbackItem));
+        const remaining = await tx.googleSheetSyncRunItem.count({ where: { run_id: run.id, status: 'APPLIED' } });
+        const status = remaining ? 'PARTIAL_ROLLED_BACK' : 'ROLLED_BACK';
+        await tx.googleSheetSyncRun.update({ where: { id: run.id }, data: {
+          status, rolled_back_count: rolledBackItems.length,
+          rolled_back_at: targetItems.some(item => item.status === 'APPLIED') ? now : run.rolled_back_at ?? now,
+        } });
+        return { runId: run.id, status, conflictDetected: false, rolledBackCount: targetItems.length,
+          totalRolledBackCount: rolledBackItems.length, message: `Đã hoàn tác ${targetItems.length} dòng của phiên đồng bộ.` };
+      }, { isolationLevel: 'Serializable', timeout: 120_000 });
+    }
 
     for (const it of targetItems) {
       const before = (it.before_snapshot || {}) as Record<string, any>;
@@ -6212,13 +6235,7 @@ export class SheetSyncService {
             }
           }
         } else if (after.enrollmentId) {
-          // Was newly created -> mark CANCELLED and remove row_state so next sync can re-evaluate
-          await prisma.enrollment
-            .update({
-              where: { id: Number(after.enrollmentId) },
-              data: { status: EnrollmentStatus.CANCELLED },
-            })
-            .catch(() => {});
+          throw new AppError(409, 'Không đủ dấu vết để xóa an toàn ghi danh được tạo trong phiên.');
         }
 
         if (after.syncKey) {

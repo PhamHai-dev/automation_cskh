@@ -58,6 +58,10 @@ export const teachersApi = {
     return res.data.data;
   },
 
+  remove: async (id: number): Promise<void> => {
+    await apiClient.delete(`/teachers/${id}`);
+  },
+
   provisionAccount: async (id: number, data: ProvisionAccountDTO): Promise<Teacher> => {
     const res = await apiClient.post(`/teachers/${id}/account`, data);
     return res.data.data;

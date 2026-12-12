@@ -173,7 +173,7 @@ export class ClassesController {
     try {
       const id = parseInt(req.params.id);
       const validated = updateClassSchema.parse({ body: req.body });
-      const cls = await classesService.updateClass(id, validated.body);
+      const cls = await classesService.updateClass(id, validated.body, req.user);
       res.json({ data: cls, meta: null });
     } catch (error: any) {
       if (error.name === 'ZodError') {

@@ -1,15 +1,21 @@
 import express from 'express';
 import request from 'supertest';
 import { prisma } from '../../../prisma/client';
+import { errorMiddleware } from '../../../middlewares/error.middleware';
 import { teachersRouter } from '../teachers.routes';
 
 jest.mock('../../../prisma/client', () => ({
   prisma: {
+    $transaction: jest.fn(),
     teacher: {
       create: jest.fn(),
+      delete: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
     },
+    classSession: { findFirst: jest.fn() },
+    googleSheetSyncConfig: { findFirst: jest.fn() },
+    auditLog: { create: jest.fn() },
   },
 }));
 
@@ -26,6 +32,7 @@ jest.mock('../../../middlewares/auth.middleware', () => ({
 const app = express();
 app.use(express.json());
 app.use('/teachers', teachersRouter);
+app.use(errorMiddleware);
 
 const teachingFields = {
   teaching_program: 'KAIWA_AND_JLPT',
@@ -90,5 +97,68 @@ describe('Teacher teaching profile fields', () => {
     expect(prisma.teacher.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: { user_id: 9 },
     }));
+  });
+});
+
+describe('DELETE /teachers/:id', () => {
+  const teacher = { id: 17, code: 'GV17', name: 'Test Teacher', user_id: null, _count: { class_teachers: 0 } };
+
+  beforeEach(() => {
+    jest.mocked(prisma.$transaction).mockImplementation(async (callback) => callback(prisma));
+    jest.mocked(prisma.teacher.findUnique).mockResolvedValue(teacher as never);
+    jest.mocked(prisma.classSession.findFirst).mockResolvedValue(null);
+    jest.mocked(prisma.googleSheetSyncConfig.findFirst).mockResolvedValue(null);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('requires an authenticated ADMIN and rejects malformed IDs before querying the database', async () => {
+    await request(app).delete('/teachers/17').expect(401);
+    for (const role of ['MANAGE', 'CS', 'TEACHER']) {
+      await request(app).delete('/teachers/17').set('x-test-role', role).expect(403);
+    }
+    await request(app).delete('/teachers/17x').set('x-test-role', 'ADMIN').expect(400);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('deletes an unlinked profile and records the admin and profile in the same transaction', async () => {
+    const res = await request(app).delete('/teachers/17').set('x-test-role', 'ADMIN').expect(204);
+    expect(res.text).toBe('');
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+    expect(prisma.teacher.delete).toHaveBeenCalledWith({ where: { id: 17 } });
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: {
+        user_id: 9,
+        action: 'DELETE',
+        entity_type: 'Teacher',
+        entity_id: '17',
+        before_data: { code: 'GV17', name: 'Test Teacher' },
+      },
+    });
+  });
+
+  it('returns 404 for a missing profile', async () => {
+    jest.mocked(prisma.teacher.findUnique).mockResolvedValueOnce(null);
+    await request(app).delete('/teachers/17').set('x-test-role', 'ADMIN').expect(404);
+    expect(prisma.teacher.delete).not.toHaveBeenCalled();
+  });
+
+  it.each(['account', 'class', 'session', 'sync'])('preserves a profile with a %s reference', async (reference) => {
+    if (reference === 'account') {
+      jest.mocked(prisma.teacher.findUnique).mockResolvedValueOnce({ ...teacher, user_id: 5 } as never);
+    } else if (reference === 'class') {
+      jest.mocked(prisma.teacher.findUnique).mockResolvedValueOnce({
+        ...teacher, _count: { class_teachers: 1 },
+      } as never);
+    } else if (reference === 'session') {
+      jest.mocked(prisma.classSession.findFirst).mockResolvedValueOnce({ id: 12 } as never);
+    } else {
+      jest.mocked(prisma.googleSheetSyncConfig.findFirst).mockResolvedValueOnce({ id: 12 } as never);
+    }
+
+    await request(app).delete('/teachers/17').set('x-test-role', 'ADMIN').expect(409);
+    expect(prisma.teacher.delete).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 });

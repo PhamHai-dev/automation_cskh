@@ -593,6 +593,16 @@ paths:
         '401': { description: Authentication required }
         '403': { description: ADMIN or MANAGE role required }
         '404': { description: Teacher profile not found }
+    delete:
+      summary: Delete an unlinked teacher profile (ADMIN only)
+      tags: [Teachers]
+      responses:
+        '204': { description: Teacher profile deleted }
+        '400': { description: Invalid teacher ID }
+        '401': { description: Authentication required }
+        '403': { description: ADMIN role required }
+        '404': { description: Teacher profile not found }
+        '409': { description: Teacher profile is linked to an account, class, session, or sync configuration, or a concurrent update prevented deletion }
 
   /api/v1/teachers/me:
     get:
@@ -1137,7 +1147,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/commit:
     post:
       summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
-      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New Kaiwa students receive a manual study report source without a connected file. New classes use the source program, and any class match is checked again in the write transaction. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
+      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New Kaiwa students receive a manual study report source without a connected file. New classes use the source program, and class and teacher matches are checked again in the write transaction. Student master preview and write use the Web teacher profile matched by code first, then by unique name. An unresolved teacher leaves the row without a new assignment. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1219,7 +1229,7 @@ paths:
   /api/v1/imports/sheet-sync/history/{runId}/rollback:
     post:
       summary: Roll back scoped synchronization changes
-      description: Restricted to ADMIN and MANAGE. The same managed-source scope is enforced before rollback.
+      description: Restricted to ADMIN and MANAGE with the same managed-source scope. For student master runs, rollback deletes records created exclusively by the selected changes and restores prior values on existing records. Records with newer dependencies are protected.
       tags: [Imports]
       parameters:
         - { name: runId, in: path, required: true, schema: { type: integer, minimum: 1 } }
@@ -1227,6 +1237,7 @@ paths:
         '200': { description: Rollback result and conflicts }
         '403': { description: ADMIN or MANAGE role and matching scope required }
         '404': { description: Run not found }
+        '409': { description: Rollback cannot safely remove the records or the source is syncing }
 
   /api/v1/imports/sheet-backup/history:
     get:
@@ -2042,10 +2053,38 @@ paths:
         '400': { description: Invalid workbook or import inputs }
         '403': { description: Requested scope is not allowed }
 
+  /api/v1/classes/{classId}:
+    patch:
+      summary: Update class details and optionally its program
+      description: ADMIN or MANAGE. A program change requires class data scope and saves together with the class details. The target program must match the class enrollments. Switching to JLPT requires the active global template. Switching to KAIWA is rejected when learning records or pending template requests exist.
+      tags: [Classes]
+      parameters:
+        - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                class_code: { type: string }
+                class_name: { type: string, minLength: 1 }
+                level: { type: string }
+                model_type: { type: string, enum: ['1:1', '1:2', '1:n', ONE_TO_ONE, ONE_TO_TWO, ONE_TO_N] }
+                attendance_source: { type: string, enum: [LEARNING_SYSTEM, ZOOM] }
+                active: { type: boolean }
+                program_type: { $ref: '#/components/schemas/ProgramType' }
+      responses:
+        '200': { description: Updated class details and program }
+        '400': { description: Invalid class input }
+        '403': { description: Role or data-scope restriction }
+        '404': { description: Class not found }
+        '409': { description: Program invariant or concurrent update conflict }
+
   /api/v1/classes/{classId}/program:
     patch:
       summary: Change a class program
-      description: ADMIN or MANAGE in data scope. All JLPT classes use the global template implicitly; changing JLPT to KAIWA is rejected when learning records exist.
+      description: ADMIN or MANAGE in data scope. All JLPT classes use the global template implicitly. A program change is rejected when an enrollment belongs to a program different from the target. Changing JLPT to KAIWA is also rejected when learning records or pending template requests exist.
       tags: [Classes, JLPT]
       parameters:
         - { name: classId, in: path, required: true, schema: { type: integer, minimum: 1 } }

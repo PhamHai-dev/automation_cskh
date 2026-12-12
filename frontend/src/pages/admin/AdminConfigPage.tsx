@@ -4,8 +4,8 @@ import { PageContainer } from '../../components/common/PageContainer';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { AutoAttendanceConfigCard } from './components/AutoAttendanceConfigCard';
-import { SheetBackupAdminConfigCard } from './components/SheetBackupAdminConfigCard';
-import { ArrowLeft, CalendarCheck, DatabaseBackup, ChevronRight } from 'lucide-react';
+import { GoogleServiceAccountCard } from './components/GoogleServiceAccountCard';
+import { ArrowLeft, CalendarCheck, KeyRound, ChevronRight } from 'lucide-react';
 
 interface ConfigEntry {
   key: string;
@@ -38,12 +38,11 @@ export const AdminConfigPage: React.FC = () => {
       hoverBorder: 'hover:border-blue-400',
     },
     {
-      key: 'sheet-backup',
-      title: 'Cấu hình sao lưu dữ liệu',
-      description:
-        'Cấu hình Google Service Account JSON và chọn cột được đổ data ra Sheet cho học viên Kaiwa (1.Chăm sóc & 3.Chấm buổi) và JLPT (Data JLPT_Inhouse & Chấm buổi).',
-      path: '/settings/config/sheet-backup',
-      icon: <DatabaseBackup className="w-6 h-6 text-indigo-600" />,
+      key: 'google-service-account',
+      title: 'Google Service Account',
+      description: 'Quản lý khóa JSON dùng chung cho Đồng bộ và Sao lưu Google Sheets.',
+      path: '/settings/config/google-service-account',
+      icon: <KeyRound className="w-6 h-6 text-indigo-600" />,
       iconWrap: 'bg-indigo-50 border-indigo-100',
       border: 'border-indigo-200/80',
       hoverBorder: 'hover:border-indigo-400',
@@ -109,12 +108,12 @@ export const AutoAttendanceConfigPage: React.FC = () => {
   );
 };
 
-export const SheetBackupAdminConfigPage: React.FC = () => {
+export const GoogleServiceAccountConfigPage: React.FC = () => {
   const navigate = useNavigate();
   return (
     <PageContainer>
       <PageHeader
-        title="Cấu hình sao lưu dữ liệu"
+        title="Google Service Account"
         actions={
           <Button
             variant="outline"
@@ -126,7 +125,7 @@ export const SheetBackupAdminConfigPage: React.FC = () => {
           </Button>
         }
       />
-      <SheetBackupAdminConfigCard />
+      <GoogleServiceAccountCard />
     </PageContainer>
   );
 };

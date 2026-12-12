@@ -3,7 +3,7 @@ import { PageContainer } from '../../../components/common/PageContainer';
 import { CsSheetBackupPanel } from '../components/CsSheetBackupPanel';
 
 export interface DataBackupPageProps {
-  initialTab?: 'configs' | 'history' | 'connection';
+  initialTab?: 'configs' | 'history';
 }
 
 export const DataBackupPage: React.FC<DataBackupPageProps> = ({ initialTab }) => {

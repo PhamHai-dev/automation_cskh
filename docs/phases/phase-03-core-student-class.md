@@ -12,6 +12,8 @@ Có core CRUD và quan hệ nghiệp vụ của Sheet 1 trước khi điểm dan
 
 ## Checklist chi tiết
 
+- [x] Form sửa lớp cho phép đổi chương trình trong phạm vi ADMIN/MANAGE và báo lỗi nếu có ghi danh khác chương trình đích.
+
 ### 3.1 Student
 
 - [x] create/read/update/search
@@ -32,6 +34,7 @@ Có core CRUD và quan hệ nghiệp vụ của Sheet 1 trước khi điểm dan
 
 - [x] TeacherProfile
 - [x] list/search teacher
+- [x] ADMIN có thể xóa hồ sơ chưa có liên kết từ danh sách giáo viên, qua hộp xác nhận và audit.
 
 ### 3.5 Class
 

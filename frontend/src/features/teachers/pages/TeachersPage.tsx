@@ -14,19 +14,16 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { invalidateQueries } from '../../../hooks/useQuery';
 import { useTeachers } from '../hooks/useTeachers';
-import { Plus, Search, UserPlus, Key } from 'lucide-react';
-
-const TEACHER_TYPE_LABELS: Record<string, string> = {
-  VIETNAMESE: 'Giáo viên Việt',
-  JAPANESE: 'Giáo viên Bản ngữ',
-  OTHER: 'Khác',
-};
+import { Plus, Search, UserPlus, Key, Trash2 } from 'lucide-react';
 
 export const TeachersPage: React.FC = () => {
   const toast = useToast();
+  const { user } = useAuth();
+  const isAdmin = user?.roles.includes('ADMIN') ?? false;
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
   const debouncedSearch = useDebouncedValue(searchTerm.trim(), 300);
@@ -102,6 +99,8 @@ export const TeachersPage: React.FC = () => {
   const [provisionEmail, setProvisionEmail] = useState('');
   const [provisionPassword, setProvisionPassword] = useState('123456');
   const [isProvisioning, setIsProvisioning] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Teacher | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Form states: Teacher Info
   const [formData, setFormData] = useState({
@@ -217,6 +216,23 @@ export const TeachersPage: React.FC = () => {
     }
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget || !isAdmin || isDeleting) return;
+
+    setIsDeleting(true);
+    try {
+      await teachersApi.remove(deleteTarget.id);
+      setDeleteTarget(null);
+      if (page > 1 && teachers.length === 1) setPage(page - 1);
+      invalidateQueries(['teachers', 'classes', 'students']);
+      toast.success('Đã xóa hồ sơ giáo viên.');
+    } catch (err: any) {
+      toast.error(err.response?.data?.error?.message || err.response?.data?.message || 'Không thể xóa giáo viên.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const activeFiltersCount =
     (searchTerm ? 1 : 0) + (typeFilter ? 1 : 0) + (accountStatusFilter ? 1 : 0);
 
@@ -242,13 +258,6 @@ export const TeachersPage: React.FC = () => {
           {item.code || '—'}
         </span>
       ),
-    },
-    {
-      align: 'center' as const, wrap: false, header: 'Loại giáo viên',
-      cell: (item) => {
-        const type = item.teacher_type;
-        return type ? <Badge variant="info">{TEACHER_TYPE_LABELS[type] || type}</Badge> : '—';
-      },
     },
     {
       align: 'left' as const, wrap: true, header: 'Chương trình dạy',
@@ -319,6 +328,21 @@ export const TeachersPage: React.FC = () => {
           >
             <EditIcon />
           </Button>
+          {isAdmin && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-danger"
+              aria-label={`Xóa giáo viên ${item.name}`}
+              title="Xóa giáo viên"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTarget(item);
+              }}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
         </div>
       ),
     },
@@ -411,6 +435,30 @@ export const TeachersPage: React.FC = () => {
         }}
         emptyMessage="Không tìm thấy giáo viên nào phù hợp"
       />
+
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !isDeleting && setDeleteTarget(null)}
+        title="Xóa giáo viên?"
+        size="sm"
+        closeOnOutsideClick={!isDeleting}
+        footer={
+          <>
+            <Button type="button" variant="outline" size="sm" autoFocus disabled={isDeleting} onClick={() => setDeleteTarget(null)}>
+              Hủy
+            </Button>
+            <Button type="button" variant="danger" size="sm" isLoading={isDeleting} onClick={() => void handleDelete()}>
+              {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+            </Button>
+          </>
+        }
+      >
+        {deleteTarget && (
+          <p className="break-words text-sm text-text-primary">
+            Hồ sơ <strong>{deleteTarget.name}</strong> ({deleteTarget.code}) sẽ bị xóa vĩnh viễn.
+          </p>
+        )}
+      </Modal>
 
       {/* Modal Thêm / Sửa Hồ sơ Giáo viên */}
       <Modal

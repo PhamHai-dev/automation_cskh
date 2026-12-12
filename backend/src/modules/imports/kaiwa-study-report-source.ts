@@ -35,7 +35,7 @@ export async function createKaiwaStudyReportSource(
   }
 
   const name = `${SOURCE_NAME_PREFIX}${student.full_name}`;
-  await tx.googleSheetSyncConfig.createMany({
+  const created = await tx.googleSheetSyncConfig.createMany({
     data: {
       code: kaiwaStudyReportSourceCode(student.id),
       name: Array.from(name).slice(0, 191).join(''),
@@ -52,6 +52,7 @@ export async function createKaiwaStudyReportSource(
     },
     skipDuplicates: true,
   });
+  return created.count ? kaiwaStudyReportSourceCode(student.id) : undefined;
 }
 
 export async function backfillKaiwaStudyReportSources(db: PrismaClient) {

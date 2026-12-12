@@ -5,7 +5,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { importsApi } from '../api/imports.api';
 import { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory } from '../utils/sync-source-tabs';
 import {
-  CsUserOption,
   GoogleSheetSyncConfig,
   ServiceAccountInfo,
   SyncFlowType,
@@ -25,23 +24,19 @@ import {
   CalendarCheck,
   ClipboardCheck,
   ClipboardPaste,
-  Copy,
   Download,
   ExternalLink,
   Eye,
   FileSpreadsheet,
   FileText,
   History,
-  Info,
   Plus,
   RefreshCw,
-  Save,
-  ShieldCheck,
   Trash2,
   Users,
 } from 'lucide-react';
 
-type SyncSubTabKey = 'configs' | 'history' | 'connection';
+type SyncSubTabKey = 'configs' | 'history';
 type CategoryFilter = 'ALL' | SyncSourceCategory;
 
 const SOURCE_CATEGORIES = {
@@ -140,22 +135,6 @@ const renderColumnScopeBadge = (cfg: GoogleSheetSyncConfig): React.ReactNode => 
   }
 
   return null;
-};
-
-const deriveCvhtCodes = (
-  users: CsUserOption[],
-  ...mappings: Array<Record<string, number> | undefined | null>
-): string[] => {
-  const seen = new Set<string>();
-  const add = (raw?: string | null) => {
-    const code = raw?.trim().toUpperCase();
-    if (code) seen.add(code);
-  };
-  users.forEach((u) => add(u.staff_code));
-  mappings.forEach((m) => {
-    if (m) Object.keys(m).forEach((k) => add(k));
-  });
-  return Array.from(seen).sort();
 };
 
 const DEFAULT_CONFIGS: GoogleSheetSyncConfig[] = [
@@ -410,12 +389,10 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const canManageSync = isAdmin || Boolean(user?.roles?.includes('MANAGE'));
 
   const tab = searchParams.get('tab');
-  const activeSubTab: SyncSubTabKey = tab === 'history' ? 'history'
-    : tab === 'connection' || tab === 'mapping' ? 'connection' : 'configs';
+  const activeSubTab: SyncSubTabKey = tab === 'history' ? 'history' : 'configs';
   const historySourceCode = searchParams.get('code')?.trim().toUpperCase() || undefined;
 
   const [configs, setConfigs] = useState<GoogleSheetSyncConfig[]>([]);
-  const [csUsers, setCsUsers] = useState<CsUserOption[]>([]);
   const [serviceAccount, setServiceAccount] = useState<ServiceAccountInfo | null>(
     null
   );
@@ -424,7 +401,6 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const [historyError, setHistoryError] = useState(false);
 
   const [togglingCodes, setTogglingCodes] = useState<Set<string>>(new Set());
-  const [savingCode, setSavingCode] = useState<string | null>(null);
 
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -480,14 +456,6 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     navigate(`/data-sync/history/${item.id}?code=${encodeURIComponent(item.code)}`, { state: { historySourceCode } });
   };
 
-  // Service Account JSON & CVHT mapping state
-  const [cvhtDrafts, setCvhtDrafts] = useState<
-    Record<string, { cvht_mapping: Record<string, number>; default_cs_id: number | null }>
-  >({});
-  const [saJsonText, setSaJsonText] = useState('');
-  const [savingSa, setSavingSa] = useState(false);
-  const [editingSaJson, setEditingSaJson] = useState(false);
-
   const fetchConfigs = useCallback(async () => {
     try {
       setLoading(true);
@@ -515,41 +483,10 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       }));
 
       setConfigs(mergedConfigs);
-      setCsUsers(data?.csUsers || []);
       if (data?.serviceAccount) {
         setServiceAccount(data.serviceAccount);
       }
 
-      const nextCvhtDrafts: Record<
-        string,
-        { cvht_mapping: Record<string, number>; default_cs_id: number | null }
-      > = {};
-      mergedConfigs
-        .filter((c) => resolveFlowType(c) === 'STUDENT_MASTER')
-        .forEach((cfg) => {
-          const initialMapping: Record<string, number> = {
-            ...(cfg.cvht_mapping || {}),
-          };
-          const dynamicCodes = deriveCvhtCodes(
-            data?.csUsers || [],
-            cfg.cvht_mapping
-          );
-          dynamicCodes.forEach((code) => {
-            if (!initialMapping[code]) {
-              const matchedUser = (data?.csUsers || []).find(
-                (u) => u.staff_code?.trim().toUpperCase() === code
-              );
-              if (matchedUser) {
-                initialMapping[code] = matchedUser.id;
-              }
-            }
-          });
-          nextCvhtDrafts[cfg.code] = {
-            cvht_mapping: initialMapping,
-            default_cs_id: cfg.default_cs_id ?? null,
-          };
-        });
-      setCvhtDrafts(nextCvhtDrafts);
     } catch {
       setLoadError(true);
       setConfigs(DEFAULT_CONFIGS);
@@ -802,50 +739,12 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     toast.success(`Đã xóa nguồn đồng bộ "${cfg.name}"`);
   };
 
-  const handleSaveCvhtMapping = async (code: string) => {
-    const draft = cvhtDrafts[code];
-    if (!draft) return;
+  const handleCopyEmail = async (email: string) => {
     try {
-      setSavingCode(code);
-      await importsApi.updateSheetSyncConfig(code, {
-        cvht_mapping: draft.cvht_mapping,
-        default_cs_id: draft.default_cs_id,
-      });
-      toast.success(`Đã lưu cấu hình ánh xạ CVHT cho ${code}`);
-    } catch (err: any) {
-      toast.error(
-        err.response?.data?.error?.message ||
-          `Không thể lưu ánh xạ CVHT cho ${code}`
-      );
-    } finally {
-      setSavingCode(null);
-    }
-  };
-
-  const handleCopyEmail = (email: string) => {
-    navigator.clipboard.writeText(email);
-    toast.success(`Đã sao chép email Service Account: ${email}`);
-  };
-
-  const handleSaveServiceAccount = async () => {
-    try {
-      setSavingSa(true);
-      const res = await importsApi.saveServiceAccount(
-        saJsonText.trim() || null
-      );
-      if (res?.serviceAccount) {
-        setServiceAccount(res.serviceAccount);
-      }
-      toast.success('Đã cập nhật cấu hình Google Service Account!');
-      setEditingSaJson(false);
-      setSaJsonText('');
-    } catch (err: any) {
-      toast.error(
-        err.response?.data?.error?.message ||
-          'Không thể lưu Service Account JSON'
-      );
-    } finally {
-      setSavingSa(false);
+      await navigator.clipboard.writeText(email);
+      toast.success(`Đã sao chép email Service Account: ${email}`);
+    } catch {
+      toast.warning('Không thể sao chép email Service Account.');
     }
   };
 
@@ -1024,16 +923,17 @@ export const GoogleSheetSyncPanel: React.FC = () => {
             onClick={() => {
               if (serviceAccount?.clientEmail) {
                 handleCopyEmail(serviceAccount.clientEmail);
-              } else {
-                setSearchParams({ tab: 'connection' }, { replace: true });
+              } else if (isAdmin) {
+                navigate('/settings/config/google-service-account');
               }
             }}
             title={
               serviceAccount?.clientEmail
                 ? 'Bấm để sao chép email Service Account'
-                : 'Bấm để mở trang Ánh xạ CVHT & Kết nối'
+                : isAdmin ? 'Mở cấu hình Google Service Account' : 'Chưa cấu hình Google Service Account'
             }
-            className="bg-surface rounded-xl border border-border px-3.5 py-1.5 flex items-center gap-2.5 shadow-2xs hover:bg-surface-subtle transition-colors text-left cursor-pointer"
+            disabled={!serviceAccount?.clientEmail && !isAdmin}
+            className="bg-surface rounded-xl border border-border px-3.5 py-1.5 flex items-center gap-2.5 shadow-2xs enabled:hover:bg-surface-subtle transition-colors text-left enabled:cursor-pointer"
           >
             <GoogleColorIcon className="w-5 h-5 shrink-0" />
             <div className="leading-tight">
@@ -1558,291 +1458,6 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       )}
 
       {/* E. SUB-TAB 3: ÁNH XẠ CVHT & KẾT NỐI */}
-      {activeSubTab === 'connection' && (
-        <div className="data-connection grid grid-cols-1 xl:grid-cols-2 gap-5">
-          {/* Card 1: Ánh xạ CVHT cho 2 file tổng */}
-          <div className="bg-surface rounded-2xl border border-border/90 p-5 shadow-xs space-y-5">
-            <div>
-              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-blue-600" />
-                <span>Ánh xạ Mã CVHT trong Sheet ➔ Tài khoản CVHT</span>
-              </h3>
-              <p className="text-xs text-text-muted mt-0.5">
-                Phân bổ tự động học viên về đúng nhân viên CVHT dựa trên cột
-                CVHT trong File nguồn tổng JLPT &amp; Kaiwa
-              </p>
-            </div>
-
-            {configs
-              .filter((c) => resolveFlowType(c) === 'STUDENT_MASTER')
-              .map((cfg) => {
-                const isJlpt =
-                  cfg.code === 'JLPT' || cfg.program_type === 'JLPT';
-                const draft = cvhtDrafts[cfg.code] || {
-                  cvht_mapping: cfg.cvht_mapping || {},
-                  default_cs_id: cfg.default_cs_id ?? null,
-                };
-                const cvhtCodes = deriveCvhtCodes(
-                  csUsers,
-                  cfg.cvht_mapping,
-                  draft.cvht_mapping
-                );
-
-                return (
-                  <div
-                    key={cfg.code}
-                    className="rounded-xl border border-border p-4 space-y-3 bg-surface-subtle/50"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={
-                            isJlpt
-                              ? 'bg-violet-100 text-violet-700 font-bold px-2.5 py-0.5 rounded-md text-[11px]'
-                              : 'bg-teal-100 text-teal-700 font-bold px-2.5 py-0.5 rounded-md text-[11px]'
-                          }
-                        >
-                          {cfg.program_type}
-                        </span>
-                        <span className="text-xs font-bold text-text-primary">
-                          {cfg.name}
-                        </span>
-                      </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        isLoading={savingCode === cfg.code}
-                        onClick={() => handleSaveCvhtMapping(cfg.code)}
-                        leftIcon={<Save className="w-3.5 h-3.5 text-text-secondary" />}
-                      >
-                        Lưu ánh xạ
-                      </Button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                      {cvhtCodes.map((cvhtCode) => {
-                        const selectedId = draft.cvht_mapping?.[cvhtCode] || '';
-                        return (
-                          <div
-                            key={cvhtCode}
-                            className="flex items-center gap-2 bg-surface p-2 rounded-lg border border-border/90"
-                          >
-                            <span className="px-2 py-1 rounded bg-blue-50 text-blue-700 border border-blue-200 font-mono font-bold text-[11px] shrink-0">
-                              {cvhtCode}
-                            </span>
-                            <select
-                              value={selectedId}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setCvhtDrafts((prev) => {
-                                  const cur = prev[cfg.code] || {
-                                    cvht_mapping: {},
-                                    default_cs_id: null,
-                                  };
-                                  const nextMap = { ...cur.cvht_mapping };
-                                  if (!val) delete nextMap[cvhtCode];
-                                  else nextMap[cvhtCode] = Number(val);
-                                  return {
-                                    ...prev,
-                                    [cfg.code]: {
-                                      ...cur,
-                                      cvht_mapping: nextMap,
-                                    },
-                                  };
-                                });
-                              }}
-                              className="flex-1 h-8 px-2 border border-border rounded-lg text-xs font-medium bg-surface text-text-primary focus:outline-none"
-                            >
-                              <option value="">
-                                -- Tự động theo mã {cvhtCode} --
-                              </option>
-                              {csUsers.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.name || u.email}{' '}
-                                  {u.staff_code ? `(${u.staff_code})` : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        );
-                      })}
-
-                      <div className="flex items-center gap-2 bg-surface p-2 rounded-lg border border-dashed border-border-strong">
-                        <span className="px-2 py-1 rounded bg-surface-muted text-text-secondary font-semibold text-[11px] shrink-0">
-                          Mặc định (Trống)
-                        </span>
-                        <select
-                          value={draft.default_cs_id || ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setCvhtDrafts((prev) => ({
-                              ...prev,
-                              [cfg.code]: {
-                                ...(prev[cfg.code] || { cvht_mapping: {} }),
-                                default_cs_id: val ? Number(val) : null,
-                              },
-                            }));
-                          }}
-                          className="flex-1 h-8 px-2 border border-border rounded-lg text-xs font-medium bg-surface text-text-primary focus:outline-none"
-                        >
-                          <option value="">-- Chọn CVHT mặc định --</option>
-                          {csUsers.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name || u.email}{' '}
-                              {u.staff_code ? `(${u.staff_code})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-
-          {/* Card 2: Google Service Account */}
-          <div className="bg-surface rounded-2xl border border-border/90 p-5 shadow-xs space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-surface-subtle border border-border flex items-center justify-center">
-                  <GoogleColorIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-text-primary">
-                    Google Service Account
-                  </h3>
-                  <p className="text-xs text-text-muted">
-                    Tài khoản kỹ thuật dùng để đọc dữ liệu từ các Google Sheet nguồn
-                  </p>
-                </div>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                  serviceAccount?.configured
-                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border border-amber-200'
-                }`}
-              >
-                <span>●</span>
-                <span>
-                  {serviceAccount?.configured ? 'Đã kết nối' : 'Chưa kết nối'}
-                </span>
-              </span>
-            </div>
-
-            <div className="rounded-xl bg-surface-subtle border border-border/80 p-3.5 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-text-muted font-medium">Client Email:</span>
-                {serviceAccount?.clientEmail ? (
-                  <div className="inline-flex items-center gap-1.5">
-                    <code className="px-2 py-0.5 bg-surface border border-border rounded font-mono text-[11px] font-semibold text-text-primary">
-                      {serviceAccount.clientEmail}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyEmail(serviceAccount.clientEmail!)
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-600 font-semibold text-[11px] cursor-pointer"
-                    >
-                      <Copy className="w-3 h-3" />
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                ) : (
-                  <span className="text-text-muted italic">Chưa thiết lập</span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-text-muted font-medium">Project ID:</span>
-                <span className="font-mono font-semibold text-text-primary">
-                  {serviceAccount?.projectId || '-'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-text-muted font-medium">
-                  Nguồn cấu hình:
-                </span>
-                <span className="font-semibold text-text-secondary">
-                  {serviceAccount?.source || 'NONE'}
-                </span>
-              </div>
-            </div>
-
-            <div className="rounded-xl bg-blue-50/60 border border-blue-200/80 p-3.5 text-xs text-text-secondary space-y-1">
-              <div className="font-semibold text-blue-900 flex items-center gap-1.5">
-                <Info className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>
-                  Hướng dẫn cấp quyền Xem (Viewer) trên Google Sheet nguồn
-                </span>
-              </div>
-              <p className="text-[11px] text-text-secondary leading-relaxed">
-                Mở file Google Sheet (hoặc thư mục Google Drive chứa các file
-                Báo cáo học tập / Lịch dạy GV) → Bấm nút{' '}
-                <strong>Share (Chia sẻ)</strong> → Dán địa chỉ{' '}
-                <strong>Client Email</strong> ở trên vào và cấp quyền{' '}
-                <strong>Viewer (Người xem)</strong> để hệ thống tự động đồng bộ
-                định kỳ.
-              </p>
-            </div>
-
-            {isAdmin && (
-              <div className="pt-2 border-t border-border-subtle space-y-3">
-                {!editingSaJson ? (
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-text-muted">
-                      Cập nhật khóa JSON Service Account mới
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingSaJson(true)}
-                    >
-                      Cập nhật JSON
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <label className="block text-xs font-semibold text-text-secondary">
-                      Dán nội dung file Service Account JSON:
-                    </label>
-                    <textarea
-                      rows={5}
-                      value={saJsonText}
-                      onChange={(e) => setSaJsonText(e.target.value)}
-                      placeholder='{"type": "service_account", "project_id": "...", "client_email": "..."}'
-                      className="w-full rounded-xl border border-border p-3 text-xs font-mono text-text-primary focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                    />
-                    <div className="flex items-center justify-end gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setEditingSaJson(false);
-                          setSaJsonText('');
-                        }}
-                      >
-                        Hủy
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        isLoading={savingSa}
-                        onClick={handleSaveServiceAccount}
-                      >
-                        Lưu Service Account
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Modals */}
       <SyncConfigModal
         isOpen={configModalOpen}

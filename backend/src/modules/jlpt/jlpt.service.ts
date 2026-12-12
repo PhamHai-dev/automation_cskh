@@ -6,6 +6,7 @@ import {
 import { AppError } from '../../middlewares/error.middleware';
 import { AuthUser } from '../../middlewares/auth.middleware';
 import { assertClassAccess, getAccessibleClassIds } from '../classes/classes.scope';
+import type { ClassDetailsPatch } from '../classes/classes.types';
 import { presentAttendanceForActor } from '../attendance/attendance.presenter';
 import { findEffectiveAssignment } from '../attendance/teacher-assignment';
 import { getStudentCsScope } from '../students/students.repository';
@@ -157,28 +158,29 @@ export class JlptService {
     return reviewed;
   }
 
-  async changeClassProgram(classId: number, programType: ProgramType, actor: AuthUser) {
+  async changeClassProgram(classId: number, programType: ProgramType, actor: AuthUser, details?: ClassDetailsPatch) {
     this.assertAdminOrManage(actor);
     await assertClassAccess(actor, classId, 'đổi chương trình lớp học');
     const state = await this.repository.findClassProgramState(classId);
     if (!state) throw new AppError(404, 'Không tìm thấy lớp học');
-    if (state.program_type === programType) {
+    const changingProgram = state.program_type !== programType;
+    if (!changingProgram && !details) {
       const current = await this.repository.findClassById(classId);
       if (!current) throw new AppError(404, 'Không tìm thấy lớp học');
       return current;
     }
 
-    if (programType === ProgramType.JLPT) {
+    if (changingProgram && programType === ProgramType.JLPT) {
       const template = await this.repository.findGlobalTemplate();
       if (!template?.active) throw new AppError(409, 'Phải có template JLPT toàn cục đang hoạt động trước khi đổi lớp sang JLPT');
-    } else {
+    } else if (changingProgram) {
       const hasRecords = state.enrollment_classes.some((item) => item.jlpt_learning_records.length > 0);
       if (hasRecords || state.jlpt_template_change_requests.length > 0) {
         throw new AppError(409, 'Không thể đổi sang Kaiwa khi lớp đã có dữ liệu hoặc yêu cầu JLPT');
       }
     }
 
-    const updated = await this.repository.updateClassProgram(classId, programType, actor.id);
+    const updated = await this.repository.updateClassProgram(classId, programType, state.program_type, actor.id, details);
     if (!updated) throw new AppError(404, 'Không tìm thấy lớp học');
     return updated;
   }

@@ -238,11 +238,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               tab: 'history',
               allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
             },
-            {
-              name: 'Ánh xạ CVHT & Kết nối',
-              tab: 'connection',
-              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
-            },
           ],
         },
         {
@@ -252,7 +247,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             '/data-backup',
             '/data-backup/configs',
             '/data-backup/history',
-            '/data-backup/connection',
           ],
           icon: <FileSpreadsheet className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
@@ -266,11 +260,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {
               name: 'Lịch sử sao lưu',
               tab: 'history',
-              allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
-            },
-            {
-              name: 'Cấu hình & Kết nối',
-              tab: 'connection',
               allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
             },
           ],

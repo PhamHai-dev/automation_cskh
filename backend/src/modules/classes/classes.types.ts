@@ -1,4 +1,4 @@
-import { ClassModelType, AttendanceSourceType } from '@prisma/client';
+import type { ClassModelType, AttendanceSourceType, Prisma, ProgramType } from '@prisma/client';
 
 export type ClassModelInput = '1:1' | '1:2' | '1:n' | 'ONE_TO_ONE' | 'ONE_TO_TWO' | 'ONE_TO_N';
 
@@ -17,7 +17,11 @@ export interface UpdateClassDTO {
   model_type?: ClassModelInput | ClassModelType;
   attendance_source?: AttendanceSourceType | 'LEARNING_SYSTEM' | 'ZOOM';
   active?: boolean;
+  program_type?: ProgramType;
 }
+
+export type ClassDetailsPatch = Pick<Prisma.ClassUncheckedUpdateInput,
+  'class_code' | 'class_name' | 'level' | 'model_type' | 'attendance_source' | 'active'>;
 
 export interface AssignTeacherDTO {
   teacher_id: number;

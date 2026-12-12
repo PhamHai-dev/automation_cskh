@@ -1,5 +1,10 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Tập trung cấu hình kết nối — 2026-12-12
+
+- Bỏ màn hình kết nối riêng trong Đồng bộ và Sao lưu. Liên kết cũ về danh sách nguồn tương ứng.
+- Card Google Service Account thay card Cấu hình sao lưu dữ liệu. ADMIN mở trang riêng để xem trạng thái, sao chép email và thêm, thay hoặc xóa khóa JSON.
+
 ## Bố cục nguồn tổng JLPT có Mã GV — 2026-12-07
 
 - Nhận dạng mẫu mới qua tiêu đề Mã GV tại W hoặc cặp Mã lớp và Tên lớp tại X–Y. Hồ sơ đọc A–Y và chăm sóc đọc Z–BE, trong đó AM–AW chứa kiểm tra lần 1–11.
@@ -37,7 +42,9 @@
 ## Đồng bộ lần đầu từ nguồn Học viên tổng — 2026-12-03
 
 - Dùng dấu vết từ ghi danh đã đồng bộ để giữ các trường nguồn tổng của hồ sơ và ghi danh Kaiwa/JLPT. Mỗi lần ghi hồ sơ, ghi danh và trạng thái dòng nằm trong cùng transaction. Bản xem trước và bước ghi cùng khớp theo mã học viên, chương trình, gói và ngày đóng phí.
-- Lớp mới dùng chương trình của nguồn tổng. Dòng khớp lớp khác chương trình hoặc khớp nhiều lớp hiện lỗi ở bản xem trước và được kiểm tra lại khi ghi.
+- Lớp mới dùng chương trình của nguồn tổng. Dòng có mã lớp tìm theo mã. Khi thiếu mã, nguồn mới dùng tên để tìm. Dòng khớp lớp khác chương trình hoặc khớp nhiều lớp hiện lỗi ở bản xem trước và được kiểm tra lại khi ghi.
+- Tên và mã giáo viên lấy từ hồ sơ Web khớp với mã nguồn hoặc tên duy nhất. Dòng không khớp để trống kết quả giáo viên và giữ các phân công hiện có.
+- Hoàn tác nguồn tổng ghi nhận tài nguyên do phiên tạo, xóa ghi danh mới, khôi phục các trường đã ghi đè và dọn tài nguyên đã tạo khi không còn sử dụng. Chi tiết lịch sử hiển thị “Đã hoàn tác” hoặc “Hoàn tác một phần”.
 - Dropdown cấu hình dùng cùng phân loại với danh sách nguồn và chọn luồng theo chương trình, gồm **Nội dung chăm sóc** cho Kaiwa/JLPT và **Điểm danh GV** cho file giáo viên JLPT.
 - 13 kiểm thử tích hợp với MySQL cô lập và 84 kiểm thử frontend đạt. Kiểm tra dropdown và thao tác lưu nguồn chăm sóc Kaiwa với API giả lập ở 390, 768 và 1440 px đạt. OpenAPI đọc được. Lint dừng vì backend thiếu ESLint và frontend thiếu cấu hình ESLint.
 

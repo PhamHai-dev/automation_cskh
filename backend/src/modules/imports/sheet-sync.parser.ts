@@ -1107,7 +1107,7 @@ export function parseKaiwaSheetRows(
     const schedulePattern = extractSchedulePattern(row.getCell(31).value);
 
     const teacherName = cellText(row.getCell(32)) || null;
-    const teacherCode = cellText(row.getCell(33)) || teacherName || null;
+    const teacherCode = cellText(row.getCell(33)) || null;
     const className = cleanClassIdentifier(cellText(row.getCell(34)));
     const status = mapEnrollmentStatus(rawStatus, Boolean(className));
 

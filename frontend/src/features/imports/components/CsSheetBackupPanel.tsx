@@ -18,7 +18,6 @@ import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
-import { SheetBackupAdminConfigCard } from '../../../pages/admin/components/SheetBackupAdminConfigCard';
 import { BackupConfigModal } from './BackupConfigModal';
 import { JlptBackupPreviewModal } from './JlptBackupPreviewModal';
 import {
@@ -40,7 +39,7 @@ import {
   Users,
 } from 'lucide-react';
 
-type SubTabKey = 'configs' | 'history' | 'connection';
+type SubTabKey = 'configs' | 'history';
 type BackupFlowGroup = 'ALL' | 'ADMIN' | 'CSKH' | 'TEACHER' | 'REPORT';
 
 const FLOW_TABS: Array<{
@@ -222,20 +221,17 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
   const [searchParams] = useSearchParams();
 
   const canManage = Boolean(user?.roles?.some((r) => r === 'ADMIN' || r === 'MANAGE'));
-  const canViewConnection = Boolean(
+  const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
+  const canAddSource = Boolean(
     user?.roles?.some((r) => r === 'ADMIN' || r === 'MANAGE' || r === 'CS')
   );
 
   const resolveActiveView = useCallback((): SubTabKey => {
     if (location.pathname.endsWith('/history')) return 'history';
-    if (location.pathname.endsWith('/connection')) {
-      return canViewConnection ? 'connection' : 'configs';
-    }
     const raw = searchParams.get('sub') || searchParams.get('tab') || initialTab;
     if (raw === 'history') return 'history';
-    if (raw === 'connection') return canViewConnection ? 'connection' : 'configs';
     return 'configs';
-  }, [location.pathname, searchParams, initialTab, canViewConnection]);
+  }, [location.pathname, searchParams, initialTab]);
 
   const [subTab, setSubTab] = useState<SubTabKey>(resolveActiveView);
 
@@ -697,15 +693,11 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
   const pageHeaderTitle =
     subTab === 'history'
       ? 'Lịch sử sao lưu'
-      : subTab === 'connection'
-      ? 'Cấu hình & Kết nối'
       : 'Sao lưu dữ liệu';
 
   const pageHeaderDescription =
     subTab === 'history'
       ? 'Theo dõi lịch sử các phiên chạy sao lưu, số lượng dòng/ô cập nhật và tải file Excel (.xlsx)'
-      : subTab === 'connection'
-      ? 'Cấu hình Google Service Account JSON để kết nối Google Sheet sao lưu.'
       : '';
 
   return (
@@ -723,16 +715,17 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
             onClick={() => {
               if (serviceAccount?.clientEmail) {
                 handleCopySaEmail(serviceAccount.clientEmail);
-              } else if (canViewConnection) {
-                changeSubTab('connection');
+              } else if (isAdmin) {
+                navigate('/settings/config/google-service-account');
               }
             }}
             title={
               serviceAccount?.clientEmail
                 ? 'Bấm để sao chép email Service Account cấp quyền Editor'
-                : 'Bấm để mở trang Cấu hình & Kết nối'
+                : isAdmin ? 'Mở cấu hình Google Service Account' : 'Chưa cấu hình Google Service Account'
             }
-            className="bg-surface rounded-xl border border-border px-3.5 py-1.5 flex items-center gap-2.5 shadow-2xs hover:bg-surface-subtle transition-colors text-left cursor-pointer"
+            disabled={!serviceAccount?.clientEmail && !isAdmin}
+            className="bg-surface rounded-xl border border-border px-3.5 py-1.5 flex items-center gap-2.5 shadow-2xs enabled:hover:bg-surface-subtle transition-colors text-left enabled:cursor-pointer"
           >
             <GoogleColorIcon className="w-5 h-5 shrink-0" />
             <div className="leading-tight">
@@ -755,7 +748,7 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
 
           {subTab === 'configs' && (
             <>
-              {canViewConnection && (
+              {canAddSource && (
                 <div className="relative" ref={addMenuRef}>
                   <button
                     type="button"
@@ -1336,7 +1329,6 @@ export const CsSheetBackupPanel: React.FC<CsSheetBackupPanelProps> = ({ initialT
       {/* ==========================================================================
        * TRANG 3: CẤU HÌNH & KẾT NỐI
        * ========================================================================== */}
-      {subTab === 'connection' && <SheetBackupAdminConfigCard showColumnMapping={false} />}
 
       {/* MODAL 1: CẤU HÌNH / THÊM NGUỒN BACKUP */}
       <BackupConfigModal
