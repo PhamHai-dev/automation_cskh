@@ -391,7 +391,7 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
           files.push(file);
           const config = await request(app).put(`/api/v1/imports/sheet-sync/configs/${program}`)
             .set('Authorization', `Bearer ${adminToken}`)
-            .send({ source_type: 'LOCAL_FILE', local_file_path: file, enabled: false });
+            .send({ source_type: 'LOCAL_FILE', local_file_path: file, enabled: false, filter_config: {} });
           expect(config.status).toBe(200);
         }
         const sync1 = await request(app)
@@ -444,6 +444,59 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
         fs.rmdirSync(fixtureDir);
       }
     }, 60000);
+
+    it.each(['JLPT', 'KAIWA'])('filters %s master by the source status and inclusive start year', async (program) => {
+      const jlpt = program === 'JLPT';
+      const root = '/api/v1/imports/sheet-sync/configs';
+      const auth = `Bearer ${adminToken}`;
+      const suffix = randomUUID().slice(0, 8);
+      const id = (kind: string) => `FILTER-${suffix}-${kind}`;
+      const workbook = new ExcelJS.Workbook();
+      const tab = workbook.addWorksheet(jlpt ? 'Data JLPT_Inhouse' : 'Tổng');
+      const status = jlpt ? 'Deative' : 'Đang học';
+      const differentStatus = jlpt ? 'Active' : 'Chờ lớp';
+      const cases = [
+        ['first', status, '2024-01-01'], ['last', status, '2025-12-31'],
+        ['wrong-status', differentStatus, '2024-06-01'], ['wrong-year', status, '2026-01-01'],
+        ['no-date', status, null], ['blank-status', null, '2024-06-01'],
+      ] as const;
+      for (const [index, [kind, state, date]] of cases.entries()) {
+        const row = tab.getRow(index + 3);
+        row.getCell(1).value = id(kind);
+        row.getCell(5).value = `Học viên ${kind}`;
+        row.getCell(jlpt ? 10 : 11).value = `FILTER-${suffix}`;
+        row.getCell(jlpt ? 15 : 22).value = state;
+        row.getCell(jlpt ? 18 : 21).value = date ? new Date(date) : null;
+      }
+      const workbookSource = jest.spyOn(SheetSyncService.prototype as any, 'loadWorkbookBuffer')
+        .mockResolvedValue({ buffer: Buffer.from(await workbook.xlsx.writeBuffer()), sourceLabel: 'master-filter-fixture' });
+      try {
+        const created = await request(app).post(root).set('Authorization', auth).send({
+          name: `Master filter ${suffix}`, program_type: program, flow_type: 'STUDENT_MASTER',
+          default_cs_id: cvht01Id, source_type: 'GOOGLE_SHEET',
+          spreadsheet_url: `https://docs.google.com/spreadsheets/d/filter-${suffix}/edit`,
+          filter_config: { masterStatuses: [jlpt ? 'Deactive' : status], startYearFrom: 2024, startYearTo: 2025 },
+        });
+        expect(created.status).toBe(201);
+        const source = `${root}/${created.body.data.code}`;
+        const reprogram = await request(app).put(source).set('Authorization', auth)
+          .send({ program_type: jlpt ? 'KAIWA' : 'JLPT' });
+        expect(reprogram.status).toBe(400);
+        expect((await request(app).put(source).set('Authorization', auth)
+          .send({ filter_config: { startYearFrom: 2026, startYearTo: 2024 } })).status).toBe(400);
+        const preview = await request(app).post(`${source}/preview`).set('Authorization', auth).send({});
+        expect(preview.status).toBe(200);
+        expect(preview.body.data.items.map((item: { externalId: string }) => item.externalId))
+          .toEqual([id('first'), id('last')]);
+        expect(preview.body.data.summary.filteredOutCount).toBe(4);
+        const run = await request(app).post(`${source}/sync`).set('Authorization', auth).send({});
+        expect(run.status).toBe(200);
+        expect(run.body.data).toMatchObject({ createdCount: 2, failedCount: 0 });
+        expect(await prisma.student.count({ where: { external_id: { startsWith: id('') } } })).toBe(2);
+      } finally {
+        workbookSource.mockRestore();
+      }
+    });
 
     it('creates JLPT classes by code and rejects master rows whose existing code has a different program', async () => {
       const source = '/api/v1/imports/sheet-sync/configs/JLPT';
@@ -1014,5 +1067,68 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
         load.mockRestore();
       }
     }, 60000);
+
+    it('writes only the Kaiwa enrollments of the CVHT selected by the source', async () => {
+      const root = '/api/v1/imports/sheet-sync/configs';
+      const auth = `Bearer ${adminToken}`;
+      const workbook = new ExcelJS.Workbook();
+      const care = workbook.addWorksheet('1.Chăm sóc');
+      const attendance = workbook.addWorksheet('3.Chấm buổi');
+      care.getCell('A3').value = 'ID';
+      attendance.getCell('A2').value = 'ID';
+      attendance.getCell('AC1').value = 'Tháng 9/2026';
+      attendance.getCell('AC2').value = new Date('2026-09-17T00:00:00Z');
+      const owners = [cvht01Id, cvht02Id];
+      const prefix = `SYNC-CVHT-${randomUUID()}`;
+      const enrollmentIds: number[] = [];
+      for (const [index, owner] of owners.entries()) {
+        const externalId = `${prefix}-${index}`;
+        const student = await prisma.student.create({ data: {
+          external_id: externalId, full_name: externalId,
+          enrollments: { create: { cs_id: owner, program_type: 'KAIWA', total_sessions: 20 } },
+        }, include: { enrollments: true } });
+        enrollmentIds.push(student.enrollments[0].id);
+        const careRow = care.getRow(index + 4);
+        careRow.getCell('A').value = externalId;
+        careRow.getCell('E').value = externalId;
+        careRow.getCell('AL').value = 'Trao đổi theo CVHT';
+        const attendanceRow = attendance.getRow(index + 3);
+        attendanceRow.getCell('A').value = externalId;
+        attendanceRow.getCell('B').value = externalId;
+        attendanceRow.getCell('K').value = 'Đang học';
+        attendanceRow.getCell('AC').value = 'X';
+      }
+      const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+      const defaults = await new SheetSyncService().buildDefaultCvhtMapping();
+      const mapping = jest.spyOn(SheetSyncService.prototype, 'buildDefaultCvhtMapping').mockResolvedValue({
+        ...defaults, mapping: { ...defaults.mapping, CVHT01: cvht01Id, CVHT02: cvht02Id },
+      });
+      const load = jest.spyOn(SheetSyncService.prototype as any, 'loadWorkbookBuffer')
+        .mockResolvedValue({ buffer, sourceLabel: 'cvht-fixture.xlsx' });
+      try {
+        const denied = await request(app).post(`${root}/KAIWA_CARE_CVHT02/preview`)
+          .set('Authorization', `Bearer ${cvht01Token}`);
+        expect(denied.status).toBe(403);
+        for (const code of ['KAIWA_CARE_CVHT02', 'KAIWA_CSKH_ATTENDANCE_CVHT02']) {
+          const preview = await request(app).post(`${root}/${code}/preview`).set('Authorization', auth);
+          expect(preview.status).toBe(200);
+          const { previewToken, items } = preview.body.data;
+          expect(items).toMatchObject([{ externalId: `${prefix}-1` }]);
+          const commit = await request(app).post(`${root}/${code}/commit`).set('Authorization', auth)
+            .send({ previewToken, selectedItemKeys: [items[0].itemKey] });
+          expect(commit.status).toBe(200);
+          expect(commit.body.data.summary.failedCount).toBe(0);
+        }
+        const enrollments = await prisma.enrollment.findMany({
+          where: { id: { in: enrollmentIds } }, orderBy: { id: 'asc' },
+          include: { enrollment_classes: { include: { attendance: true } } },
+        });
+        expect(enrollments.map(item => item.exchange_info)).toEqual([null, 'Trao đổi theo CVHT']);
+        expect(enrollments.map(item => item.enrollment_classes.flatMap(cls => cls.attendance).length)).toEqual([0, 1]);
+      } finally {
+        load.mockRestore();
+        mapping.mockRestore();
+      }
+    });
   });
 });

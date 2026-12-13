@@ -5,8 +5,10 @@ import { Button } from '../../../components/ui/Button';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
 import { DataGroups } from '../components/DataManagementControls';
+import { StudentMasterFilters } from '../components/StudentMasterFilters';
+import { masterYearError, masterYearLabel, readMasterFilter, writeMasterFilter } from '../utils/student-master-filters';
 import { getSyncPreviewStatus, isSyncPreviewSelectable, PREVIEW_STATUS_LABELS, SyncPreviewTable } from '../components/SyncPreviewTable';
-import { getSyncSourceTabs } from '../utils/sync-source-tabs';
+import { getKaiwaCvhtStaffCode, getSyncSourceTabs } from '../utils/sync-source-tabs';
 import {
   SyncFilterConfig,
   SyncFlowType,
@@ -84,6 +86,7 @@ export const SyncPreviewPage: React.FC = () => {
     'Sắp học',
   ]);
   const [showQuickFilterEditor, setShowQuickFilterEditor] = useState(false);
+  const [masterFilter, setMasterFilter] = useState(() => readMasterFilter(null, 'JLPT'));
 
   // KPI Tab & Search
   const [activeTab, setActiveTab] = useState<PreviewTabFilter>('ALL');
@@ -109,17 +112,14 @@ export const SyncPreviewPage: React.FC = () => {
         if (!response?.previewToken || !Array.isArray(response.items)) throw new Error('Phản hồi preview không hợp lệ');
 
         setPreviewData(response);
+        setMasterFilter(readMasterFilter(response.appliedFilter?.filterConfig, response.config.program_type));
         if (response.appliedFilter?.syncYear) {
           setSyncYear(response.appliedFilter.syncYear);
         }
         if (response.appliedFilter?.filterConfig?.months?.length) {
           setSelectedMonths(response.appliedFilter.filterConfig.months);
         }
-        if (response.appliedFilter?.filterConfig?.enrollmentStatuses?.length) {
-          setEnrollmentStatuses(
-            response.appliedFilter.filterConfig.enrollmentStatuses
-          );
-        }
+        setEnrollmentStatuses(response.appliedFilter?.filterConfig?.enrollmentStatuses ?? []);
 
         const initialSelected = new Set<string>();
         response.items.forEach((item) => {
@@ -143,15 +143,21 @@ export const SyncPreviewPage: React.FC = () => {
 
   const handleReAnalyze = () => {
     const flowType = previewData?.config?.flow_type || 'STUDENT_MASTER';
-    const nextFilter: SyncFilterConfig = {
-      ...(previewData?.appliedFilter?.filterConfig || {}),
-      enrollmentStatuses,
-    };
+    const nextFilter: SyncFilterConfig = { ...previewData?.appliedFilter?.filterConfig };
+    if (flowType === 'STUDENT_MASTER' && !isCompactFilterMode && showQuickFilterEditor) {
+      const error = masterYearError(masterFilter);
+      if (error) {
+        toast.error(error);
+        return;
+      }
+      Object.assign(nextFilter, writeMasterFilter(masterFilter));
+    }
     if (
       flowType === 'CSKH_ATTENDANCE' ||
       (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
     ) {
       nextFilter.months = selectedMonths;
+      nextFilter.enrollmentStatuses = enrollmentStatuses;
     }
     runPreviewAnalysis({
       year:
@@ -267,6 +273,7 @@ export const SyncPreviewPage: React.FC = () => {
   }
 
   const cfg = previewData.config;
+  const staffCode = getKaiwaCvhtStaffCode(cfg.code);
   const flowType: SyncFlowType = cfg.flow_type || 'STUDENT_MASTER';
   const flowMeta = FLOW_LABELS[flowType] || FLOW_LABELS.STUDENT_MASTER;
   const sum = previewData.summary;
@@ -285,6 +292,7 @@ export const SyncPreviewPage: React.FC = () => {
     flowType === 'JLPT_CARE' ||
     cfg.code === 'KAIWA_CARE' ||
     (cfg.sheet_name || '').trim() === '1.Chăm sóc';
+  const appliedMasterFilter = readMasterFilter(previewData.appliedFilter?.filterConfig, cfg.program_type);
 
   return (
     <PageContainer>
@@ -323,6 +331,7 @@ export const SyncPreviewPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-3 text-xs text-text-muted">
+                {staffCode && <span>Ghi danh của <strong>{staffCode}</strong></span>}
                 <span className="inline-flex items-center gap-1 font-medium text-text-secondary">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   Tab đọc:{' '}
@@ -344,7 +353,8 @@ export const SyncPreviewPage: React.FC = () => {
                     </strong>
                   ) : flowType === 'STUDENT_MASTER' ? (
                     <strong className="text-text-primary">
-                      Trạng thái ({enrollmentStatuses.join(', ') || 'Tất cả'})
+                      Trạng thái ({appliedMasterFilter.statuses.join(', ') || 'Tất cả'})
+                      {masterYearLabel(appliedMasterFilter) && ` · ${masterYearLabel(appliedMasterFilter)}`}
                     </strong>
                   ) : flowType === 'CSKH_ATTENDANCE' ||
                     (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') ? (
@@ -440,8 +450,10 @@ export const SyncPreviewPage: React.FC = () => {
                 </div>
               )}
 
+              {flowType === 'STUDENT_MASTER' && <StudentMasterFilters
+                program={cfg.program_type} draft={masterFilter} onChange={setMasterFilter} />}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1.5">
+                {flowType !== 'STUDENT_MASTER' && <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-bold text-text-secondary mr-1">
                     Trạng thái học:
                   </span>
@@ -468,7 +480,7 @@ export const SyncPreviewPage: React.FC = () => {
                       </button>
                     );
                   })}
-                </div>
+                </div>}
 
                 <Button
                   variant="primary"

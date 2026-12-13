@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ImportsService } from './imports.service';
-import { isJlptTeacherSyncFlow, SheetSyncService } from './sheet-sync.service';
+import { getKaiwaCvhtSource, isJlptTeacherSyncFlow, SheetSyncService } from './sheet-sync.service';
 import { SheetBackupService } from './sheet-backup.service';
 import { ImportType } from '@prisma/client';
 import { AppError } from '../../middlewares/error.middleware';
@@ -39,6 +39,7 @@ export class ImportsController {
   private async assertSheetSyncConfigAccess(req: Request, idOrCode: string, write = true) {
     const config = await this.sheetSyncService.findConfigByIdOrCode(idOrCode);
     this.assertJlptSyncAdmin(req, config.flow_type, config.program_type);
+    if (req.user && getKaiwaCvhtSource(config.code)) await this.sheetSyncService.assertKaiwaCvhtSourceScope(config, req.user);
     if (req.user && kaiwaStudyReportStudentId(config.code)) {
       await this.sheetSyncService.assertKaiwaStudyReportSourceScope(config, req.user, write);
     }
@@ -417,7 +418,7 @@ export class ImportsController {
     try {
       const code = req.params.code;
       const existing = await this.assertSheetSyncConfigAccess(req, code);
-      this.assertJlptSyncAdmin(req, req.body?.flow_type ?? existing.flow_type, req.body?.program_type ?? existing.program_type);
+      this.assertJlptSyncAdmin(req, req.body?.flow_type ?? existing.flow_type, existing.program_type);
       const user = (req as any).user;
       const updated = await this.sheetSyncService.updateConfig(code, req.body || {}, user?.id);
       res.status(200).json({ data: updated, meta: null });

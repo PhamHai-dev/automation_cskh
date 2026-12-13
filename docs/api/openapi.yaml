@@ -1097,7 +1097,7 @@ paths:
   /api/v1/imports/sheet-sync/configs:
     get:
       summary: List configured data sync sources including JLPT care
-      description: When the source list first loads after the update, existing non-archived Kaiwa students without a study report source receive one manual source awaiting setup. Generated study report sources follow the actor's Kaiwa student scope.
+      description: When the source list first loads after the update, existing non-archived Kaiwa students without a study report source receive one manual source awaiting setup. Generated study report sources follow the actor's Kaiwa student scope. Kaiwa also has one care and one CVHT attendance source for each of CVHT01 through CVHT03, visible within the actor's assigned scope.
       tags: [Imports]
       responses:
         '200': { description: Sources with their effective enabled state and counts by flow including JLPT_CARE }
@@ -1115,6 +1115,7 @@ paths:
                 flow_type: { type: string, enum: [STUDENT_MASTER, JLPT_CARE, CSKH_ATTENDANCE, TEACHER_ATTENDANCE, STUDY_REPORT, JLPT_LEARNING_LOG] }
                 program_type: { type: string, enum: [JLPT, KAIWA] }
                 enabled: { type: boolean, description: New sources are saved with automatic sync disabled. }
+                filter_config: { $ref: '#/components/schemas/SheetSyncFilterConfig' }
       responses:
         '201': { description: Source created }
         '400': { description: Invalid source configuration }
@@ -1131,7 +1132,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}:
     put:
       summary: Update a data sync source
-      description: TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow. A request containing only enabled set to false stops future scheduled runs even when a sync is in progress. A run already in progress can finish.
+      description: The program of an existing source is fixed. TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow. A request containing only enabled set to false stops future scheduled runs even when a sync is in progress. A run already in progress can finish.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -1142,6 +1143,7 @@ paths:
               type: object
               properties:
                 enabled: { type: boolean, description: Can be true only for the built-in JLPT and KAIWA student master sources with a valid Google Sheets link. }
+                filter_config: { $ref: '#/components/schemas/SheetSyncFilterConfig' }
       responses:
         '200': { description: Source updated }
         '400': { description: Invalid configuration or automatic sync requested for a manual-only source }
@@ -1161,7 +1163,7 @@ paths:
               type: object
               properties:
                 sync_year: { type: integer, minimum: 2020, maximum: 2100 }
-                filter_config: { type: object, additionalProperties: true }
+                filter_config: { $ref: '#/components/schemas/SheetSyncFilterConfig' }
                 limit: { type: integer, minimum: 1 }
       responses:
         '200':
@@ -1186,7 +1188,7 @@ paths:
                 previewToken: { type: string, minLength: 1 }
                 selectedItemKeys: { type: array, minItems: 1, uniqueItems: true, items: { type: string } }
                 sync_year: { type: integer, minimum: 2020, maximum: 2100 }
-                filter_config: { type: object, additionalProperties: true }
+                filter_config: { $ref: '#/components/schemas/SheetSyncFilterConfig' }
       responses:
         '200': { description: Actual runId and applied/skipped/failed counts; NKHT includes pendingReviewCount and audits excluded invalid targets as FAILED with PARTIAL commit status }
         '400': { description: Invalid selection }
@@ -1196,7 +1198,7 @@ paths:
   /api/v1/imports/sheet-sync/configs/{code}/sync:
     post:
       summary: Run a configured sheet sync directly
-      description: Student master applies source-owned data once per student profile and enrollment. forceFullSync leaves this rule in effect. JLPT_CARE and JLPT_LEARNING_LOG use preview and commit.
+      description: Student master applies source-owned data once per student profile and enrollment. forceFullSync leaves this rule in effect. JLPT_CARE and JLPT_LEARNING_LOG use preview and commit. Manual Kaiwa CVHT sources read only their configured tab, 1.Chăm sóc or 3.Chấm buổi, and update Kaiwa enrollments assigned to that CVHT on the Web.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
@@ -2457,6 +2459,16 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    SheetSyncFilterConfig:
+      type: object
+      additionalProperties: true
+      properties:
+        masterStatuses:
+          type: array
+          description: Kaiwa status from column V or JLPT active state from column O. Empty means all statuses.
+          items: { type: string }
+        startYearFrom: { type: [integer, 'null'], minimum: 1900, maximum: 9999, description: Inclusive start year lower bound. }
+        startYearTo: { type: [integer, 'null'], minimum: 1900, maximum: 9999, description: Inclusive start year upper bound. }
     FilterOperator:
       type: string
       enum: [EXACT, RANGE]

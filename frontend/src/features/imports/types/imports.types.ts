@@ -109,6 +109,10 @@ export type SyncFlowType =
 
 export interface SyncFilterConfig {
   sourceStatuses?: string[];
+  activeStates?: string[];
+  masterStatuses?: string[];
+  startYearFrom?: number | null;
+  startYearTo?: number | null;
   enrollmentStatuses?: string[];
   months?: number[];
   cvhtCodes?: string[];

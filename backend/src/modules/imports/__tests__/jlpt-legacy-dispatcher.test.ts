@@ -139,12 +139,16 @@ describe('NKHT remote workbook loading', () => {
   });
 });
 
-test('updates the old Kaiwa care default name and preserves custom names', async () => {
+test('sets up six manual Kaiwa CVHT sources and keeps the previous CVHT1 connection', async () => {
+  jest.clearAllMocks();
   const service = new SheetSyncService() as any;
   service.ensureSchema = jest.fn().mockResolvedValue(undefined);
-  service.buildDefaultCvhtMapping = jest.fn().mockResolvedValue({ mapping: {}, defaultCsId: 1 });
+  service.buildDefaultCvhtMapping = jest.fn().mockResolvedValue({ mapping: { CVHT01: 11, CVHT02: 12, CVHT03: 13 }, defaultCsId: 11 });
   service.doesLocalFileExist = jest.fn().mockReturnValue(true);
-  const config = { id: 3, code: 'KAIWA_CARE', name: 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)', local_file_path: 'care.xlsx' };
+  const config = {
+    id: 3, code: 'KAIWA_CARE', name: 'Báo cáo & Chăm sóc Kaiwa (1.Chăm sóc)', local_file_path: 'docs/data/hoc_vien/care.xlsx',
+    sheet_name: '1.Chăm sóc', flow_type: 'STUDENT_MASTER', default_cs_id: 11, cvht_mapping: { CVHT01: 11 },
+  };
   db.googleSheetSyncConfig.create = jest.fn().mockResolvedValue({});
   db.googleSheetSyncConfig.findMany = jest.fn()
     .mockResolvedValueOnce([config])
@@ -155,13 +159,22 @@ test('updates the old Kaiwa care default name and preserves custom names', async
   await service.ensureDefaultConfigs();
   await service.ensureDefaultConfigs();
 
-  expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledTimes(1);
-  expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledWith({
-    where: { id: config.id, name: config.name }, data: { name: 'Nội dung chăm sóc Kaiwa' },
+  expect(db.googleSheetSyncConfig.update).toHaveBeenCalledTimes(1);
+  expect(db.googleSheetSyncConfig.update).toHaveBeenCalledWith({
+    where: { id: config.id },
+    data: { name: 'Nội dung chăm sóc Kaiwa-CVHT1', default_cs_id: 11, cvht_mapping: { CVHT01: 11 }, enabled: false },
   });
-  expect(db.googleSheetSyncConfig.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-    code: 'KAIWA_CARE', name: 'Nội dung chăm sóc Kaiwa', sheet_name: '1.Chăm sóc', enabled: false,
-  }) });
+  for (const index of [1, 2, 3]) {
+    const suffix = index === 1 ? '' : `_CVHT0${index}`;
+    const source = { default_cs_id: 10 + index, cvht_mapping: { [`CVHT0${index}`]: 10 + index }, enabled: false,
+      ...(index > 1 ? { local_file_path: null } : {}) };
+    expect(db.googleSheetSyncConfig.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      ...source, code: `KAIWA_CARE${suffix}`, name: `Nội dung chăm sóc Kaiwa-CVHT${index}`, sheet_name: '1.Chăm sóc',
+    }) });
+    expect(db.googleSheetSyncConfig.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      ...source, code: `KAIWA_CSKH_ATTENDANCE${suffix}`, name: `Điểm danh CVHT${index} - Kaiwa`, sheet_name: '3.Chấm buổi',
+    }) });
+  }
 });
 
 test('existing JLPT teacher sources are upgraded in place and preview with the full NKHT workbook', async () => {

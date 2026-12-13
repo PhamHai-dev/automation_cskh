@@ -1,5 +1,15 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Đồng bộ Kaiwa theo CVHT — 2026-12-12
+
+- Mỗi CVHT01–03 có nguồn thủ công Nội dung chăm sóc từ `1.Chăm sóc` và Điểm danh CVHT từ `3.Chấm buổi`. Mã ghi danh và CVHT được đối chiếu trên Web trước khi ghi.
+- Cặp nguồn CVHT1 dùng lại mã `KAIWA_CARE` và `KAIWA_CSKH_ATTENDANCE`. Các nguồn CVHT2–3 chờ kết nối riêng. File tải lên của từng nguồn được lưu riêng để phân biệt các file trùng tên.
+
+## Trạng thái và năm bắt đầu học — 2026-12-12
+
+- Nguồn đã lưu giữ chương trình đã chọn lúc tạo. Phạm vi nguồn học viên lọc cột `Tổng!V` hoặc `Data JLPT_Inhouse!O`. Năm bắt đầu học lấy từ `Tổng!U` hoặc `Data JLPT_Inhouse!R`.
+- Bản xem trước và các lượt chạy áp dụng cùng phạm vi, tính cả hai đầu của khoảng năm. Bỏ trống một đầu để lọc theo đầu còn lại.
+
 ## Tập trung cấu hình kết nối — 2026-12-12
 
 - Bỏ màn hình kết nối riêng trong Đồng bộ và Sao lưu. Liên kết cũ về danh sách nguồn tương ứng.

@@ -5,7 +5,8 @@ import { GoogleColorIcon } from '../../../components/ui/BrandIcons';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { importsApi } from '../api/imports.api';
-import { getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory } from '../utils/sync-source-tabs';
+import { masterYearLabel, readMasterFilter } from '../utils/student-master-filters';
+import { getKaiwaCvhtStaffCode, getSyncSourceCategory, getSyncSourceTabs, isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory } from '../utils/sync-source-tabs';
 import {
   GoogleSheetSyncConfig,
   ServiceAccountInfo,
@@ -88,7 +89,7 @@ const isSystemMasterConfig = (cfg: GoogleSheetSyncConfig): boolean => {
       cfg.code === 'JLPT' ||
       cfg.code === 'KAIWA' ||
       cfg.code === 'JLPT_CARE' ||
-      cfg.code === 'KAIWA_CARE'
+      getKaiwaCvhtStaffCode(cfg.code)
   );
 };
 
@@ -138,226 +139,6 @@ const renderColumnScopeBadge = (cfg: GoogleSheetSyncConfig): React.ReactNode => 
 
   return null;
 };
-
-const DEFAULT_CONFIGS: GoogleSheetSyncConfig[] = [
-  {
-    id: 1,
-    code: 'JLPT',
-    name: 'File nguồn tổng JLPT',
-    flow_type: 'STUDENT_MASTER',
-    program_type: 'JLPT',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/File nguồn tổng JLPT.xlsx',
-    sheet_name: 'Data JLPT_Inhouse',
-    setting_sheet_name: 'Setting',
-    header_row: 2,
-    is_system_default: true,
-    filter_config: {
-      sourceStatuses: ['Active', 'Deactive', 'HV Mới', 'Đặt cọc'],
-      enrollmentStatuses: ['Đang học', 'Chờ lớp', 'Bảo lưu', 'Tạm nghỉ'],
-    },
-    cvht_mapping: {},
-    default_cs_id: null,
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 2,
-    code: 'KAIWA',
-    name: 'File nguồn tổng Kaiwa',
-    flow_type: 'STUDENT_MASTER',
-    program_type: 'KAIWA',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/File nguồn tổng Kaiwa.xlsx',
-    sheet_name: 'Tổng',
-    setting_sheet_name: null,
-    header_row: 2,
-    is_system_default: true,
-    filter_config: {
-      sourceStatuses: ['HV mới', 'HV combo'],
-      enrollmentStatuses: ['Đang học', 'Chờ lớp', 'Bảo lưu', 'Tạm nghỉ'],
-    },
-    cvht_mapping: {},
-    default_cs_id: null,
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 3,
-    code: 'KAIWA_CARE',
-    name: 'Nội dung chăm sóc Kaiwa',
-    flow_type: 'STUDENT_MASTER',
-    program_type: 'KAIWA',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/Sheet3_cham_buoi.xlsx',
-    sheet_name: '1.Chăm sóc',
-    setting_sheet_name: null,
-    header_row: 3,
-    is_system_default: true,
-    filter_config: {
-      enrollmentStatuses: ['Đang học', 'Chờ lớp', 'Bảo lưu', 'Tạm nghỉ'],
-    },
-    cvht_mapping: {},
-    default_cs_id: null,
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 10,
-    code: 'JLPT_CARE',
-    name: 'Nội dung chăm sóc JLPT',
-    flow_type: 'JLPT_CARE',
-    program_type: 'JLPT',
-    source_type: 'LOCAL_FILE',
-    local_file_path: 'docs/data/import_data/File nguồn tổng JLPT.xlsx',
-    sheet_name: 'Data JLPT_Inhouse',
-    header_row: 2,
-    is_system_default: true,
-    sync_interval_minutes: 30,
-    enabled: false,
-  },
-  {
-    id: 4,
-    code: 'JLPT_CSKH_ATTENDANCE',
-    name: 'Điểm danh CVHT - JLPT',
-    flow_type: 'CSKH_ATTENDANCE',
-    program_type: 'JLPT',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/File nguồn tổng JLPT.xlsx',
-    sheet_name: 'Chấm buổi',
-    header_row: 2,
-    sync_year: 2026,
-    filter_config: {
-      months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      enrollmentStatuses: ['Đang học', 'Bảo lưu', 'Chờ lớp'],
-    },
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 5,
-    code: 'KAIWA_CSKH_ATTENDANCE',
-    name: 'Điểm danh CVHT - Kaiwa',
-    flow_type: 'CSKH_ATTENDANCE',
-    program_type: 'KAIWA',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/Sheet3_cham_buoi.xlsx',
-    sheet_name: '3.Chấm buổi',
-    header_row: 2,
-    sync_year: 2026,
-    filter_config: {
-      months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      enrollmentStatuses: ['Đang học', 'Bảo lưu', 'Chờ lớp'],
-    },
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 6,
-    code: 'JLPT_TEACHER_ATTENDANCE',
-    name: 'Điểm danh Giáo viên - JLPT (GV505)',
-    flow_type: 'JLPT_LEARNING_LOG',
-    program_type: 'JLPT',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/giao_vien_JLPT.xlsx',
-    sheet_name: '2026 スケジュール',
-    header_row: 2,
-    sync_year: 2026,
-    target_teacher_code: 'GV505',
-    filter_config: {
-      months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      enrollmentStatuses: ['Đang học'],
-      teacherCodes: ['GV505'],
-    },
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 7,
-    code: 'KAIWA_TEACHER_ATTENDANCE',
-    name: 'Điểm danh Giáo viên - Kaiwa (GV505)',
-    flow_type: 'TEACHER_ATTENDANCE',
-    program_type: 'KAIWA',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/giao_vien_kaiwa.xlsx',
-    sheet_name: '2026 スケジュール',
-    header_row: 2,
-    sync_year: 2026,
-    target_teacher_code: 'GV505',
-    filter_config: {
-      months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      enrollmentStatuses: ['Đang học'],
-      teacherCodes: ['GV505'],
-    },
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 8,
-    code: 'JLPT_STUDY_REPORT_SAMPLE',
-    name: 'Báo cáo học tập JLPT - Chuyên cần HV',
-    flow_type: 'STUDY_REPORT',
-    program_type: 'JLPT',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/Format báo cáo học tập JLPT.xlsx',
-    sheet_name: 'Chuyên cần HV',
-    header_row: 4,
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-  {
-    id: 9,
-    code: 'KAIWA_STUDY_REPORT_SAMPLE',
-    name: 'Báo cáo học tập Kaiwa - Đỗ Phú Sĩ',
-    flow_type: 'STUDY_REPORT',
-    program_type: 'KAIWA',
-    source_type: 'LOCAL_FILE',
-    spreadsheet_url: '',
-    local_file_path: 'docs/data/import_data/Format báo cáo học tập kaiwa.xlsx',
-    sheet_name: '会話 3 - 学習レポート',
-    header_row: 1,
-    target_student_external_id: '427901798',
-    target_student_name: 'Đỗ Phú Sĩ',
-    target_class_code: 'SKAI31030JP',
-    sync_interval_minutes: 30,
-    enabled: false,
-    last_status: null,
-    last_synced_at: null,
-    last_summary: null,
-  },
-];
 
 const formatDateParts = (iso?: string | null): { date: string; time: string } => {
   if (!iso) return { date: 'Chưa chạy', time: '-' };
@@ -481,35 +262,19 @@ export const GoogleSheetSyncPanel: React.FC = () => {
       setLoading(true);
       setLoadError(false);
       const data = await importsApi.getSheetSyncConfigs();
-      const apiConfigs = data?.configs || [];
-
-      // Merge system defaults with any configs from backend so all 4 flows are represented
-      let mergedConfigs: GoogleSheetSyncConfig[] =
-        apiConfigs.length > 0 ? [...apiConfigs] : [...DEFAULT_CONFIGS];
-
-      if (apiConfigs.length > 0 && apiConfigs.length <= 3) {
-        const existingCodes = new Set(apiConfigs.map((c) => c.code));
-        DEFAULT_CONFIGS.forEach((def) => {
-          if (!existingCodes.has(def.code)) {
-            mergedConfigs.push(def);
-          }
-        });
-      }
-
-      mergedConfigs = mergedConfigs.map((cfg) => ({
+      const visibleConfigs = (data?.configs || []).map((cfg) => ({
         ...cfg,
         flow_type: resolveFlowType(cfg),
         is_system_default: isSystemMasterConfig(cfg),
       }));
 
-      setConfigs(mergedConfigs);
+      setConfigs(visibleConfigs);
       if (data?.serviceAccount) {
         setServiceAccount(data.serviceAccount);
       }
 
     } catch {
       setLoadError(true);
-      setConfigs(DEFAULT_CONFIGS);
     } finally {
       setLoading(false);
     }
@@ -721,7 +486,11 @@ export const GoogleSheetSyncPanel: React.FC = () => {
         )
       );
       toast.success(`Đã tải file mới "${file.name}" cho nguồn ${code}`);
-    } catch {
+    } catch (error: any) {
+      if (getKaiwaCvhtStaffCode(code)) {
+        toast.error(error.response?.data?.error?.message || `Không thể tải file "${file.name}" cho nguồn này`);
+        return;
+      }
       setConfigs((prev) =>
         prev.map((c) =>
           c.code === code
@@ -817,34 +586,22 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   const renderFilterSummaryCell = (cfg: GoogleSheetSyncConfig) => {
     const flowType = resolveFlowType(cfg);
     const fc = cfg.filter_config;
+    const staffCode = getKaiwaCvhtStaffCode(cfg.code);
     if (flowType === 'JLPT_CARE') return <span>Ghi danh JLPT đã có</span>;
 
     if (flowType === 'STUDENT_MASTER') {
-      const isCareOnly = getSyncSourceCategory(cfg, flowType) === 'CARE';
-      const srcTags = isCareOnly
-        ? 'Chỉ cập nhật HV khớp ID'
-        : fc?.sourceStatuses?.length
-        ? fc.sourceStatuses.join(', ')
-        : cfg.program_type === 'JLPT'
-        ? 'Active, Deactive, HV Mới, Đặt cọc'
-        : 'HV mới, HV combo';
-      const enrTags = fc?.enrollmentStatuses?.length
-        ? fc.enrollmentStatuses.slice(0, 3).join(', ') +
-          (fc.enrollmentStatuses.length > 3
-            ? ` +${fc.enrollmentStatuses.length - 3}`
-            : '')
-        : 'Tất cả trạng thái';
+      if (getSyncSourceCategory(cfg, flowType) === 'CARE') {
+        return <span>{staffCode ? `Ghi danh của ${staffCode}` : 'Chỉ cập nhật HV khớp ID'}</span>;
+      }
+      const filter = readMasterFilter(fc, cfg.program_type);
+      const statuses = filter.statuses.join(', ') || 'Tất cả';
 
       return (
         <div className="space-y-1 max-w-[230px]">
-          <div className="inline-flex flex-wrap items-center gap-1">
-            <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200 font-semibold text-[11px]">
-              {srcTags}
-            </span>
+          <div className="text-[11px] text-text-secondary truncate" title={statuses}>
+            Trạng thái: <strong className="text-text-primary">{statuses}</strong>
           </div>
-          <div className="text-[11px] text-text-secondary truncate" title={enrTags}>
-            Trạng thái: <strong className="text-text-primary">{enrTags}</strong>
-          </div>
+          {masterYearLabel(filter) && <div className="text-[11px] text-text-secondary">{masterYearLabel(filter)}</div>}
         </div>
       );
     }
@@ -868,6 +625,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
 
       return (
         <div className="space-y-1 max-w-[230px]">
+          {staffCode && <div className="text-[11px] text-text-secondary">Ghi danh của {staffCode}</div>}
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold text-[11px]">
               Năm: {year}

@@ -1,5 +1,15 @@
 # Project Changelog
 
+## 2026-12-12 — Đồng bộ Kaiwa theo CVHT
+
+- Thêm nguồn chăm sóc và điểm danh Kaiwa riêng cho CVHT2 và CVHT3. Hai nguồn Kaiwa đã có chuyển thành nguồn CVHT1 với kết nối và lịch sử đã lưu.
+- Xem trước và xác nhận ghi đồng bộ theo CVHT phụ trách ghi danh trên Web. Danh sách và chi tiết lịch sử theo quyền truy cập nguồn.
+
+## 2026-12-12 — Phạm vi nguồn học viên
+
+- Cố định chương trình sau khi tạo nguồn. Kaiwa lọc sáu trạng thái theo cột V. JLPT lọc Active và Deactive theo cột O, nhận cả Deative.
+- Thêm lọc khoảng năm bắt đầu học ở cấu hình nguồn và xem trước đồng bộ.
+
 ## 2026-12-12 — Đồng nhất tìm kiếm và bộ lọc
 
 - Dùng khung lọc Học viên cho các danh sách nghiệp vụ, quản trị, dữ liệu và lịch sử hoạt động. Đồng bộ và Sao lưu vẫn mặc định lọc tất cả chương trình.

@@ -1,5 +1,14 @@
 # Project Status
 
+## Nguồn Kaiwa theo CVHT — 2026-12-12
+
+- Danh sách Đồng bộ có ba nguồn Nội dung chăm sóc đọc tab `1.Chăm sóc` và ba nguồn Điểm danh CVHT đọc tab `3.Chấm buổi`. Mỗi cặp chạy thủ công cho ghi danh Kaiwa của CVHT tương ứng trên Web.
+- CVHT1 dùng lại hai cấu hình đã có. CVHT2 và CVHT3 có thể gắn file Excel hoặc link Google Sheets riêng ở từng nguồn.
+
+## Bộ lọc nguồn học viên — 2026-12-12
+
+- Chương trình của nguồn đã lưu hiển thị ở chế độ chỉ đọc. Nguồn học viên lọc theo trạng thái trên Sheet và khoảng năm bắt đầu học ở Cấu hình và Xem trước.
+
 ## Đồng nhất tìm kiếm và bộ lọc — 2026-12-12
 
 - Áp dụng cấu trúc trang Học viên cho Nhiệm vụ & Thông báo, Đối soát điểm danh, Gói học, Giáo viên, Việc cần xử lý, Đồng bộ, Sao lưu dữ liệu, Lịch sử hoạt động và Người dùng & Phân quyền.

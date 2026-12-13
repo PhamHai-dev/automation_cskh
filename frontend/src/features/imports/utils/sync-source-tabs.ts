@@ -20,13 +20,18 @@ export function getSyncFlowTypeForCategory(category: SyncSourceCategory, program
   return resolveSyncFlowType(category, programType);
 }
 
+export function getKaiwaCvhtStaffCode(code?: string): string | undefined {
+  const match = /^KAIWA_(?:CARE|CSKH_ATTENDANCE)(?:_(CVHT0[23]))?$/.exec(code?.toUpperCase() || '');
+  return match ? match[1] || 'CVHT01' : undefined;
+}
+
 export function getSyncSourceCategory(
   config: Pick<GoogleSheetSyncConfig, 'code' | 'program_type' | 'sheet_name'>,
   flowType: SyncFlowType,
 ): SyncSourceCategory {
   if (flowType === 'JLPT_CARE') return 'CARE';
   if (flowType === 'JLPT_LEARNING_LOG') return 'TEACHER_ATTENDANCE';
-  if (flowType === 'STUDENT_MASTER' && (config.code.toUpperCase() === 'KAIWA_CARE' ||
+  if (flowType === 'STUDENT_MASTER' && (getKaiwaCvhtStaffCode(config.code) ||
     (config.program_type?.toUpperCase() === 'KAIWA' && config.sheet_name?.trim() === '1.Chăm sóc'))) {
     return 'CARE';
   }

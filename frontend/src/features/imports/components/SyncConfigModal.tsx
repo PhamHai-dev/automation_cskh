@@ -3,10 +3,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../../components/ui/Modal';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
+import { Badge } from '../../../components/ui/Badge';
+import { StudentMasterFilters } from './StudentMasterFilters';
+import { masterYearError, readMasterFilter, writeMasterFilter } from '../utils/student-master-filters';
 import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
 import {
-  DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs,
+  DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getKaiwaCvhtStaffCode, getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs,
   isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory,
 } from '../utils/sync-source-tabs';
 import {
@@ -60,8 +63,6 @@ const FLOW_OPTIONS: Array<{
   },
 ];
 
-const JLPT_SOURCE_STATUSES = ['Active', 'Deactive', 'HV Mới', 'Đặt cọc'];
-const KAIWA_SOURCE_STATUSES = ['HV mới', 'HV combo'];
 const ENROLLMENT_STATUS_OPTIONS = [
   'Đang học',
   'Chờ lớp',
@@ -126,12 +127,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   // Dynamic filters
   const [syncYear, setSyncYear] = useState<number>(2026);
   const [selectedMonths, setSelectedMonths] = useState<number[]>(ALL_MONTHS);
-  const [sourceStatuses, setSourceStatuses] = useState<string[]>([
-    'Active',
-    'Deactive',
-    'HV Mới',
-    'Đặt cọc',
-  ]);
+  const [masterFilter, setMasterFilter] = useState(() => readMasterFilter(null, programType));
   const [enrollmentStatuses, setEnrollmentStatuses] = useState<string[]>([
     'Đang học',
     'Chờ lớp',
@@ -190,13 +186,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setSelectedMonths(
         fc?.months && fc.months.length > 0 ? fc.months : ALL_MONTHS
       );
-      setSourceStatuses(
-        fc?.sourceStatuses && fc.sourceStatuses.length > 0
-          ? fc.sourceStatuses
-          : resolvedProgram === 'JLPT'
-          ? JLPT_SOURCE_STATUSES
-          : KAIWA_SOURCE_STATUSES
-      );
+      setMasterFilter(readMasterFilter(fc, resolvedProgram));
       setEnrollmentStatuses(
         fc?.enrollmentStatuses && fc.enrollmentStatuses.length > 0
           ? fc.enrollmentStatuses
@@ -225,7 +215,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setSyncIntervalMinutes(30);
       setSyncYear(2026);
       setSelectedMonths(ALL_MONTHS);
-      setSourceStatuses(JLPT_SOURCE_STATUSES);
+      setMasterFilter(readMasterFilter(null, 'JLPT'));
       setEnrollmentStatuses(['Đang học', 'Chờ lớp', 'Bảo lưu', 'Tạm nghỉ', 'Sắp học']);
       setTargetTeacherCode('');
       setTargetStudentExternalId('');
@@ -238,7 +228,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     selectedCategory: SyncSourceCategory,
     selectedProgram: 'JLPT' | 'KAIWA'
   ) => {
-    const nextProgram = selectedCategory === 'TEACHER_ATTENDANCE' && !isAdmin ? 'KAIWA' : selectedProgram;
+    const nextProgram = !editingConfig && selectedCategory === 'TEACHER_ATTENDANCE' && !isAdmin ? 'KAIWA' : selectedProgram;
     const nextFlow = getSyncFlowTypeForCategory(selectedCategory, nextProgram);
     setCategory(selectedCategory);
     setProgramType(nextProgram);
@@ -247,11 +237,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setSheetName(isNextKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(nextFlow, nextProgram));
       setHeaderRow(isNextKaiwaCare ? 3 : getDefaultHeaderRow(nextFlow, nextProgram));
     }
-    if (!editingConfig) {
-      setSourceStatuses(
-        nextProgram === 'JLPT' ? JLPT_SOURCE_STATUSES : KAIWA_SOURCE_STATUSES
-      );
-    }
+    if (!editingConfig && nextProgram !== programType) setMasterFilter(readMasterFilter(null, nextProgram));
   };
 
   const toggleItemInList = <T,>(list: T[], item: T, setter: (next: T[]) => void) => {
@@ -276,12 +262,13 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     }
   };
 
+  const staffCode = getKaiwaCvhtStaffCode(editingConfig?.code);
   const isSystemMaster = (
     editingConfig?.is_system_default ||
     editingConfig?.code === 'JLPT' ||
     editingConfig?.code === 'KAIWA' ||
     editingConfig?.code === 'JLPT_CARE' ||
-    editingConfig?.code === 'KAIWA_CARE');
+    staffCode);
 
   const urlValid =
     sourceType !== 'GOOGLE_SHEET' || isValidGoogleSheetUrl(spreadsheetUrl);
@@ -289,7 +276,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const isJlptStudentMaster = isStudentMaster && programType === 'JLPT';
   const isKaiwaCare = category === 'CARE' && programType === 'KAIWA';
   const defaultSheetName = isKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(flowType, programType);
-  const effectiveSheetName = isKaiwaCare ? defaultSheetName : sheetName.trim() || defaultSheetName;
+  const effectiveSheetName = isKaiwaCare || staffCode ? defaultSheetName : sheetName.trim() || defaultSheetName;
   const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
     sheetName: effectiveSheetName });
   const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName: effectiveSheetName, settingSheetName, syncYear });
@@ -357,8 +344,12 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
     const filterConfig: SyncFilterConfig = {};
     if (isStudentMaster) {
-      filterConfig.sourceStatuses = sourceStatuses;
-      filterConfig.enrollmentStatuses = enrollmentStatuses;
+      const yearError = masterYearError(masterFilter);
+      if (yearError) {
+        toast.error(yearError);
+        return;
+      }
+      Object.assign(filterConfig, writeMasterFilter(masterFilter));
     } else if (
       flowType === 'CSKH_ATTENDANCE' ||
       (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
@@ -392,10 +383,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         : `Dữ liệu học viên ${programType}`);
 
     const requestedAutoEnabled = supportsAutoSync && sourceType === 'GOOGLE_SHEET' && enabled;
-    const payload: CreateGoogleSheetSyncConfigDTO = {
+    const payload: Omit<CreateGoogleSheetSyncConfigDTO, 'program_type'> = {
       name: resolvedName,
       flow_type: flowType,
-      program_type: programType,
       source_type: sourceType,
       spreadsheet_url:
         sourceType === 'GOOGLE_SHEET' ? spreadsheetUrl.trim() : null,
@@ -438,7 +428,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           payload
         );
       } else {
-        savedConfig = await importsApi.createSheetSyncConfig(payload);
+        savedConfig = await importsApi.createSheetSyncConfig({ ...payload, program_type: programType });
       }
 
       if (sourceType === 'LOCAL_FILE' && selectedFile && savedConfig?.code) {
@@ -466,9 +456,6 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setSaving(false);
     }
   };
-
-  const availableSourceStatuses =
-    programType === 'JLPT' ? JLPT_SOURCE_STATUSES : KAIWA_SOURCE_STATUSES;
 
   return (
     <Modal
@@ -530,10 +517,13 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-text-primary mb-1.5">
-              Chương trình <span className="text-rose-500">*</span>
-            </label>
-            <div className="grid grid-cols-2 gap-2">
+            <p className="block text-xs font-bold text-text-primary mb-1.5">
+              Chương trình {!editingConfig && <span className="text-danger">*</span>}
+            </p>
+            {editingConfig ? <div className="flex h-9 items-center gap-2">
+              <Badge variant="neutral">{editingConfig.program_type === 'JLPT' ? 'JLPT' : 'Kaiwa'}</Badge>
+              {staffCode && <Badge variant="neutral">{staffCode}</Badge>}
+            </div> : <div className="grid grid-cols-2 gap-2">
               {(['JLPT', 'KAIWA'] as const).map((prog) => {
                 const active = programType === prog;
                 return (
@@ -554,7 +544,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   </button>
                 );
               })}
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -744,8 +734,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                     <div className={isJlptStudentMaster ? 'min-w-0' : 'min-w-0 sm:col-span-2'}>
                       <Input
                         label={flowType === 'TEACHER_ATTENDANCE' ? 'Tab lịch dạy' : 'Tab dữ liệu'}
-                        value={isKaiwaCare ? effectiveSheetName : sheetName}
-                        readOnly={isKaiwaCare}
+                        value={isKaiwaCare || staffCode ? effectiveSheetName : sheetName}
+                        readOnly={isKaiwaCare || Boolean(staffCode)}
                         onChange={(e) => setSheetName(e.target.value)}
                         placeholder={defaultSheetName}
                       />
@@ -795,123 +785,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
             </span>
           </div>
 
-          {/* LUỒNG 1: STUDENT_MASTER -> Ẩn hoàn toàn trường Năm */}
-          {isStudentMaster && (
-            <div className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-text-secondary">
-                    Tình trạng nguồn / Active ({programType}):
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSourceStatuses(
-                        sourceStatuses.length === availableSourceStatuses.length
-                          ? []
-                          : [...availableSourceStatuses]
-                      )
-                    }
-                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    {sourceStatuses.length === availableSourceStatuses.length
-                      ? 'Bỏ chọn tất cả'
-                      : 'Chọn tất cả'}
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {availableSourceStatuses.map((st) => {
-                    const checked = sourceStatuses.includes(st);
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() =>
-                          toggleItemInList(sourceStatuses, st, setSourceStatuses)
-                        }
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                          checked
-                            ? 'bg-violet-50 border-violet-300 text-violet-800'
-                            : 'bg-surface border-border text-text-secondary hover:bg-surface-subtle'
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
-                            checked
-                              ? 'bg-violet-600 border-violet-600 text-white'
-                              : 'border-border-strong bg-surface'
-                          }`}
-                        >
-                          {checked && <Check className="w-2.5 h-2.5" />}
-                        </span>
-                        <span>
-                          {st === 'Deactive' ? 'Deactive (gộp cả Deative)' : st}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-semibold text-text-secondary">
-                    Trạng thái học tập cần lọc:
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEnrollmentStatuses(
-                        enrollmentStatuses.length ===
-                          ENROLLMENT_STATUS_OPTIONS.length
-                          ? []
-                          : [...ENROLLMENT_STATUS_OPTIONS]
-                      )
-                    }
-                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    {enrollmentStatuses.length === ENROLLMENT_STATUS_OPTIONS.length
-                      ? 'Bỏ chọn tất cả'
-                      : 'Chọn tất cả trạng thái'}
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {ENROLLMENT_STATUS_OPTIONS.map((st) => {
-                    const checked = enrollmentStatuses.includes(st);
-                    return (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() =>
-                          toggleItemInList(
-                            enrollmentStatuses,
-                            st,
-                            setEnrollmentStatuses
-                          )
-                        }
-                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                          checked
-                            ? 'bg-blue-50 border-blue-300 text-blue-800'
-                            : 'bg-surface border-border text-text-secondary hover:bg-surface-subtle'
-                        }`}
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
-                            checked
-                              ? 'bg-blue-600 border-blue-600 text-white'
-                              : 'border-border-strong bg-surface'
-                          }`}
-                        >
-                          {checked && <Check className="w-2.5 h-2.5" />}
-                        </span>
-                        <span>{st}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+          {isStudentMaster && <StudentMasterFilters program={programType} draft={masterFilter} onChange={setMasterFilter} />}
 
           {/* LUỒNG 2 & 3: CSKH_ATTENDANCE hoặc TEACHER_ATTENDANCE */}
           {(flowType === 'CSKH_ATTENDANCE' ||
