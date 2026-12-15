@@ -1,5 +1,40 @@
 # Project Changelog
 
+## 2026-12-15 — Bố cục bộ lọc điểm danh
+
+- Giữ tìm kiếm, lọc nhanh và bộ lọc nâng cao trên một hàng khi đủ chỗ. Bỏ viết hoa toàn bộ nhãn trường trong hộp sửa lớp.
+
+## 2026-12-15 — Sao chép thông tin học viên
+
+- Bật lại thao tác chọn và sao chép văn bản trong bảng **Học viên của tôi**.
+
+## 2026-12-15 — Gợi ý giáo viên
+
+- Tìm giáo viên theo mã hoặc tên trong hộp sửa lớp. Form học viên dùng chung danh sách gợi ý có cùng chiều rộng với ô nhập.
+
+## 2026-12-15 — Khôi phục lịch đồng bộ cho mọi luồng
+
+- Gỡ giới hạn công tắc theo mã hai nguồn tổng và khôi phục nhánh chạy lịch NKHT từ trước commit `0b493f1`.
+- Hỗ trợ nguồn Excel và Google Sheets theo chu kỳ đã cấu hình. Tiếp tục áp dụng phạm vi dữ liệu và tắt lịch độc lập với phiên đang chạy.
+
+## 2026-12-15 — Chỉnh sửa lớp học và tiêu đề bộ lọc
+
+- Mở rộng hộp chỉnh sửa lớp để hiển thị thông tin lớp và giáo viên cùng lúc. Đặt mã lớp bắt buộc trước tên lớp.
+- Chuẩn hóa tiêu đề khung tìm kiếm và bộ lọc theo kiểu câu.
+
+## 2026-12-15 — Tiêu đề Dashboard
+
+- Đổi tên trang và menu thành Dashboard, bỏ mô tả dưới tiêu đề trang và dùng khung bộ lọc của Học viên.
+
+## 2026-12-13 — Nguồn điểm danh theo danh mục giáo viên
+
+- Tạo nguồn thủ công khi lưu giáo viên đang hoạt động có chương trình dạy. Danh sách Đồng bộ bổ sung các nguồn còn thiếu cho giáo viên hiện có.
+- Dùng lại nguồn theo mã giáo viên và chương trình, giữ kết nối và lịch sử khi đổi mã. Dán link có mã giáo viên cập nhật nguồn tương ứng.
+
+## 2026-12-13 — Báo cáo học tập Kaiwa
+
+- Sửa bản xem trước báo cập nhật khi nội dung báo cáo giống nhau và chỉ khác thứ tự trường JSON.
+
 ## 2026-12-12 — Đồng bộ Kaiwa theo CVHT
 
 - Thêm nguồn chăm sóc và điểm danh Kaiwa riêng cho CVHT2 và CVHT3. Hai nguồn Kaiwa đã có chuyển thành nguồn CVHT1 với kết nối và lịch sử đã lưu.

@@ -90,7 +90,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       title: 'TỔNG QUAN',
       items: [
         {
-          name: 'Dashboard thống kê',
+          name: 'Dashboard',
           path: '/dashboard',
           icon: <Home className="w-5 h-5 shrink-0" />,
           allowedRoles: ['ADMIN', 'MANAGE', 'CS'],

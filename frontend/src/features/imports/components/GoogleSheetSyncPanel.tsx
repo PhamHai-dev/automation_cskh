@@ -21,7 +21,7 @@ import { PageHeader } from '../../../components/common/PageHeader';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
 import { useToast } from '../../../components/ui/Toast';
-import { isValidGoogleSheetUrl, SyncConfigModal } from './SyncConfigModal';
+import { SyncConfigModal } from './SyncConfigModal';
 import { BulkPasteLinksModal } from './BulkPasteLinksModal';
 import {
   CalendarCheck,
@@ -78,10 +78,10 @@ const getConfiguredSourceTabs = (cfg: GoogleSheetSyncConfig, flowType = resolveF
     syncYear: cfg.sync_year,
   });
 
-const canAutoSync = (cfg: GoogleSheetSyncConfig) =>
-  (cfg.source_type || (cfg.spreadsheet_url?.trim() ? 'GOOGLE_SHEET' : 'LOCAL_FILE')) === 'GOOGLE_SHEET' &&
-  isValidGoogleSheetUrl(cfg.spreadsheet_url || '') &&
-  isAutomaticSyncSource({ code: cfg.code, flowType: resolveFlowType(cfg), programType: cfg.program_type, sheetName: cfg.sheet_name });
+const canAutoSync = (cfg: GoogleSheetSyncConfig) => isAutomaticSyncSource({
+  sourceType: cfg.source_type || (cfg.spreadsheet_url?.trim() ? 'GOOGLE_SHEET' : 'LOCAL_FILE'),
+  sheetName: cfg.sheet_name, spreadsheetUrl: cfg.spreadsheet_url, localFilePath: cfg.local_file_path,
+});
 
 const isSystemMasterConfig = (cfg: GoogleSheetSyncConfig): boolean => {
   return Boolean(
@@ -431,7 +431,8 @@ export const GoogleSheetSyncPanel: React.FC = () => {
   }, [filteredConfigs, page, pageSize]);
 
   const handleToggleAutoOnRow = async (cfg: GoogleSheetSyncConfig) => {
-    if (!canManageSync || !canAutoSync(cfg) || togglingCodes.has(cfg.code)) return;
+    if (!canManageSync || (resolveFlowType(cfg) === 'JLPT_LEARNING_LOG' && !isAdmin) ||
+      (!cfg.enabled && !canAutoSync(cfg)) || togglingCodes.has(cfg.code)) return;
 
     const nextEnabled = !cfg.enabled;
     try {
@@ -467,43 +468,12 @@ export const GoogleSheetSyncPanel: React.FC = () => {
     const code = uploadingRowCode;
     if (!file || !code) return;
 
-    const nativePath = (file as any).path as string | undefined;
-    const fallbackPath = nativePath || `docs/data/import_data/${file.name}`;
-
     try {
       const res = await importsApi.uploadSheetSyncLocalFile(code, file);
-      const resolvedPath = res?.local_file_path || fallbackPath;
-      setConfigs((prev) =>
-        prev.map((c) =>
-          c.code === code
-            ? {
-                ...c,
-                source_type: 'LOCAL_FILE',
-                local_file_path: resolvedPath,
-                enabled: false,
-              }
-            : c
-        )
-      );
+      setConfigs(prev => prev.map(c => c.code === code ? { ...c, ...res.config } : c));
       toast.success(`Đã tải file mới "${file.name}" cho nguồn ${code}`);
     } catch (error: any) {
-      if (getKaiwaCvhtStaffCode(code)) {
-        toast.error(error.response?.data?.error?.message || `Không thể tải file "${file.name}" cho nguồn này`);
-        return;
-      }
-      setConfigs((prev) =>
-        prev.map((c) =>
-          c.code === code
-            ? {
-                ...c,
-                source_type: 'LOCAL_FILE',
-                local_file_path: fallbackPath,
-                enabled: false,
-              }
-            : c
-        )
-      );
-      toast.success(`Đã cập nhật file "${file.name}" cho nguồn ${code}`);
+      toast.error(error.response?.data?.error?.message || `Không thể tải file "${file.name}" cho nguồn này`);
     } finally {
       setUploadingRowCode(null);
     }
@@ -919,17 +889,18 @@ export const GoogleSheetSyncPanel: React.FC = () => {
                             </div></td>
                             <td data-align="left" data-wrap="normal">{renderFilterSummaryCell(cfg)}</td>
                             <td data-align="center" data-wrap="nowrap" className="data-auto-cell">
-                            {canAutoSync(cfg) ? <button
+                            {canAutoSync(cfg) || cfg.enabled ? <button
                               type="button"
                               role="switch"
                               aria-label={`Tự động: ${cfg.name}`}
                               aria-checked={cfg.enabled}
-                              disabled={!canManageSync || togglingCodes.has(cfg.code)}
+                              disabled={!canManageSync || (flowType === 'JLPT_LEARNING_LOG' && !isAdmin) ||
+                                (!cfg.enabled && cfg.last_status === 'SYNCING') || togglingCodes.has(cfg.code)}
                               title={!canManageSync ? 'Chỉ ADMIN và MANAGE được đổi lịch tự động'
                                 : `${cfg.enabled ? 'Đang bật' : 'Đang tắt'} · Mỗi ${cfg.sync_interval_minutes || 30} phút`}
                               onClick={() => handleToggleAutoOnRow(cfg)}
                               className={`data-auto-switch ${cfg.enabled ? 'is-on' : ''}`}
-                            ><span /></button> : <span className="text-xs text-text-secondary">Thủ công</span>}
+                            ><span /></button> : <span className="text-xs text-text-secondary">Chưa gắn nguồn</span>}
                           </td>
                             <td data-align="left" data-wrap="normal">
                             <div className="flex flex-col items-start gap-1">
@@ -1265,10 +1236,7 @@ export const GoogleSheetSyncPanel: React.FC = () => {
         onClose={() => setBulkPasteModalOpen(false)}
         isAdmin={isAdmin}
         existingConfigs={configs}
-        onSavedBulk={(newConfigs) => {
-          const savedIds = new Set(newConfigs.map(config => config.id));
-          setConfigs(prev => [...newConfigs, ...prev.filter(config => !savedIds.has(config.id))]);
-        }}
+        onSavedBulk={() => { void fetchConfigs(); }}
       />
     </div>
   );

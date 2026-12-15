@@ -1,4 +1,4 @@
-jest.mock('../../../prisma/client', () => ({ prisma: { user: { findUnique: jest.fn(), findFirst: jest.fn() }, googleSheetSyncConfig: { updateMany: jest.fn(), update: jest.fn() }, googleSheetSyncRun: { create: jest.fn(), update: jest.fn() } } }));
+jest.mock('../../../prisma/client', () => ({ prisma: { appSetting: { findUnique: jest.fn() }, user: { findUnique: jest.fn(), findFirst: jest.fn() }, teacher: { findUnique: jest.fn() }, googleSheetSyncConfig: { updateMany: jest.fn(), update: jest.fn() }, googleSheetSyncRun: { create: jest.fn(), update: jest.fn() } } }));
 jest.mock('../jlpt-workbook.service', () => ({ JlptWorkbookService: jest.fn() }));
 import ExcelJS from 'exceljs';
 import { SheetSyncService } from '../sheet-sync.service';
@@ -44,14 +44,35 @@ describe('Legacy NKHT dispatcher safety', () => {
     await expect(service.syncConfigByCode('NKHT', { actorId: 1, triggerType: 'MANUAL' })).rejects.toMatchObject({ status: 409 });
     expect(db.googleSheetSyncRun.create).not.toHaveBeenCalled();
   });
-  it('blocks scheduled NKHT even if an older configuration still has enabled=true', async () => {
+  it('requires a saved scheduler actor for a non-master source', async () => {
     const service = new SheetSyncService() as any;
-    service.findConfigByIdOrCode = jest.fn().mockResolvedValue({ ...config, enabled: true, source_type: 'GOOGLE_SHEET',
+    service.findConfigByIdOrCode = jest.fn().mockResolvedValue({ ...config, sheet_name: 'NKHT N4', enabled: true, source_type: 'GOOGLE_SHEET',
       spreadsheet_url: 'https://docs.google.com/spreadsheets/d/nkht-fixture/edit' });
     service.getSourceTypeMap = jest.fn().mockResolvedValue({});
     service.loadWorkbookBuffer = jest.fn();
-    await expect(service.syncConfigByCode('NKHT', { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 409 });
+    db.appSetting.findUnique.mockResolvedValue(null);
+    await expect(service.syncConfigByCode('NKHT', { triggerType: 'AUTO' })).rejects.toMatchObject({ status: 403 });
     expect(service.loadWorkbookBuffer).not.toHaveBeenCalled();
+  });
+  it('runs scheduled NKHT with its saved admin and sends ambiguous marks for review', async () => {
+    const service = new SheetSyncService() as any;
+    service.findConfigByIdOrCode = jest.fn().mockResolvedValue({ ...config, sheet_name: 'NKHT N4', sync_year: 2026,
+      enabled: true, source_type: 'GOOGLE_SHEET', spreadsheet_url: 'https://docs.google.com/spreadsheets/d/nkht-fixture/edit' });
+    service.getSourceTypeMap = jest.fn().mockResolvedValue({});
+    service.loadWorkbookBuffer = jest.fn().mockResolvedValue({ buffer: Buffer.from('fixture') });
+    db.appSetting.findUnique.mockResolvedValue({ value: 1 });
+    const previewLegacySync = jest.fn().mockResolvedValue({ ...data, items: [
+      { itemKey: 'pending', action: 'CONFLICT', defaultSelected: true, _payload: { pending: true } },
+      { itemKey: 'unchanged', action: 'UNCHANGED', defaultSelected: false },
+    ] });
+    const applyLegacySync = jest.fn().mockResolvedValue({ updatedFields: 0, taskCount: 1, unchangedCount: 1 });
+    require('../jlpt-workbook.service').JlptWorkbookService.mockImplementation(() => ({ previewLegacySync, applyLegacySync }));
+    await expect(service.syncConfigByCode('NKHT', { triggerType: 'AUTO' }))
+      .resolves.toMatchObject({ triggerType: 'AUTO', conflictCount: 1, updatedCount: 0 });
+    expect(applyLegacySync).toHaveBeenCalledWith(expect.anything(), ['pending'], 1, 99, expect.anything());
+    expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ enabled: true }),
+    }));
   });
   it('rejects obsolete teacher JLPT inference but not Kaiwa', () => {
     const service = new SheetSyncService() as any;
@@ -162,7 +183,7 @@ test('sets up six manual Kaiwa CVHT sources and keeps the previous CVHT1 connect
   expect(db.googleSheetSyncConfig.update).toHaveBeenCalledTimes(1);
   expect(db.googleSheetSyncConfig.update).toHaveBeenCalledWith({
     where: { id: config.id },
-    data: { name: 'Nội dung chăm sóc Kaiwa-CVHT1', default_cs_id: 11, cvht_mapping: { CVHT01: 11 }, enabled: false },
+    data: { name: 'Nội dung chăm sóc Kaiwa-CVHT1', default_cs_id: 11, cvht_mapping: { CVHT01: 11 } },
   });
   for (const index of [1, 2, 3]) {
     const suffix = index === 1 ? '' : `_CVHT0${index}`;
@@ -183,6 +204,7 @@ test('existing JLPT teacher sources are upgraded in place and preview with the f
   const teacher = { id: 505, code: 'JLPT_TEACHER_ATTENDANCE', name: 'GV505', program_type: 'JLPT',
     flow_type: 'TEACHER_ATTENDANCE', local_file_path: 'teacher.xlsx', source_type: 'LOCAL_FILE',
     target_teacher_code: 'GV505', sync_year: 2026, last_status: 'IDLE' };
+  db.teacher.findUnique.mockResolvedValue({ id: 1, code: 'GV505', name: 'GV505', active: true, teaching_program: 'JLPT' });
   service.ensureSchema = jest.fn().mockResolvedValue(undefined);
   service.buildDefaultCvhtMapping = jest.fn().mockResolvedValue({ mapping: {}, defaultCsId: 1 });
   service.doesLocalFileExist = jest.fn().mockReturnValue(true);
@@ -208,7 +230,7 @@ test('existing JLPT teacher sources are upgraded in place and preview with the f
   const result = await service.previewConfig(teacher.code, { actorId: 1 });
   expect(db.googleSheetSyncConfig.updateMany).toHaveBeenCalledWith(expect.objectContaining({
     where: expect.objectContaining({ id: { in: [505] }, flow_type: 'TEACHER_ATTENDANCE' }),
-    data: { flow_type: 'JLPT_LEARNING_LOG', enabled: false },
+    data: { flow_type: 'JLPT_LEARNING_LOG' },
   }));
   expect(service.loadWorkbookBuffer).toHaveBeenCalledWith(expect.objectContaining({ id: 505, local_file_path: 'teacher.xlsx' }));
   expect(previewLegacySync).toHaveBeenCalledWith(buffer, 2026, expect.objectContaining({ targetTeacherCode: 'GV505' }));

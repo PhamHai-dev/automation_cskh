@@ -62,6 +62,9 @@ test('class filter selects one program and provides no removable program chip', 
     const programSelect = html.match(/<select[^>]*aria-label="Ngữ cảnh chương trình"[^]*?<\/select>/)[0];
     assert.equal((programSelect.match(/<option/g) || []).length, 2);
     assert.ok(programSelect.includes(`value="${programFilter}" selected=""`));
+    assert.match(html, /attendance-filter-panel/);
+    assert.ok(html.indexOf('aria-label="Tìm kiếm học viên"') < html.indexOf('aria-label="Ngữ cảnh chương trình"'));
+    assert.ok(html.indexOf('aria-label="Lọc theo mô hình"') < html.indexOf('attendance-filter-advanced'));
     assert.doesNotMatch(html, /id="remove-filter-program"/);
     assert.match(html.match(/<button[^>]*id="learning-clear-filters"[^>]*>/)[0], /disabled=""/);
   }
@@ -70,7 +73,7 @@ test('class filter selects one program and provides no removable program chip', 
 test('learning filter always renders active row with disabled empty reset and one title', () => {
   const html = renderToStaticMarkup(React.createElement(FilterBar, { variant: 'learning', onClear() {}, viewControls: React.createElement('span', null, 'Table tools') }, React.createElement('input', { id: 'search' })));
   assert.equal((html.match(/<h2/g) || []).length, 1);
-  assert.match(html, /Tìm kiếm &amp; Bộ lọc/);
+  assert.match(html, /Tìm kiếm &amp; bộ lọc/);
   assert.match(html, /data-filter-row="active"/);
   assert.match(html, /Chưa áp dụng bộ lọc/);
   assert.match(html.match(/<button[^>]*id="learning-clear-filters"[^>]*>/)[0], /disabled=""/);
@@ -120,6 +123,7 @@ test('card filters keep their local default header and can hide it for campaigns
   const withHeader = renderToStaticMarkup(React.createElement(FilterBar, null, 'Campaign controls'));
   const withoutHeader = renderToStaticMarkup(React.createElement(FilterBar, { showHeader: false }, 'Campaign controls'));
   assert.match(withHeader, /<span>Bộ lọc dữ liệu<\/span>/);
+  assert.doesNotMatch(withHeader, /uppercase/);
   assert.match(withHeader, /\bpt-3\b/);
   assert.match(withoutHeader, /rounded-2xl/);
   assert.match(withoutHeader, /Campaign controls/);

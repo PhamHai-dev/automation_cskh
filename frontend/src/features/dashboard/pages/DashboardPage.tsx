@@ -142,7 +142,7 @@ const DashboardPage: React.FC = () => {
     setSearchParams(next);
   };
 
-  const activeFiltersCount = Object.values(filters).filter(Boolean).length;
+  const { date_from: fromDate, date_to: toDate } = filters;
   const canSeeLeaderboard = !!user?.roles?.some((r) => r === 'ADMIN' || r === 'MANAGE');
 
   const applyPreset = (key: string) => setFilters({ ...filters, ...presetRange(key) });
@@ -162,8 +162,7 @@ const DashboardPage: React.FC = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Báo cáo & Thống kê CSKH"
-        description="Phân tích dữ liệu chăm sóc, chuyên cần và hiệu suất đội CS theo thời gian thực"
+        title="Dashboard"
         actions={
           activeTab !== 'jlpt_attendance' ? (
             <Button variant="outline" size="sm" onClick={loadTab} isLoading={loading} leftIcon={<RefreshCw className="w-3.5 h-3.5" />}>
@@ -176,19 +175,23 @@ const DashboardPage: React.FC = () => {
       {/* Filter bar + quick presets (ẩn khi đang ở tab Chuyên cần HV JLPT vì tab đó có bộ lọc riêng theo Lớp/Khóa/Cảnh báo) */}
       {activeTab !== 'jlpt_attendance' && (
         <FilterBar
-          title="Bộ lọc dữ liệu"
-          activeCount={activeFiltersCount}
+          variant="learning"
+          hasActiveFilters={Boolean(filters.status || filters.cs_id)}
+          chips={fromDate || toDate ? [{
+            id: 'date',
+            label: 'Ngày',
+            value: fromDate === toDate ? fromDate : `${fromDate || '…'} → ${toDate || '…'}`,
+            onRemove: () => applyPreset('all'),
+          }] : []}
           onClear={() => setFilters({})}
-          gridClassName="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end"
         >
-          <div className="sm:col-span-2 md:col-span-2">
-            <label className="block text-[11px] font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
-              Khoảng thời gian
-            </label>
-            <div className="flex flex-wrap gap-1.5">
+          <div role="presentation" className="flex w-full flex-wrap items-center justify-between gap-3">
+            <div role="group" aria-label="Khoảng thời gian" className="flex flex-wrap gap-1.5">
               {PRESETS.map((p) => (
                 <button
+                  type="button"
                   key={p.key}
+                  aria-pressed={currentPreset === p.key}
                   onClick={() => applyPreset(p.key)}
                   className={`px-3 h-9 text-xs font-semibold rounded-xl border transition ${
                     currentPreset === p.key
@@ -200,17 +203,17 @@ const DashboardPage: React.FC = () => {
                 </button>
               ))}
             </div>
+            <BoundedFilterField
+              label="Ngày"
+              inlineLabel
+              from={fromDate || ''}
+              to={toDate || ''}
+              className="learning-filter-date max-w-full"
+              onChange={(from, to) => setFilters(previous => ({
+                ...previous, date_from: from || undefined, date_to: to || undefined,
+              }))}
+            />
           </div>
-
-          <BoundedFilterField
-            label="Ngày"
-            from={filters.date_from || ''}
-            to={filters.date_to || ''}
-            className="sm:col-span-2"
-            onChange={(from, to) => setFilters(previous => ({
-              ...previous, date_from: from || undefined, date_to: to || undefined,
-            }))}
-          />
         </FilterBar>
       )}
 

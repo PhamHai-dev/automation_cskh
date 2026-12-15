@@ -11,10 +11,13 @@ jest.mock('../../../prisma/client', () => ({
       create: jest.fn(),
       delete: jest.fn(),
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
       update: jest.fn(),
     },
     classSession: { findFirst: jest.fn() },
-    googleSheetSyncConfig: { findFirst: jest.fn() },
+    googleSheetSyncConfig: {
+      findFirst: jest.fn(), findMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn(), deleteMany: jest.fn(),
+    },
     auditLog: { create: jest.fn() },
   },
 }));
@@ -40,8 +43,14 @@ const teachingFields = {
 } as const;
 
 describe('Teacher teaching profile fields', () => {
+  beforeEach(() => {
+    jest.mocked(prisma.$transaction).mockImplementation(async callback => callback(prisma));
+    jest.mocked(prisma.googleSheetSyncConfig.findMany).mockResolvedValue([]);
+    jest.mocked(prisma.googleSheetSyncConfig.createMany).mockResolvedValue({ count: 2 });
+  });
+
   it('validates, trims and persists the fields when creating a profile', async () => {
-    const record = { id: 3, name: 'Test Teacher', ...teachingFields };
+    const record = { id: 3, name: 'Test Teacher', code: 'GV3', active: true, ...teachingFields };
     jest.mocked(prisma.teacher.create).mockResolvedValueOnce(record as never);
 
     const res = await request(app).post('/teachers').set('x-test-role', 'ADMIN').send({
@@ -55,11 +64,22 @@ describe('Teacher teaching profile fields', () => {
     expect(prisma.teacher.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ code: 'GV3', teacher_type: 'OTHER', ...teachingFields }),
     }));
+    expect(prisma.googleSheetSyncConfig.createMany).toHaveBeenCalledWith({
+      skipDuplicates: true,
+      data: [
+        expect.objectContaining({ code: 'TEACHER_ATTENDANCE_KAIWA_3', target_teacher_code: 'GV3', flow_type: 'TEACHER_ATTENDANCE', enabled: false }),
+        expect.objectContaining({ code: 'TEACHER_ATTENDANCE_JLPT_3', target_teacher_code: 'GV3', flow_type: 'JLPT_LEARNING_LOG', enabled: false }),
+      ],
+    });
   });
 
   it('allows clearing both fields and keeps omitted fields out of an update', async () => {
-    const record = { id: 3, name: 'Test Teacher', ...teachingFields };
+    const record = { id: 3, name: 'Test Teacher', code: 'GV3', active: true, ...teachingFields };
     jest.mocked(prisma.teacher.findUnique).mockResolvedValue(record as never);
+    jest.mocked(prisma.teacher.findUniqueOrThrow).mockResolvedValue(record as never);
+    jest.mocked(prisma.teacher.update)
+      .mockResolvedValueOnce({ ...record, teaching_program: null } as never)
+      .mockResolvedValueOnce({ ...record, active: false } as never);
 
     await request(app).patch('/teachers/3').set('x-test-role', 'MANAGE')
       .send({ teaching_program: null, teaching_level: '  ' }).expect(200);
@@ -72,6 +92,7 @@ describe('Teacher teaching profile fields', () => {
     expect(prisma.teacher.update).toHaveBeenNthCalledWith(2, expect.objectContaining({
       data: { active: false },
     }));
+    expect(prisma.googleSheetSyncConfig.createMany).not.toHaveBeenCalled();
   });
 
   it.each([{ teaching_program: 'OTHER' }, { teaching_level: 'x'.repeat(192) }])(

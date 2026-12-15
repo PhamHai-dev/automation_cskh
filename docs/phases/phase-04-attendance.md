@@ -115,6 +115,7 @@
 ## Shared learning filters và permission audit — 2026-11-25
 
 - [x] Dùng một `FilterBar` ba hàng cho Học viên, Báo cáo học tập/JLPT, Học viên của tôi và Lớp học/Điểm danh; toolbar trước tên cột chuyển vào hàng 2, hàng 3 luôn hiển thị.
+- [x] Cho phép chọn và sao chép văn bản trong bảng Học viên của tôi.
 - [x] Checkbox lịch/ca và ngày có buổi học có nhãn; pure TEACHER không thấy teacher name/code filter; CVHT options lấy từ metadata/data đã scope, không thêm mã mẫu.
 - [x] Sửa scope lớp multi-role theo union; thêm 5 unit tests DB-independent cho ADMIN, CS/MANAGE, TEACHER, union và empty scope.
 - [x] 39 frontend regression tests, backend typecheck, frontend build và diff check đạt.
@@ -157,7 +158,10 @@
 
 ## Thao tác chỉnh sửa lớp — 2026-12-07
 
-- [x] Bỏ nút Phân công GV khỏi các dòng và thanh thao tác của bảng. ADMIN/MANAGE quản lý giáo viên từ tab Giáo viên trong hộp Chỉnh sửa lớp theo quyền hiện có.
+- [x] ADMIN/MANAGE quản lý giáo viên trong hộp Chỉnh sửa lớp theo quyền hiện có. Hộp thoại hiển thị Thông tin lớp và Giáo viên thành hai cột trên desktop, xếp dọc trên màn hình hẹp.
+- [x] Form đặt Mã lớp học trước Tên lớp học, yêu cầu mã có nội dung trước khi lưu và giữ gợi ý mã lớp.
+- [x] Nhãn trường trong hộp sửa lớp viết theo kiểu câu. Hàng tìm kiếm ở Điểm danh & Lớp học co giãn để các ô lọc nhanh và nút Bộ lọc nâng cao nằm cùng hàng khi đủ chỗ.
+- [x] Phân công giáo viên có hai ô lọc theo mã và tên. Chọn một kết quả điền cả hai ô và lấy đúng ID giáo viên.
 
 ## Trạng thái và khoảng lọc — 2026-12-12
 

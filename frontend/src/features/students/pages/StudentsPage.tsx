@@ -8,6 +8,7 @@ import { studentsApi, StudentsListMeta } from '../api/students.api';
 import { careApi } from '../../care/api/care.api';
 import { Student, CreateStudentDTO, ProgramMetadata } from '../types/students.types';
 import { teachersApi } from '../../teachers/api/teachers.api';
+import { TeacherLookupInput } from '../../teachers/components/TeacherLookupInput';
 import { Teacher } from '../../teachers/types/teachers.types';
 import {
   cleanClassIdentifier,
@@ -814,13 +815,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     });
   };
 
-  const { data: teachersList = [] } = useQuery<Teacher[]>({
-    queryKey: ['teachers', 'list', { page: 1, pageSize: 100 }],
-    // The teachers endpoint is server-paginated by default; request a bounded
-    // page explicitly instead of relying on the old unpaginated response.
-    queryFn: (signal) => teachersApi.list({ page: 1, pageSize: 100 }, signal),
+  const { data: teachersList = [], isLoading: loadingTeachers } = useQuery<Teacher[]>({
+    queryKey: ['teachers', 'lookup'],
+    queryFn: (signal) => teachersApi.listForLookup(undefined, signal),
     staleTime: 5 * 60 * 1000,
     keepPreviousData: true,
+    enabled: isModalOpen && formModalTab === 'class',
   });
 
   const fetchStudents = async () => {
@@ -2687,7 +2687,6 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
       </>}
         variant="learning"
-        title="Tìm kiếm & Bộ lọc"
         activeCount={activeFiltersCount}
         chips={studentFilterChips}
         resultSummary={`${totalStudents.toLocaleString('vi-VN')} học viên`}
@@ -3857,62 +3856,31 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                       onChange={(e) => setFormData({ ...formData, class_name: e.target.value })}
                     />
                   </div>
-                  <div>
-                    <label className="block font-medium text-text-secondary mb-1">
-                      Mã giáo viên
-                    </label>
-                    <Input
-                      list="teacher-codes-datalist"
-                      placeholder="Ví dụ: GV01, GV_TANAKA"
-                      value={formData.teacher_code || ''}
-                      onChange={(e) => {
-                        const codeVal = e.target.value;
-                        const matched = teachersList.find(
-                          (t) => t.code?.toLowerCase() === codeVal.trim().toLowerCase()
+                  {(['code', 'name'] as const).map((by) => (
+                    <TeacherLookupInput
+                      key={by}
+                      by={by}
+                      value={formData[`teacher_${by}`] || ''}
+                      teachers={teachersList}
+                      loading={loadingTeachers}
+                      onChange={(value) => {
+                        const matches = teachersList.filter(
+                          (teacher) => teacher[by].toLowerCase() === value.trim().toLowerCase()
                         );
+                        const teacher = matches.length === 1 ? matches[0] : undefined;
                         setFormData((prev) => ({
                           ...prev,
-                          teacher_code: codeVal,
-                          ...(matched ? { teacher_name: matched.name } : {}),
+                          ...(teacher && { teacher_code: teacher.code, teacher_name: teacher.name }),
+                          [`teacher_${by}`]: value,
                         }));
                       }}
+                      onSelect={(teacher) => setFormData((prev) => ({
+                        ...prev,
+                        teacher_code: teacher.code,
+                        teacher_name: teacher.name,
+                      }))}
                     />
-                    <datalist id="teacher-codes-datalist">
-                      {teachersList.map((t) => (
-                        <option key={t.id} value={t.code}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </datalist>
-                  </div>
-                  <div>
-                    <label className="block font-medium text-text-secondary mb-1">
-                      Giáo viên phụ trách
-                    </label>
-                    <Input
-                      list="teacher-names-datalist"
-                      placeholder="Ví dụ: Sensei Tanaka Kenji"
-                      value={formData.teacher_name || ''}
-                      onChange={(e) => {
-                        const nameVal = e.target.value;
-                        const matched = teachersList.find(
-                          (t) => t.name?.toLowerCase() === nameVal.trim().toLowerCase()
-                        );
-                        setFormData((prev) => ({
-                          ...prev,
-                          teacher_name: nameVal,
-                          ...(matched ? { teacher_code: matched.code } : {}),
-                        }));
-                      }}
-                    />
-                    <datalist id="teacher-names-datalist">
-                      {teachersList.map((t) => (
-                        <option key={t.id} value={t.name}>
-                          {t.code ? `[${t.code}]` : ''}
-                        </option>
-                      ))}
-                    </datalist>
-                  </div>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">

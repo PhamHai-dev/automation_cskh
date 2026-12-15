@@ -16,8 +16,8 @@ interface RouteMap {
 
 const ROUTE_MAP: RouteMap[] = [
   // ── Tổng quan ────────────────────────────────────────────────────────────
-  { prefix: '/', group: 'Tổng quan', page: 'Dashboard thống kê' },
-  { prefix: '/dashboard', group: 'Tổng quan', page: 'Dashboard thống kê' },
+  { prefix: '/', group: 'Tổng quan', page: 'Dashboard' },
+  { prefix: '/dashboard', group: 'Tổng quan', page: 'Dashboard' },
 
   // ── Chăm sóc khách hàng ────────────────────────────────────────────────────
   { prefix: '/students/jlpt-attendance-report', group: 'Chăm sóc khách hàng', page: 'Chuyên cần HV (JLPT)' },

@@ -33,6 +33,17 @@ export const teachersApi = {
     return normalizePaginatedResponse<Teacher>(res.data, params);
   },
 
+  listForLookup: async (active: boolean | undefined, signal?: AbortSignal): Promise<Teacher[]> => {
+    const pageSize = 100;
+    const firstPage = await teachersApi.listPaginated({ active, page: 1, pageSize }, signal);
+    const teachers = [...firstPage.data];
+    for (let page = 2; page <= firstPage.meta.totalPages; page += 1) {
+      const result = await teachersApi.listPaginated({ active, page, pageSize }, signal);
+      teachers.push(...result.data);
+    }
+    return teachers;
+  },
+
   get: async (id: number, signal?: AbortSignal): Promise<Teacher> => {
     const res = await apiClient.get(`/teachers/${id}`, { signal });
     return res.data.data;

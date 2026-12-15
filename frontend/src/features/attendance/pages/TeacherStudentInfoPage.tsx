@@ -401,7 +401,6 @@ export const TeacherStudentInfoPage: React.FC = () => {
             </div>
           </>}
         variant="learning"
-        title="Tìm kiếm & Bộ lọc"
         activeCount={activeFiltersCount}
         chips={activeFilterChips}
         onClear={resetFilters}
@@ -516,7 +515,7 @@ export const TeacherStudentInfoPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="w-full overflow-x-auto select-none">
+            <div className="w-full overflow-x-auto select-text">
               <table data-table="native" className="w-full text-xs text-left border-collapse">
                 <thead>
                   <tr className="bg-surface-muted/90 text-text-secondary border-b border-border/80 text-[11px] font-bold">

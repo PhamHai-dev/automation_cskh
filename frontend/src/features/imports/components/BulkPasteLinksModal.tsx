@@ -10,7 +10,7 @@ import {
   GoogleSheetSyncConfig,
   SyncFlowType,
 } from '../types/imports.types';
-import { isValidGoogleSheetUrl } from './SyncConfigModal';
+import { isValidGoogleSheetUrl } from '../utils/sync-source-tabs';
 import {
   AlertTriangle,
   CheckCircle2,

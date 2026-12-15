@@ -950,7 +950,6 @@ export const JlptAttendanceReportTabPanel: React.FC = () => {
           </div>
         </>}
         variant="learning"
-        title="Tìm kiếm & Bộ lọc"
         chips={reportChips}
         activeCount={activeFiltersCount}
         onClear={handleResetFilters}

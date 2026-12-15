@@ -233,81 +233,81 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
   }, [filters, onChange, programFilter]);
 
   return (
-    <FilterBar variant="learning" chips={[...activeChips, ...contextChips]} onClear={onReset}
-      resultSummary={typeof resultCount === 'number' ? `${resultCount.toLocaleString('vi-VN')} kết quả` : undefined}
-      viewControls={contextControls}>
-      {/* TẦNG 1: TÌM KIẾM & ĐIỀU KIỆN LỌC */}
-        {/* Search input: ID, Name, Phone, Email */}
-        <div className="learning-filter-search relative">
-          <input
-            type="text"
-            placeholder="Mã HV, họ tên, SĐT, email..."
-            value={filters.searchQuery}
-            onChange={(e) => setField('searchQuery', e.target.value)}
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface pl-9 pr-3 text-xs font-semibold text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
-            aria-label="Tìm kiếm học viên"
-          />
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
-        </div>
+    <>
+      <FilterBar variant="learning" className="attendance-filter-panel" chips={[...activeChips, ...contextChips]} onClear={onReset}
+        resultSummary={typeof resultCount === 'number' ? `${resultCount.toLocaleString('vi-VN')} kết quả` : undefined}
+        viewControls={contextControls}>
+        {/* TẦNG 1: TÌM KIẾM & ĐIỀU KIỆN LỌC */}
+          <div className="learning-filter-search relative">
+            <input
+              type="text"
+              placeholder="Mã HV, họ tên, SĐT, email..."
+              value={filters.searchQuery}
+              onChange={(e) => setField('searchQuery', e.target.value)}
+              className="h-9 w-full rounded-xl border border-border/80 bg-surface pl-9 pr-3 text-xs font-semibold text-text-primary outline-none transition placeholder:text-text-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
+              aria-label="Tìm kiếm học viên"
+            />
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-text-muted" aria-hidden="true" />
+          </div>
 
-        {/* Ngữ cảnh chương trình đứng ngay sau tìm kiếm. */}
-        <div className="min-w-[132px] shrink-0">
-          <select
-            value={programFilter}
-            onChange={(event) => onProgramChange(event.target.value as ProgramFilter)}
-            aria-label="Ngữ cảnh chương trình"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="KAIWA">Kaiwa</option>
-            <option value="JLPT">JLPT</option>
-          </select>
-        </div>
+          {/* Ngữ cảnh chương trình đứng ngay sau tìm kiếm. */}
+          <div>
+            <select
+              value={programFilter}
+              onChange={(event) => onProgramChange(event.target.value as ProgramFilter)}
+              aria-label="Ngữ cảnh chương trình"
+              className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-bold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="KAIWA">Kaiwa</option>
+              <option value="JLPT">JLPT</option>
+            </select>
+          </div>
 
 
-        {/* Tìm kiếm / Lọc Gói học */}
-        <div className="min-w-[138px] flex-initial">
-          <select
-            value={filters.packageName}
-            onChange={(e) => setField('packageName', e.target.value)}
-            aria-label="Lọc theo Gói học"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="">Tất cả Gói học</option>
-            {packagesList.map((pkg) => (
-              <option key={pkg} value={pkg}>
-                {pkg}
-              </option>
-            ))}
-          </select>
-        </div>
+          {/* Tìm kiếm / Lọc Gói học */}
+          <div>
+            <select
+              value={filters.packageName}
+              onChange={(e) => setField('packageName', e.target.value)}
+              aria-label="Lọc theo gói học"
+              className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">Tất cả gói học</option>
+              {packagesList.map((pkg) => (
+                <option key={pkg} value={pkg}>
+                  {pkg}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        {/* Lọc Trạng thái ghi danh */}
-        <div className="min-w-[128px] flex-initial">
-          <select
-            value={filters.statusFilter}
-            onChange={(e) => setField('statusFilter', e.target.value)}
-            aria-label="Lọc theo trạng thái"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="">Tất cả trạng thái</option>
-            {getLearningStatusOptions(programFilter).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
+          {/* Lọc Trạng thái ghi danh */}
+          <div>
+            <select
+              value={filters.statusFilter}
+              onChange={(e) => setField('statusFilter', e.target.value)}
+              aria-label="Lọc theo trạng thái"
+              className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">Tất cả trạng thái</option>
+              {getLearningStatusOptions(programFilter).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </div>
 
-        {/* Lọc Mô hình lớp */}
-        <div className="min-w-[115px] flex-initial">
-          <select
-            value={filters.modelFilter}
-            onChange={(e) => setField('modelFilter', e.target.value)}
-            aria-label="Lọc theo mô hình"
-            className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
-          >
-            <option value="">Tất cả mô hình</option>
-            <option value="1:1">Mô hình 1:1</option>
-            <option value="1:2">Mô hình 1:2</option>
-            <option value="1:n">Mô hình 1:n</option>
-          </select>
-        </div>
+          {/* Lọc Mô hình lớp */}
+          <div>
+            <select
+              value={filters.modelFilter}
+              onChange={(e) => setField('modelFilter', e.target.value)}
+              aria-label="Lọc theo mô hình"
+              className="h-9 w-full rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-text-primary outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">Tất cả mô hình</option>
+              <option value="1:1">Mô hình 1:1</option>
+              <option value="1:2">Mô hình 1:2</option>
+              <option value="1:n">Mô hình 1:n</option>
+            </select>
+          </div>
 
         {/* Nút Toggle Bộ lọc nâng cao */}
         <Button
@@ -315,7 +315,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           variant={showAdvanced ? 'primary' : 'outline'}
           size="sm"
           onClick={openAdvancedFilters}
-          className="h-9 shrink-0 gap-1.5 px-3 text-xs font-bold"
+          className="attendance-filter-advanced h-9 gap-1.5 px-3 text-xs font-bold"
           leftIcon={<SlidersHorizontal className="h-4 w-4" />}
           rightIcon={showAdvanced ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         >
@@ -326,8 +326,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
             </span>
           )}
         </Button>
-
-
+      </FilterBar>
 
       {/* ------------------------------------------------------------- */}
       {/* TẦNG 2: RESPONSIVE ADVANCED FILTER DRAWER                     */}
@@ -348,7 +347,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           <div className="rounded-xl border border-border/70 bg-surface-muted/50 p-3.5">
             <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-text-primary">
               <Layers className="h-4 w-4 text-primary" />
-              <span>Khóa học & Tiến độ buổi</span>
+              <span>Khóa học & tiến độ buổi</span>
             </div>
 
             <div className="space-y-2.5">
@@ -415,7 +414,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           <div className="rounded-xl border border-border/70 bg-surface-muted/50 p-3.5">
             <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-text-primary">
               <Users className="h-4 w-4 text-emerald-600" />
-              <span>Giáo viên & Lớp học</span>
+              <span>Giáo viên & lớp học</span>
             </div>
 
             <div className="space-y-2.5">
@@ -507,7 +506,7 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           <div className="rounded-xl border border-border/70 bg-surface-muted/50 p-3.5">
             <div className="mb-2.5 flex items-center gap-2 text-xs font-bold text-text-primary">
               <Calendar className="h-4 w-4 text-blue-600" />
-              <span>Thời gian & Lịch học</span>
+              <span>Thời gian & lịch học</span>
             </div>
 
             <div className="space-y-2.5">
@@ -564,6 +563,6 @@ export const EnrollmentFilterBar: React.FC<EnrollmentFilterBarProps> = ({
           </div>
         </div>
       </AdvancedFilterDrawer>
-    </FilterBar>
+    </>
   );
 };

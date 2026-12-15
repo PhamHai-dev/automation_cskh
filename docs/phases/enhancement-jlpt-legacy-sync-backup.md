@@ -1,5 +1,19 @@
 # JLPT legacy sync và Backup — 2026-11-30
 
+## Chạy theo lịch cho mọi nguồn — 2026-12-15
+
+- Nguồn Google Sheets hoặc Excel đã kết nối có thể bật lịch theo chu kỳ. Lịch lưu tài khoản thực hiện và kiểm tra quyền khi chạy.
+- NKHT theo lịch đọc cùng tab và quy tắc Chờ duyệt như xác nhận thủ công. Chăm sóc JLPT xem trước dữ liệu của phiên hiện tại và kiểm tra lại trước khi ghi.
+
+## Nguồn điểm danh theo giáo viên — 2026-12-13
+
+- Tự tạo nguồn theo chương trình của giáo viên có hồ sơ hoạt động. Dùng lại nguồn đã khớp mã giáo viên và chương trình. Tên và mã giáo viên của nguồn tự tạo cập nhật cùng hồ sơ.
+- Nguồn Kaiwa kiểm tra phân công lớp ở ngày điểm danh khi xem trước và xác nhận. Nguồn JLPT lọc theo mã giáo viên của workbook NKHT.
+
+## Xem trước báo cáo học tập Kaiwa — 2026-12-13
+
+- So sánh nội dung báo cáo đã lưu với báo cáo nguồn theo giá trị từng trường và tính báo cáo giống nhau vào số mục không đổi.
+
 ## Đồng bộ Kaiwa theo CVHT — 2026-12-12
 
 - Mỗi CVHT01–03 có nguồn thủ công Nội dung chăm sóc từ `1.Chăm sóc` và Điểm danh CVHT từ `3.Chấm buổi`. Mã ghi danh và CVHT được đối chiếu trên Web trước khi ghi.

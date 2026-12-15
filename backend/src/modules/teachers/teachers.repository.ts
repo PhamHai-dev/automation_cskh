@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma/client';
+import { ensureTeacherAttendanceSources, teacherAttendanceSourceCode, updateTeacherAttendanceSources } from '../imports/teacher-attendance-source';
 import {
   CreateTeacherDTO,
   UpdateTeacherDTO,
@@ -149,43 +150,44 @@ export class TeachersRepository {
     if (!code) {
       code = 'GV_' + data.name.toUpperCase().replace(/[^A-Z0-9]/g, '_').slice(0, 15) + '_' + Math.floor(Math.random() * 1000);
     }
-    return prisma.teacher.create({
-      data: {
-        code,
-        name: data.name.trim(),
-        phone: data.phone || null,
-        email: data.email || null,
-        teacher_type: data.teacher_type || 'OTHER',
-        teaching_program: data.teaching_program,
-        teaching_level: data.teaching_level,
-        active: data.active ?? true,
-      },
-      include: {
-        user: {
-          select: SAFE_USER_SELECT,
+    return prisma.$transaction(async tx => {
+      const teacher = await tx.teacher.create({
+        data: {
+          code,
+          name: data.name.trim(),
+          phone: data.phone || null,
+          email: data.email || null,
+          teacher_type: data.teacher_type || 'OTHER',
+          teaching_program: data.teaching_program,
+          teaching_level: data.teaching_level,
+          active: data.active ?? true,
         },
-      },
+        include: { user: { select: SAFE_USER_SELECT } },
+      });
+      await ensureTeacherAttendanceSources(tx, [teacher]);
+      return teacher;
     });
   }
 
   async update(id: number, data: UpdateTeacherDTO) {
-    return prisma.teacher.update({
-      where: { id },
-      data: {
-        ...(data.code ? { code: data.code.trim() } : {}),
-        ...(data.name ? { name: data.name.trim() } : {}),
-        ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
-        ...(data.email !== undefined ? { email: data.email || null } : {}),
-        ...(data.teacher_type ? { teacher_type: data.teacher_type } : {}),
-        ...(data.teaching_program !== undefined ? { teaching_program: data.teaching_program } : {}),
-        ...(data.teaching_level !== undefined ? { teaching_level: data.teaching_level } : {}),
-        ...(data.active !== undefined ? { active: data.active } : {}),
-      },
-      include: {
-        user: {
-          select: SAFE_USER_SELECT,
+    return prisma.$transaction(async tx => {
+      const previous = await tx.teacher.findUniqueOrThrow({ where: { id }, select: { code: true } });
+      const teacher = await tx.teacher.update({
+        where: { id },
+        data: {
+          ...(data.code ? { code: data.code.trim() } : {}),
+          ...(data.name ? { name: data.name.trim() } : {}),
+          ...(data.phone !== undefined ? { phone: data.phone || null } : {}),
+          ...(data.email !== undefined ? { email: data.email || null } : {}),
+          ...(data.teacher_type ? { teacher_type: data.teacher_type } : {}),
+          ...(data.teaching_program !== undefined ? { teaching_program: data.teaching_program } : {}),
+          ...(data.teaching_level !== undefined ? { teaching_level: data.teaching_level } : {}),
+          ...(data.active !== undefined ? { active: data.active } : {}),
         },
-      },
+        include: { user: { select: SAFE_USER_SELECT } },
+      });
+      await updateTeacherAttendanceSources(tx, teacher, previous.code);
+      return teacher;
     });
   }
 
@@ -238,12 +240,23 @@ export class TeachersRepository {
       const session = await tx.classSession.findFirst({ where: { teacher_id: id }, select: { id: true } });
       if (session) return 'SESSION_LINKED';
 
+      const automaticSources = {
+        code: { in: [teacherAttendanceSourceCode('KAIWA', id), teacherAttendanceSourceCode('JLPT', id)] },
+      };
+      const unusedSources = {
+        ...automaticSources, spreadsheet_url: null, local_file_path: null,
+        sync_runs: { none: {} }, row_states: { none: {} },
+      };
       const syncConfig = await tx.googleSheetSyncConfig.findFirst({
-        where: { target_teacher_code: teacher.code },
+        where: {
+          OR: [{ target_teacher_code: teacher.code }, automaticSources],
+          NOT: unusedSources,
+        },
         select: { id: true },
       });
       if (syncConfig) return 'SYNC_LINKED';
 
+      await tx.googleSheetSyncConfig.deleteMany({ where: unusedSources });
       await tx.teacher.delete({ where: { id } });
       await tx.auditLog.create({
         data: {

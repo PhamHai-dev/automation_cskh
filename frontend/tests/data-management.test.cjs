@@ -164,21 +164,22 @@ test('source tabs follow the selected flow and use the year for the multi-tab JL
   ]);
 });
 
-test('auto sync controls belong to the two student master sources', () => {
-  const jlpt = { code: 'JLPT', flowType: 'STUDENT_MASTER', programType: 'JLPT', sheetName: 'Data JLPT_Inhouse' };
-  const kaiwa = { code: 'KAIWA', flowType: 'STUDENT_MASTER', programType: 'KAIWA', sheetName: 'Tổng' };
-  assert.equal(isAutomaticSyncSource(jlpt), true);
-  assert.equal(isAutomaticSyncSource(kaiwa), true);
-  assert.equal(isAutomaticSyncSource({ ...kaiwa, sheetName: '1.Chăm sóc' }), false);
-  assert.equal(isAutomaticSyncSource({ ...jlpt, code: 'JLPT_CARE', flowType: 'JLPT_CARE' }), false);
-  assert.equal(isAutomaticSyncSource({ ...jlpt, code: 'CUSTOM_SOURCE' }), false);
-  assert.equal(isAutomaticSyncSource({ ...jlpt, flowType: 'JLPT_LEARNING_LOG' }), false);
+test('automatic sync controls depend on the workbook connection for either source type', () => {
+  const googleSheet = { sourceType: 'GOOGLE_SHEET', spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/teacher/edit' };
+  const excel = { sourceType: 'LOCAL_FILE', localFilePath: 'teacher.xlsx' };
+  for (const sheetName of ['Tổng', '1.Chăm sóc', '3.Chấm buổi', 'NKHT N4']) {
+    assert.equal(isAutomaticSyncSource({ ...googleSheet, sheetName }), true);
+    assert.equal(isAutomaticSyncSource({ ...excel, sheetName }), true);
+  }
+  assert.equal(isAutomaticSyncSource({ ...googleSheet, sheetName: '' }), false);
+  assert.equal(isAutomaticSyncSource({ ...excel, sheetName: '1.Chăm sóc', localFilePath: '' }), false);
+  assert.equal(isAutomaticSyncSource({ ...googleSheet, sheetName: '1.Chăm sóc', spreadsheetUrl: 'not-a-link' }), false);
 });
 
 test('an active run still allows an authorized user to disable its schedule', () => {
   const panel = source('GoogleSheetSyncPanel.tsx');
   const modal = source('SyncConfigModal.tsx');
-  assert.match(panel, /disabled=\{!canManageSync \|\| togglingCodes\.has\(cfg\.code\)\}/);
+  assert.match(panel, /\(!cfg\.enabled && cfg\.last_status === 'SYNCING'\) \|\| togglingCodes\.has\(cfg\.code\)/);
   assert.match(modal, /updateSheetSyncConfig\(editingConfig\.code, \{ enabled: false \}\)/);
   assert.match(modal, /aria-checked=\{autoSwitchOn\}/);
 });

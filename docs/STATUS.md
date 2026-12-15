@@ -1,5 +1,31 @@
 # Project Status
 
+## Sao chép thông tin học viên — 2026-12-15
+
+- Giáo viên có thể chọn và sao chép nội dung trong bảng **Học viên của tôi**.
+
+## Gợi ý giáo viên — 2026-12-15
+
+- Form phân công giáo viên và form học viên dùng hai ô tra cứu theo mã và tên. Danh sách gợi ý căn theo ô đang nhập.
+
+## Lịch đồng bộ dữ liệu — 2026-12-15
+
+- Các nguồn Google Sheets và Excel có thể bật lịch riêng từ Danh sách nguồn hoặc Cấu hình. Excel dùng bản file trên máy chủ.
+- Lịch áp dụng cả chăm sóc, điểm danh và báo cáo học tập. NKHT tiếp tục tạo mục Chờ duyệt theo quy tắc đã chốt.
+
+## Chỉnh sửa lớp học và tiêu đề bộ lọc — 2026-12-15
+
+- Hộp chỉnh sửa hiển thị thông tin lớp và giáo viên ở hai cột trên desktop. Mã lớp học bắt buộc và đứng trước tên lớp trong form.
+- Tiêu đề khung tìm kiếm và bộ lọc viết theo kiểu câu.
+
+## Nguồn điểm danh giáo viên — 2026-12-13
+
+- Nhóm **Điểm danh GV** lấy mã và chương trình dạy từ danh mục Giáo viên. Nguồn Kaiwa dùng lịch dạy, nguồn JLPT dùng luồng NKHT hiện có. Mỗi nguồn mới chờ gắn file Excel hoặc link Google Sheets và chạy thủ công.
+
+## Xem trước báo cáo học tập Kaiwa — 2026-12-13
+
+- Cùng nội dung báo cáo được tính là không thay đổi sau khi MySQL lưu lại các trường JSON theo thứ tự khác.
+
 ## Nguồn Kaiwa theo CVHT — 2026-12-12
 
 - Danh sách Đồng bộ có ba nguồn Nội dung chăm sóc đọc tab `1.Chăm sóc` và ba nguồn Điểm danh CVHT đọc tab `3.Chấm buổi`. Mỗi cặp chạy thủ công cho ghi danh Kaiwa của CVHT tương ứng trên Web.

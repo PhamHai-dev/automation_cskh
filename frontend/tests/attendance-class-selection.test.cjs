@@ -115,8 +115,14 @@ test('class actions use the edit icon and teacher management is inside the edit 
     assert.doesNotMatch(view, /onAssignTeacherForClass|openAssignmentModal|Phân công GV/);
   }
   const editDialog = source.slice(source.indexOf('title={editingClass ?'));
-  assert.match(editDialog, /value: 'teachers', label: 'Giáo viên'/);
-  assert.match(editDialog, /editClassTab === 'teachers' && assignmentClass/);
+  assert.match(editDialog, /size=\{editingClass \? '2xl' : 'md'\}/);
+  assert.match(editDialog, /grid-cols-1[^"]*lg:grid-cols-3/);
+  assert.match(editDialog, /assignmentClass && <section aria-labelledby="class-teachers-heading"/);
+  assert.match(editDialog, /id="class-code"\s+required/);
+  assert.ok(editDialog.indexOf('id="class-code"') < editDialog.indexOf('label="Tên lớp học *"'));
+  assert.match(source, /const classCode = formData\.class_code\.trim\(\);\s*if \(!classCode\)/);
   assert.match(editDialog, /onSubmit=\{handleAssignTeacherSubmit\}/);
+  assert.match(editDialog, /\['code', 'name'\][\s\S]*?<TeacherLookupInput/);
+  assert.match(source, /const teacherId = newAssignment\.teacher_id/);
   assert.match(editDialog, /isAdmin && .*Thao tác/);
 });

@@ -10,7 +10,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { importsApi } from '../api/imports.api';
 import {
   DEFAULT_JLPT_SETTING_TAB, getDefaultSheetName, getKaiwaCvhtStaffCode, getSyncFlowTypeForCategory, getSyncSourceCategory, getSyncSourceTabs,
-  isAutomaticSyncSource, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory,
+  isAutomaticSyncSource, isValidGoogleSheetUrl, resolveSyncFlowType, SYNC_SOURCE_CATEGORY_LABELS, type SyncSourceCategory,
 } from '../utils/sync-source-tabs';
 import {
   CreateGoogleSheetSyncConfigDTO,
@@ -25,7 +25,6 @@ import {
   FileSpreadsheet,
   FolderOpen,
   Info,
-  Lock,
 } from 'lucide-react';
 
 export interface SyncConfigModalProps {
@@ -91,12 +90,6 @@ const getDefaultHeaderRow = (flowType: SyncFlowType, programType: string): numbe
   }
 };
 
-export const isValidGoogleSheetUrl = (url: string): boolean => {
-  const trimmed = url.trim();
-  if (!trimmed) return false;
-  return /docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/i.test(trimmed);
-};
-
 export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   isOpen,
   onClose,
@@ -119,7 +112,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const [sheetName, setSheetName] = useState('Data JLPT_Inhouse');
   const [settingSheetName, setSettingSheetName] = useState(DEFAULT_JLPT_SETTING_TAB);
   const [headerRow, setHeaderRow] = useState<number>(2);
-  const [enabled, setEnabled] = useState<boolean>(true);
+  const [enabled, setEnabled] = useState(false);
   const [savedAutoEnabled, setSavedAutoEnabled] = useState(false);
   const [syncInProgress, setSyncInProgress] = useState(false);
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState<number>(30);
@@ -178,7 +171,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       setHeaderRow(
         editingConfig.header_row || (isKaiwaCare ? 3 : getDefaultHeaderRow(effectiveFlow, resolvedProgram))
       );
-      setEnabled(resolvedSource === 'GOOGLE_SHEET' ? Boolean(editingConfig.enabled) : false);
+      setEnabled(Boolean(editingConfig.enabled));
       setSyncIntervalMinutes(editingConfig.sync_interval_minutes || 30);
 
       setSyncYear(editingConfig.sync_year || 2026);
@@ -253,10 +246,8 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
     e.target.value = '';
     if (!file) return;
     setSelectedFile(file);
-    const nativePath = (file as any).path as string | undefined;
-    setLocalFilePath(nativePath || `docs/data/import_data/${file.name}`);
+    setLocalFilePath(file.name);
     setSourceType('LOCAL_FILE');
-    setEnabled(false);
     if (!name.trim()) {
       setName(file.name.replace(/\.(xlsx|xls)$/i, ''));
     }
@@ -277,7 +268,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
   const isKaiwaCare = category === 'CARE' && programType === 'KAIWA';
   const defaultSheetName = isKaiwaCare ? '1.Chăm sóc' : getDefaultSheetName(flowType, programType);
   const effectiveSheetName = isKaiwaCare || staffCode ? defaultSheetName : sheetName.trim() || defaultSheetName;
-  const supportsAutoSync = isAutomaticSyncSource({ code: editingConfig?.code, flowType, programType,
+  const canEnableSchedule = isAutomaticSyncSource({ sourceType, spreadsheetUrl, localFilePath,
     sheetName: effectiveSheetName });
   const sourceTabs = getSyncSourceTabs({ flowType, programType, sheetName: effectiveSheetName, settingSheetName, syncYear });
   const canStopScheduleNow = syncInProgress && savedAutoEnabled;
@@ -382,7 +373,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         ? `Điểm danh CVHT ${programType} (${syncYear})`
         : `Dữ liệu học viên ${programType}`);
 
-    const requestedAutoEnabled = supportsAutoSync && sourceType === 'GOOGLE_SHEET' && enabled;
+    const pendingUpload = sourceType === 'LOCAL_FILE' && selectedFile;
+    const requestedAutoEnabled = canEnableSchedule && enabled;
+    const enableOnSave = requestedAutoEnabled && !pendingUpload;
     const payload: Omit<CreateGoogleSheetSyncConfigDTO, 'program_type'> = {
       name: resolvedName,
       flow_type: flowType,
@@ -390,7 +383,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
       spreadsheet_url:
         sourceType === 'GOOGLE_SHEET' ? spreadsheetUrl.trim() : null,
       local_file_path:
-        sourceType === 'LOCAL_FILE' ? localFilePath.trim() : null,
+        sourceType === 'LOCAL_FILE' ? (pendingUpload ? editingConfig?.local_file_path || null : localFilePath.trim()) : null,
       sheet_name: flowType === 'JLPT_LEARNING_LOG' ? `${syncYear} スケジュール`
         : effectiveSheetName,
       setting_sheet_name: isJlptStudentMaster
@@ -412,10 +405,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         flowType === 'STUDY_REPORT' ? targetClassCode.trim() || null : null,
       target_teacher_code:
         (flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG')
-          ? targetTeacherCode.trim().toUpperCase() || null
+          ? editingConfig?.is_system_default ? editingConfig.target_teacher_code : targetTeacherCode.trim().toUpperCase() || null
           : null,
       sync_interval_minutes: syncIntervalMinutes || 30,
-      ...(!editingConfig || requestedAutoEnabled !== savedAutoEnabled ? { enabled: requestedAutoEnabled } : {}),
+      ...(!editingConfig || enableOnSave !== savedAutoEnabled ? { enabled: enableOnSave } : {}),
     };
 
     try {
@@ -435,6 +428,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
         const uploadRes = await importsApi.uploadSheetSyncLocalFile(savedConfig.code, selectedFile);
         if (uploadRes?.config) {
           savedConfig = { ...savedConfig, ...uploadRes.config };
+        }
+        if (requestedAutoEnabled) {
+          savedConfig = await importsApi.updateSheetSyncConfig(savedConfig.code, { enabled: true });
         }
       }
 
@@ -587,10 +583,7 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setSourceType('LOCAL_FILE');
-                  setEnabled(false);
-                }}
+                onClick={() => setSourceType('LOCAL_FILE')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer ${
                   sourceType === 'LOCAL_FILE'
                     ? 'bg-surface text-blue-700 shadow-2xs'
@@ -638,60 +631,9 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
                   </p>
                 )}
               </div>
-
-              {supportsAutoSync ? <div className="w-full rounded-xl bg-surface border border-border px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="font-bold text-text-primary">
-                    Đồng bộ tự động định kỳ (Auto Sync)
-                  </div>
-                  <div className="text-[11px] text-text-muted">
-                    {syncInProgress ? (savedAutoEnabled ? 'Tắt công tắc để dừng lịch ngay. Phiên hiện tại vẫn chạy đến khi hoàn tất.'
-                      : 'Lịch đang tắt. Có thể bật lại sau khi phiên hiện tại kết thúc.') : 'Chạy tự động theo chu kỳ'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <select
-                    value={syncIntervalMinutes}
-                    disabled={!enabled || canStopScheduleNow}
-                    onChange={(e) => setSyncIntervalMinutes(Number(e.target.value))}
-                    className="h-8 rounded-lg border border-border bg-surface-subtle px-2 text-xs font-semibold text-text-secondary"
-                  >
-                    <option value={10}>Mỗi 10 phút</option>
-                    <option value={15}>Mỗi 15 phút</option>
-                    <option value={30}>Mỗi 30 phút</option>
-                    <option value={60}>Mỗi 60 phút</option>
-                  </select>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Đồng bộ tự động định kỳ"
-                    aria-checked={autoSwitchOn}
-                    disabled={saving}
-                    onClick={() => { void toggleAutoSync(); }}
-                    className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
-                      autoSwitchOn ? 'bg-emerald-600' : 'bg-slate-300'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
-                        autoSwitchOn ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div> : <p className="text-xs text-text-secondary">Đồng bộ thủ công qua bước xem trước và xác nhận.</p>}
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2.5 text-amber-900">
-                <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <div className="text-[11px] leading-relaxed">
-                  <strong>Chế độ chỉ chạy thủ công:</strong> Khi dùng file từ máy
-                  tính, hệ thống sẽ khóa chế độ Tự động và chỉ chạy Thủ công qua
-                  trang Xem trước (Preview).
-                </div>
-              </div>
-
               <div className="flex items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <Input
@@ -719,6 +661,48 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
               </div>
             </div>
           )}
+
+          <div className="w-full rounded-xl bg-surface border border-border px-3.5 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-bold text-text-primary">
+                Đồng bộ tự động định kỳ (Auto Sync)
+              </div>
+              <div className="text-[11px] text-text-muted">
+                {syncInProgress ? (savedAutoEnabled ? 'Tắt công tắc để dừng lịch ngay. Phiên hiện tại vẫn chạy đến khi hoàn tất.'
+                  : 'Lịch đang tắt. Có thể bật lại sau khi phiên hiện tại kết thúc.') : 'Chạy tự động theo chu kỳ'}
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <select
+                value={syncIntervalMinutes}
+                disabled={!enabled || canStopScheduleNow}
+                onChange={(e) => setSyncIntervalMinutes(Number(e.target.value))}
+                className="h-8 rounded-lg border border-border bg-surface-subtle px-2 text-xs font-semibold text-text-secondary"
+              >
+                <option value={10}>Mỗi 10 phút</option>
+                <option value={15}>Mỗi 15 phút</option>
+                <option value={30}>Mỗi 30 phút</option>
+                <option value={60}>Mỗi 60 phút</option>
+              </select>
+              <button
+                type="button"
+                role="switch"
+                aria-label="Đồng bộ tự động định kỳ"
+                aria-checked={autoSwitchOn}
+                disabled={saving || (!canEnableSchedule && !autoSwitchOn) || (syncInProgress && !savedAutoEnabled)}
+                onClick={() => { void toggleAutoSync(); }}
+                className={`relative inline-flex w-10 h-5 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50 ${
+                  autoSwitchOn ? 'bg-emerald-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-surface shadow-xs transition ${
+                    autoSwitchOn ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
 
           {sourceTabs.length > 0 && (
             <fieldset className="min-w-0 space-y-2">
@@ -811,11 +795,10 @@ export const SyncConfigModal: React.FC<SyncConfigModalProps> = ({
 
                 {(flowType === 'TEACHER_ATTENDANCE' || flowType === 'JLPT_LEARNING_LOG') && (
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-text-secondary mb-1">
-                      Mã giáo viên phụ trách (VD: GV505)
-                    </label>
                     <Input
+                      label="Mã giáo viên"
                       value={targetTeacherCode}
+                      readOnly={Boolean(editingConfig?.is_system_default)}
                       onChange={(e) => setTargetTeacherCode(e.target.value)}
                       placeholder="Nhập mã giáo viên (VD: GV505, GV102...)"
                     />

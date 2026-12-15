@@ -46,6 +46,7 @@
 - [x] Task list tối thiểu theo UX đã chốt (`CareTaskList.tsx`, `CareTaskModal.tsx`).
 - [x] KPI cards dùng component chung (`StatCard.tsx`).
 - [x] Table/chart responsive (`CarePivotTable.tsx`, `AttendanceChart.tsx`, `TasksOverviewWidget.tsx`).
+- [x] Dashboard dùng tiêu đề **Dashboard** và thanh **Tìm kiếm & Bộ lọc** theo mẫu Học viên.
 - [x] FilterBar dùng chung (`DashboardPage.tsx`, `CarePage.tsx`).
 
 ### 6.5 Permission

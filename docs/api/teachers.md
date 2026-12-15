@@ -54,4 +54,6 @@ Admin và Manage có thể thiết lập hai trường tùy chọn khi tạo ho�
 
 Khi PATCH, các trường vắng mặt trong request được giữ nguyên. Hai trường được trả trong hồ sơ giáo viên, kể cả khi có giá trị `null`. `teacher_type` tiếp tục quản lý phân loại giáo viên Việt Nam, Nhật Bản hoặc Khác.
 
+Khi lưu giáo viên đang hoạt động có chương trình dạy, hệ thống tạo nguồn điểm danh còn thiếu theo từng chương trình với lịch mặc định tắt. Giáo viên dạy cả hai chương trình có hai cấu hình vì mỗi chương trình dùng một mẫu riêng. Đổi mã giáo viên cập nhật nguồn tương ứng và giữ kết nối, mã nguồn và lịch sử. Nguồn tự tạo chưa kết nối và chưa có lịch sử được dọn khi xóa hồ sơ đủ điều kiện.
+
 Teacher là User role `TEACHER`; thông tin nghiệp vụ riêng nằm trong TeacherProfile.

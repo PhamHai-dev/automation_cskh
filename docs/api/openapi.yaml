@@ -565,6 +565,7 @@ paths:
 
     post:
       summary: Create a teacher profile (ADMIN or MANAGE)
+      description: An active profile with a teaching program gets a manual attendance source for each program it teaches.
       tags: [Teachers]
       requestBody:
         required: true
@@ -601,6 +602,7 @@ paths:
         '404': { description: Teacher profile not found }
     patch:
       summary: Update a teacher profile (ADMIN or MANAGE)
+      description: Updates the teacher code on linked attendance sources and creates missing manual sources for the currently taught programs.
       tags: [Teachers]
       requestBody:
         required: true
@@ -1100,10 +1102,10 @@ paths:
       description: When the source list first loads after the update, existing non-archived Kaiwa students without a study report source receive one manual source awaiting setup. Generated study report sources follow the actor's Kaiwa student scope. Kaiwa also has one care and one CVHT attendance source for each of CVHT01 through CVHT03, visible within the actor's assigned scope.
       tags: [Imports]
       responses:
-        '200': { description: Sources with their effective enabled state and counts by flow including JLPT_CARE }
+        '200': { description: Sources with their effective enabled state and counts by flow including JLPT_CARE and manual teacher attendance from the teacher directory }
         '403': { description: Role denied }
     post:
-      summary: Create a manual data sync source
+      summary: Create a data sync source
       description: ADMIN or MANAGE. JLPT_CARE requires program JLPT. TEACHER_ATTENDANCE with program JLPT uses the ADMIN-only JLPT_LEARNING_LOG flow, which reads attendance and study criteria from the same workbook.
       tags: [Imports]
       requestBody:
@@ -1142,11 +1144,11 @@ paths:
             schema:
               type: object
               properties:
-                enabled: { type: boolean, description: Can be true only for the built-in JLPT and KAIWA student master sources with a valid Google Sheets link. }
+                enabled: { type: boolean, description: Enables the schedule for a source with a Google Sheets link or a readable server-side Excel file. }
                 filter_config: { $ref: '#/components/schemas/SheetSyncFilterConfig' }
       responses:
         '200': { description: Source updated }
-        '400': { description: Invalid configuration or automatic sync requested for a manual-only source }
+        '400': { description: Invalid configuration or missing source connection for automatic sync }
         '403': { description: Role denied }
         '409': { description: Sync in progress and the request changes settings other than disabling the schedule }
   /api/v1/imports/sheet-sync/configs/{code}/preview:
@@ -1167,13 +1169,13 @@ paths:
                 limit: { type: integer, minimum: 1 }
       responses:
         '200':
-          description: Preview token and sync items with previewStatus (MATCHED, PENDING_REVIEW, CONFLICT or INVALID), selectable and fields separating Sheet and Web values. Student and care fieldDiffs may include sourceCell (sheet, address, header) alongside the Web fieldLabel. For teacher NKHT, X with any nonblank note and any 0.5X are pending review and preserve the current teacher status. X without a note maps to C. INVALID NKHT items use sourceContext.blocking true for unsafe global errors and false for excluded scoped targets. No database writes.
+          description: Preview token and sync items with previewStatus (MATCHED, PENDING_REVIEW, CONFLICT or INVALID), selectable and fields separating Sheet and Web values. Student and care fieldDiffs may include sourceCell (sheet, address, header) alongside the Web fieldLabel. Equivalent Kaiwa study reports count as unchanged regardless of JSON object property order. For teacher NKHT, X with any nonblank note and any 0.5X are pending review and preserve the current teacher status. X without a note maps to C. INVALID NKHT items use sourceContext.blocking true for unsafe global errors and false for excluded scoped targets. No database writes.
         '400': { description: Invalid source or filters }
         '403': { description: Role or scope denied }
   /api/v1/imports/sheet-sync/configs/{code}/commit:
     post:
       summary: Commit selected preview items; NKHT uses absolute source values with approval queue for X plus free-text note
-      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New Kaiwa students receive a manual study report source without a connected file. New classes use the source program, and class and teacher matches are checked again in the write transaction. Student master preview and write use the Web teacher profile matched by code first, then by unique name. An unresolved teacher leaves the row without a new assignment. JLPT_CARE requires a valid preview and selected items and only updates care fields. Scheduled sync is reserved for the built-in JLPT and KAIWA student master sources connected to Google Sheets.
+      description: Student master applies source-owned data once per student profile and enrollment. Previously synchronized data is skipped even when a selected preview item becomes locked before commit. New enrollments for known students preserve their synchronized personal fields. New Kaiwa students receive a study report source initially awaiting a file. New classes use the source program, and class and teacher matches are checked again in the write transaction. Student master preview and write use the Web teacher profile matched by code first, then by unique name. An unresolved teacher leaves the row without a new assignment. Manual JLPT_CARE commit requires a valid preview and selected items and only updates care fields. Scheduled sources use the same data scope and source mapping.
       tags: [Imports]
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }

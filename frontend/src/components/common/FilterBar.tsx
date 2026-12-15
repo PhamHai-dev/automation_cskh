@@ -4,6 +4,8 @@ import { Button } from '../ui/Button';
 
 export type FilterChipTone = 'neutral' | 'kaiwa' | 'jlpt' | 'warning';
 
+const LEARNING_FILTER_TITLE = 'Tìm kiếm & bộ lọc';
+
 export interface ActiveFilterChip {
   id: string;
   label: string;
@@ -43,7 +45,7 @@ export const ActiveFilterChips: React.FC<ActiveFilterChipsProps> = ({
             chipToneClasses[chip.tone || 'neutral']
           }`}
         >
-          <span className="text-[10px] font-bold uppercase tracking-wide opacity-70">
+          <span className="text-[10px] font-bold opacity-70">
             {chip.label}
           </span>
           {chip.value && <span className="truncate font-bold">{chip.value}</span>}
@@ -141,9 +143,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({
 
   if (variant === 'learning') {
     return (
-      <section className={`learning-filter-panel shadow-soft ${className}`} aria-label="Tìm kiếm & Bộ lọc">
+      <section className={`learning-filter-panel shadow-soft ${className}`} aria-label={LEARNING_FILTER_TITLE}>
         <div className="learning-filter-heading">
-          <h2 className="text-text-primary"><Filter className="h-4 w-4 text-primary" aria-hidden="true" />Tìm kiếm & Bộ lọc</h2>
+          <h2 className="text-text-primary"><Filter className="h-4 w-4 text-primary" aria-hidden="true" />{LEARNING_FILTER_TITLE}</h2>
           {resultSummary != null && <span className="ml-auto text-xs font-semibold text-text-muted" role="status">{resultSummary}</span>}
         </div>
         <div className="learning-filter-row" data-filter-row="conditions">{children}</div>
@@ -208,7 +210,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
     >
       {showHeader && <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-text-secondary">
+          <h2 className="flex flex-wrap items-center gap-2 text-xs font-bold text-text-secondary">
             <Filter className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
             <span>{title}</span>
             {semanticActiveCount > 0 && (
@@ -216,7 +218,7 @@ export const FilterBar: React.FC<FilterBarProps> = ({
                 {semanticActiveCount} đang áp dụng
               </span>
             )}
-          </div>
+          </h2>
           {description && <p className="mt-1.5 text-xs text-text-muted">{description}</p>}
         </div>
 

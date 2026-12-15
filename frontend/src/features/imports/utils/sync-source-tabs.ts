@@ -1,4 +1,4 @@
-import type { GoogleSheetSyncConfig, SyncFlowType } from '../types/imports.types';
+import type { GoogleSheetSyncConfig, SyncFlowType, SyncSourceType } from '../types/imports.types';
 
 export type SyncSourceCategory = Exclude<SyncFlowType, 'JLPT_CARE' | 'JLPT_LEARNING_LOG'> | 'CARE';
 
@@ -58,14 +58,18 @@ export const getDefaultSheetName = (flowType: SyncFlowType, programType: string)
   }
 };
 
-export function isAutomaticSyncSource({ code, flowType, programType, sheetName }: {
-  code?: string;
-  flowType: SyncFlowType;
-  programType: string;
-  sheetName: string;
+export function isValidGoogleSheetUrl(url: string): boolean {
+  return /docs\.google\.com\/spreadsheets\/d\/[a-zA-Z0-9_-]+/i.test(url.trim());
+}
+
+export function isAutomaticSyncSource({ sourceType, spreadsheetUrl, localFilePath, sheetName }: {
+  sourceType: SyncSourceType;
+  spreadsheetUrl?: string | null;
+  localFilePath?: string | null;
+  sheetName?: string | null;
 }): boolean {
-  return flowType === 'STUDENT_MASTER' && code === programType &&
-    (code === 'JLPT' || (code === 'KAIWA' && sheetName === 'Tổng'));
+  return Boolean(sheetName?.trim() && (sourceType === 'GOOGLE_SHEET'
+    ? isValidGoogleSheetUrl(spreadsheetUrl || '') : localFilePath?.trim()));
 }
 
 export function getSyncSourceTabs({ flowType, programType, sheetName, settingSheetName, syncYear }: {
