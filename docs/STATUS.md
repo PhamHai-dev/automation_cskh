@@ -1,5 +1,13 @@
 # Project Status
 
+## Bàn giao ca CVHT và CTV — 2026-12-15
+
+Thêm role CTV, cấu hình một CTV mỗi ca, gửi theo giờ Việt Nam, chốt ca và yêu cầu bổ sung. Hỗ trợ xem trước và nhập việc còn mở theo chương trình. [Phase bàn giao ca](phases/enhancement-shift-handovers.md)
+
+## Cột mã giáo viên trong Điểm danh & Lớp học — 2026-12-15
+
+- Bảng lớp và các dòng học viên trong trang **Điểm danh & Lớp học** hiển thị thêm cột **Mã GV** cạnh tên giáo viên.
+
 ## Sao chép thông tin học viên — 2026-12-15
 
 - Giáo viên có thể chọn và sao chép nội dung trong bảng **Học viên của tôi**.
@@ -39,7 +47,7 @@
 
 - Áp dụng cấu trúc trang Học viên cho Nhiệm vụ & Thông báo, Đối soát điểm danh, Gói học, Giáo viên, Việc cần xử lý, Đồng bộ, Sao lưu dữ liệu, Lịch sử hoạt động và Người dùng & Phân quyền.
 - Cụm Ngày học của Đối soát giữ nhãn, dropdown và ô ngày cùng hàng khi đủ chỗ.
-- Trong Điểm danh & Lớp học, nút thu gọn/mở rộng nằm ở mép phải bảng lớp. Bỏ mục Lịch dạy khỏi menu của staff và giáo viên. Giáo viên có thể xem ca theo tuần trong Lịch sử điểm danh.
+- Trong Điểm danh & Lớp học, nút thu gọn/mở rộng nằm cạnh ô ngày ở hàng hiển thị của bộ lọc. Bỏ mục Lịch dạy khỏi menu của staff và giáo viên. Giáo viên có thể xem ca theo tuần trong Lịch sử điểm danh.
 
 ## Thanh lọc nhiệm vụ chăm sóc — 2026-12-12
 

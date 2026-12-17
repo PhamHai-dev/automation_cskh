@@ -36,6 +36,7 @@ Với endpoint mới hoặc thay đổi endpoint:
 - `omnichannel.md` — danh sách nhóm đã đồng bộ và nhóm đã liên kết học viên/lớp, owner scope, filter và pagination.
 - `attendance.md` — ClassSession + Attendance.
 - `care.md` — CareLog + CareTask.
+- [Bàn giao ca](shift-handovers.md) — ca trực, việc bàn giao, nhập Excel và phân quyền CTV.
 - `imports.md` — upload/preview/map/validate/confirm/import/export.
 - `activity-logs.md` — audit/sync/backup/login history, data scope, CSV export và retention 30 ngày.
 - `dashboard.md` — aggregate/filter theo scope.

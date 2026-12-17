@@ -22,6 +22,7 @@ const ROUTE_MAP: RouteMap[] = [
   // ── Chăm sóc khách hàng ────────────────────────────────────────────────────
   { prefix: '/students/jlpt-attendance-report', group: 'Chăm sóc khách hàng', page: 'Chuyên cần HV (JLPT)' },
   { prefix: '/students/care-reports', group: 'Chăm sóc khách hàng', page: 'Báo cáo HV' },
+  { prefix: '/shift-handovers', group: 'Chăm sóc khách hàng', page: 'Bàn giao ca' },
   { prefix: '/students', group: 'Chăm sóc khách hàng', page: 'Học viên' },
   { prefix: '/care', group: 'Chăm sóc khách hàng', page: 'Nhiệm vụ & Thông báo' },
 

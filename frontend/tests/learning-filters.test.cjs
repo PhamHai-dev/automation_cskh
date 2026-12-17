@@ -39,6 +39,20 @@ test('profile and care column preferences cannot expose the other program’s fi
   assert.equal(kaiwaCare.test_score_l11, false);
 });
 
+test('the Kaiwa report cell opens before sync and can still find a report on an older enrollment', () => {
+  const { findStudyReportEnrollment } = req('./src/features/students/utils/study-report-enrollment.ts');
+  const latest = { id: 3, program_type: 'KAIWA', study_report_url: ' ' };
+  const imported = { id: 2, program_type: 'KAIWA', program_metadata: { study_report: { exchange_with_student: 'Đã trao đổi' } } };
+  const jlpt = { id: 1, program_type: 'JLPT' };
+  assert.equal(findStudyReportEnrollment([latest, imported, jlpt], 'KAIWA'), imported);
+  assert.equal(findStudyReportEnrollment([jlpt, latest], 'KAIWA'), latest);
+  assert.equal(findStudyReportEnrollment([jlpt], 'KAIWA'), undefined);
+  assert.equal(findStudyReportEnrollment([latest, imported, jlpt], 'JLPT'), jlpt);
+  const linked = { ...latest, study_report_url: 'https://example.org/report' };
+  assert.equal(findStudyReportEnrollment([linked, imported], 'KAIWA'), linked);
+  assert.match(source('features/students/pages/StudentsPage.tsx'), /findStudyReportEnrollment\(item\.enrollments, programFilter\)[\s\S]*?enrollmentId=\$\{enr\.id\}/);
+});
+
 test('old all-program links open Kaiwa and explicit JLPT links still work', () => {
   assert.equal(DEFAULT_PROGRAM_FILTER, 'KAIWA');
   for (const value of [null, '', 'ALL', 'other', 'KAIWA']) {
@@ -165,15 +179,19 @@ test('attendance puts counts and column visibility first, and the date control l
   assert.ok(controls.indexOf('<ColumnVisibilityDropdown') < controls.indexOf('attendance-only-scheduled'));
   assert.ok(controls.indexOf('Đang đồng bộ...') < controls.indexOf('<AttendanceViewControls'));
   assert.match(controls, /<AttendanceViewControls[^]*\/>\s*<\/>\s*\}\s*\/>/);
+  assert.match(controls, /classListAction=\{displayMode === 'classes'[^]*?onClick=\{handleToggleExpandAll\}/);
+  assert.doesNotMatch(page.slice(page.indexOf('/* NỘI DUNG CHÍNH:')), /onClick=\{handleToggleExpandAll\}/);
   const { AttendanceViewControls } = req('./src/features/classes/components/AttendanceViewControls.tsx');
   for (const activeTab of ['quick', 'detailed', 'stats']) {
     const html = renderToStaticMarkup(React.createElement(AttendanceViewControls, {
       activeTab, selectedDate: '2026-11-25', onDateChange() {},
       periodDate: new Date(2026, 10, 25), onPeriodChange() {},
       periodMode: 'month', onPeriodModeChange() {},
+      classListAction: React.createElement('button', { id: 'expand-class-list' }, 'Mở rộng tất cả lớp'),
     }));
     assert.equal((html.match(/data-display-control="date"/g) || []).length, 1);
     assert.match(html, /class="learning-filter-date /);
+    assert.ok(html.indexOf('expand-class-list') < html.indexOf('data-display-control="date"'));
     if (activeTab === 'detailed') {
       assert.ok(html.indexOf('attendance-period-mode-month') < html.indexOf('data-display-control="date"'));
       assert.doesNotMatch(html, /attendance-history-view|Nhật ký buổi học/);

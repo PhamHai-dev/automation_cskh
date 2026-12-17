@@ -35,6 +35,7 @@ const ROLE_DISPLAY_NAMES: Record<
   MANAGE: { label: 'Quản lý nhóm', variant: 'warning' },
   CS: { label: 'Nhân viên CVHT', variant: 'info' },
   TEACHER: { label: 'Giáo viên', variant: 'accent' },
+  CTV: { label: 'Cộng tác viên', variant: 'info' },
 };
 
 const EMPTY_SEARCH: GlobalSearchPayload = {
@@ -124,7 +125,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
 
   // Load care notifications
   const loadNotifications = useCallback(async () => {
-    if (!user) return;
+    if (!canSearch) return;
     try {
       setNotifLoading(true);
       const res = await careApi.listNotifications({ limit: 10 });
@@ -135,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
     } finally {
       setNotifLoading(false);
     }
-  }, [user]);
+  }, [canSearch, user?.id]);
 
   useEffect(() => {
     loadNotifications();
@@ -434,7 +435,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
         )}
 
         {/* Notification Bell */}
-        <div ref={notifContainerRef} className="relative">
+        {canSearch && <div ref={notifContainerRef} className="relative">
           <button
             type="button"
             onClick={() => {
@@ -528,7 +529,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar, sidebarOpen }) 
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* User Profile & Dropdown */}
         {user && (

@@ -116,6 +116,7 @@
 
 - [x] Dùng một `FilterBar` ba hàng cho Học viên, Báo cáo học tập/JLPT, Học viên của tôi và Lớp học/Điểm danh; toolbar trước tên cột chuyển vào hàng 2, hàng 3 luôn hiển thị.
 - [x] Cho phép chọn và sao chép văn bản trong bảng Học viên của tôi.
+- [x] Trang Điểm danh & Lớp học hiển thị cột Mã GV cạnh cột Giáo viên ở cả dòng lớp và dòng học viên.
 - [x] Checkbox lịch/ca và ngày có buổi học có nhãn; pure TEACHER không thấy teacher name/code filter; CVHT options lấy từ metadata/data đã scope, không thêm mã mẫu.
 - [x] Sửa scope lớp multi-role theo union; thêm 5 unit tests DB-independent cho ADMIN, CS/MANAGE, TEACHER, union và empty scope.
 - [x] 39 frontend regression tests, backend typecheck, frontend build và diff check đạt.
@@ -141,7 +142,7 @@
 
 - [x] Đối soát và Việc cần xử lý dùng khung lọc Học viên, đưa ô ngày xuống hàng riêng và hiển thị tổng ở góc trên bên phải.
 - [x] Cụm Ngày học ở Đối soát giữ dropdown và ô ngày cùng hàng khi đủ chiều rộng.
-- [x] Nút thu gọn/mở rộng lớp chuyển sang bên phải bảng. Gỡ trang Lịch dạy độc lập và dùng Lịch sử điểm danh theo tuần để mở lịch từ dashboard giáo viên.
+- [x] Nút thu gọn/mở rộng lớp nằm cạnh ô ngày ở bên phải hàng hiển thị. Gỡ trang Lịch dạy độc lập và dùng Lịch sử điểm danh theo tuần để mở lịch từ dashboard giáo viên.
 
 ## Lịch sử điểm danh theo tuần cho giáo viên — 2026-12-11
 

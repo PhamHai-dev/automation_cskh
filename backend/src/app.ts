@@ -17,6 +17,7 @@ import { attendanceRouter } from './modules/attendance/attendance.routes';
 import { reconciliationRouter } from './modules/attendance/reconciliation.routes';
 import { importsRouter } from './modules/imports/imports.routes';
 import { careRouter } from './modules/care/care.routes';
+import shiftHandoversRouter from './modules/shift-handovers/shift-handovers.routes';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes';
 import { zaloRouter } from './modules/zalo/zalo.routes';
 import { lineRouter } from './modules/line/line.routes';
@@ -107,6 +108,7 @@ app.use('/api/v1/settings/auto-attendance', autoAttendanceRouter);
 app.use('/api/v1/me/preferences', preferencesRouter);
 app.use('/api/v1/activity-logs', activityLogsRouter);
 app.use('/api/v1/jlpt', jlptRouter);
+app.use('/api/v1/shift-handovers', shiftHandoversRouter);
 app.use('/api/v1', careRouter);
 
 // Error handling

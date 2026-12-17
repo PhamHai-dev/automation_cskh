@@ -2,9 +2,10 @@ import { BoundedFilterField } from '../../../components/common/FilterRangeField'
 import { EditIcon } from '../../../components/ui/EditIcon';
 import { normalizeProgramFilter, type ProgramFilter } from '../../../lib/program-filter';
 import { getLearningStatusOptions, normalizeJlptActiveState, normalizeLearningStatus } from '../../../lib/learning-status-filter';
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { studentsApi, StudentsListMeta } from '../api/students.api';
+import { findStudyReportEnrollment } from '../utils/study-report-enrollment';
 import { careApi } from '../../care/api/care.api';
 import { Student, CreateStudentDTO, ProgramMetadata } from '../types/students.types';
 import { teachersApi } from '../../teachers/api/teachers.api';
@@ -28,6 +29,7 @@ import { FilterBar, ActiveFilterChip } from '../../../components/common/FilterBa
 import { AdvancedFilterDrawer } from '../../../components/common/AdvancedFilterDrawer';
 import { DataTable, Column } from '../../../components/common/DataTable';
 import { Button } from '../../../components/ui/Button';
+import { Textarea } from '../../../components/ui/Textarea';
 import { Input } from '../../../components/ui/Input';
 import { Badge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/ui/Modal';
@@ -206,6 +208,7 @@ interface InlineEditableCellProps {
   className?: string;
   isUrgent?: boolean;
   disabled?: boolean;
+  fullNoteTitle?: string;
 }
 
 const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
@@ -216,53 +219,59 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
   className = '',
   isUrgent = false,
   disabled = false,
+  fullNoteTitle,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(value || '');
   const [isSaving, setIsSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [hasOverflow, setHasOverflow] = useState(false);
+  const [showFullNote, setShowFullNote] = useState(false);
+  const [fullNoteDraft, setFullNoteDraft] = useState('');
+  const notePreviewRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     setDraft(value || '');
   }, [value]);
 
-  if (disabled) {
-    return (
-      <div
-        className={`p-1.5 rounded-lg min-h-[28px] flex items-center justify-between gap-1 ${
-          isUrgent && value ? 'bg-rose-50 text-rose-900 border border-rose-200' : ''
-        } ${className}`}
-        title={value ? `${value} (Chỉ xem)` : 'Chỉ xem'}
-      >
-        <span
-          className={`text-xs block truncate max-w-[200px] ${
-            value ? 'text-text-secondary font-medium' : 'text-text-muted italic'
-          }`}
-        >
-          {value || '—'}
-        </span>
-      </div>
-    );
-  }
+  useEffect(() => {
+    const preview = notePreviewRef.current;
+    if (!fullNoteTitle || !preview) return;
+    const checkOverflow = () => setHasOverflow(preview.scrollHeight > preview.clientHeight);
+    checkOverflow();
+    const observer = new ResizeObserver(checkOverflow);
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, [disabled, fullNoteTitle, isEditing, value]);
 
-  const handleCommit = async () => {
-    setIsEditing(false);
-    const trimmed = draft.trim();
-    if (trimmed === (value || '').trim()) return;
+  const saveValue = async (text: string) => {
+    if (disabled || isSaving) return false;
+    const trimmed = text.trim();
+    if (trimmed === (value || '').trim()) return true;
 
     try {
       setIsSaving(true);
       await onSave(trimmed);
       setJustSaved(true);
       setTimeout(() => setJustSaved(false), 2000);
+      return true;
     } catch {
-      setDraft(value || '');
+      return false;
     } finally {
       setIsSaving(false);
     }
   };
 
-  if (isEditing) {
+  const handleCommit = async () => {
+    setIsEditing(false);
+    if (!(await saveValue(draft))) setDraft(value || '');
+  };
+
+  const closeFullNote = () => {
+    if (!isSaving) setShowFullNote(false);
+  };
+
+  if (isEditing && !disabled) {
     if (multiline) {
       return (
         <div className="relative min-w-[190px] p-0.5">
@@ -313,22 +322,27 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
     );
   }
 
-  return (
+  const preview = (
     <div
-      onClick={() => setIsEditing(true)}
-      className={`group cursor-pointer p-1.5 rounded-lg transition-all min-h-[28px] flex items-center justify-between gap-1 hover:bg-blue-50/70 hover:ring-1 hover:ring-blue-300 ${
+      onClick={disabled ? undefined : () => setIsEditing(true)}
+      className={`flex min-h-[28px] items-center justify-between gap-1 rounded-lg p-1.5 ${
+        disabled ? '' : 'group cursor-pointer transition-all hover:bg-blue-50/70 hover:ring-1 hover:ring-blue-300'
+      } ${
         isUrgent && value ? 'bg-rose-50 text-rose-900 border border-rose-200' : ''
       } ${className}`}
-      title="Click để chỉnh sửa trực tiếp"
+      title={disabled ? (fullNoteTitle ? undefined : value ? `${value} (Chỉ xem)` : 'Chỉ xem') : 'Click để chỉnh sửa trực tiếp'}
     >
       <span
-        className={`text-xs block truncate max-w-[200px] ${
-          value ? 'text-text-primary font-medium' : 'text-text-muted italic'
+        ref={fullNoteTitle ? notePreviewRef : undefined}
+        className={`text-xs ${
+          fullNoteTitle ? 'line-clamp-2 min-w-0 max-w-60 whitespace-pre-wrap leading-5 [overflow-wrap:anywhere]' : 'block max-w-[200px] truncate'
+        } ${
+          value ? (disabled ? 'font-medium text-text-secondary' : 'font-medium text-text-primary') : 'italic text-text-muted'
         }`}
       >
-        {value || placeholder}
+        {value || (disabled ? '—' : placeholder)}
       </span>
-      {isSaving ? (
+      {disabled ? null : isSaving ? (
         <span className="text-[10px] text-primary animate-pulse shrink-0 font-bold">Lưu...</span>
       ) : justSaved ? (
         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -336,6 +350,70 @@ const InlineEditableCell: React.FC<InlineEditableCellProps> = ({
         <EditIcon className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
       )}
     </div>
+  );
+
+  if (!fullNoteTitle) return preview;
+
+  return (
+    <>
+      {preview}
+      {hasOverflow && value && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-haspopup="dialog"
+          aria-label={`Xem đầy đủ — ${fullNoteTitle}`}
+          className="h-7 px-1.5 text-xs text-primary"
+          disabled={isSaving}
+          onClick={() => {
+            setFullNoteDraft(value || '');
+            setShowFullNote(true);
+          }}
+        >
+          Xem đầy đủ
+        </Button>
+      )}
+      {showFullNote && (
+        <Modal
+          isOpen
+          onClose={closeFullNote}
+          title={fullNoteTitle}
+          size="lg"
+          footer={!disabled && (
+            <>
+              <Button type="button" variant="outline" size="sm" onClick={closeFullNote} disabled={isSaving}>
+                Hủy
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                isLoading={isSaving}
+                disabled={fullNoteDraft.trim() === (value || '').trim()}
+                onClick={async () => {
+                  if (await saveValue(fullNoteDraft)) setShowFullNote(false);
+                }}
+              >
+                Lưu thay đổi
+              </Button>
+            </>
+          )}
+        >
+          {disabled ? (
+            <p className="whitespace-pre-wrap text-sm leading-6 text-text-primary [overflow-wrap:anywhere]">{value}</p>
+          ) : (
+            <Textarea
+              aria-label="Nội dung trao đổi với học viên"
+              value={fullNoteDraft}
+              onChange={(event) => setFullNoteDraft(event.target.value)}
+              disabled={isSaving}
+              rows={10}
+              className="max-h-[55dvh] resize-y leading-6 [overflow-wrap:anywhere]"
+            />
+          )}
+        </Modal>
+      )}
+    </>
   );
 };
 
@@ -2294,10 +2372,10 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       align: 'center' as const, wrap: false, key: 'study_report_url',
       header: 'Báo cáo học tập',
       cell: (item: Student) => {
-        const enr = item.enrollments?.[0];
-        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
-        const reportUrl = enr?.study_report_url;
-        if (!enr || (!isJlpt && !reportUrl)) return <span className="text-text-muted text-xs">—</span>;
+        const enr = findStudyReportEnrollment(item.enrollments, programFilter);
+        if (!enr) {
+          return <span className="text-text-muted text-xs">Chưa có ghi danh</span>;
+        }
 
         return (
           <div className="flex items-center justify-center whitespace-nowrap">
@@ -2331,6 +2409,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
             multiline
             disabled={isStudentReadonlyForUser(item)}
             placeholder="Ghi chú trao đổi..."
+            fullNoteTitle={`Trao đổi với học viên · ${item.full_name}`}
             onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'exchange_info', newVal)}
           />
         );

@@ -2,6 +2,10 @@
 
 ## 8. Quyết định đã chốt
 
+### Bàn giao ca CVHT và CTV — 2026-12-15
+
+Mở rộng sau MVP cho Kaiwa và JLPT. Một CTV trực mỗi ngày. CVHT gửi sớm hoặc theo giờ cấu hình, CTV chốt để trả cả ca, CVHT xác nhận mọi dòng và có thể gửi yêu cầu bổ sung. Dữ liệu Excel chỉ đưa các việc còn mở qua xem trước và xác nhận. [Thiết kế và triển khai](../phases/enhancement-shift-handovers.md)
+
 ### Quy đổi chuyên cần trong file giáo viên JLPT — 2026-12-04
 
 - `X` có nội dung ở ô ghi chú và `0.5X` chuyển sang Chờ duyệt. `X` trống ghi chú ghi C. Dấu `[STATUS:…]` trong file giáo viên được tính là nội dung ghi chú.

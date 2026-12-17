@@ -19,7 +19,7 @@ declare global {
   }
 }
 
-export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
+const authenticateRequest = (allowCtv: boolean) => async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ message: 'Unauthorized: No token provided' });
@@ -38,9 +38,14 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       return res.status(403).json({ message: 'Forbidden: Account is disabled' });
     }
 
+    const roles = user.roles as string[];
+    if (!allowCtv && roles.includes('CTV') && !roles.some(role => ['ADMIN', 'MANAGE', 'CS', 'TEACHER'].includes(role))) {
+      return res.status(403).json({ message: 'Tài khoản CTV chỉ có quyền truy cập Bàn giao ca' });
+    }
+
     req.user = {
       id: user.id,
-      roles: user.roles as string[],
+      roles,
       name: user.name,
       email: user.email,
       staff_code: user.staff_code,
@@ -50,6 +55,9 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     return res.status(401).json({ message: 'Unauthorized: Invalid token' });
   }
 };
+
+export const authenticate = authenticateRequest(false);
+export const authenticateIncludingCtv = authenticateRequest(true);
 
 export const requireRoles = (roles: string[]) => {
   return (req: Request, res: Response, next: NextFunction) => {

@@ -47,6 +47,7 @@
 - [x] KPI cards dùng component chung (`StatCard.tsx`).
 - [x] Table/chart responsive (`CarePivotTable.tsx`, `AttendanceChart.tsx`, `TasksOverviewWidget.tsx`).
 - [x] Dashboard dùng tiêu đề **Dashboard** và thanh **Tìm kiếm & Bộ lọc** theo mẫu Học viên.
+- [x] Cột **Trao đổi với học viên** xem trước tối đa hai dòng. **Xem đầy đủ** giữ nguyên xuống dòng và cho phép sửa, lưu ghi chú theo quyền hiện có.
 - [x] FilterBar dùng chung (`DashboardPage.tsx`, `CarePage.tsx`).
 
 ### 6.5 Permission

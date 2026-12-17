@@ -520,7 +520,7 @@ Trang Học viên là mẫu cho `FilterBar variant="learning"`. Cấu trúc này
 - Hàng 2: `Hiển thị` và `Cột hiển thị` luôn đứng đầu hàng, kế đến chế độ xem/checkbox/tuần-tháng; ngày hoặc kỳ ở cuối hàng, căn phải. Nhóm cột không bị đẩy sang cuối hàng.
 - Không có nút khớp theo giáo viên tại hàng 2 của Lớp học/Điểm danh (cả Theo học viên và Theo lớp học). Bulk action theo dòng đã chọn trong bảng vẫn giữ nguyên.
 - Hàng cuối hiển thị `Đang áp dụng` và nút xóa bên phải. Nhiệm vụ đặt số nhiệm vụ đang hiển thị bên trái hàng thứ hai, cạnh các điều kiện đang áp dụng.
-- **Thu gọn/Mở rộng tất cả lớp** nằm ở mép phải của bảng Theo lớp học.
+- **Thu gọn/Mở rộng tất cả lớp** nằm cạnh ô ngày ở bên phải hàng hiển thị khi xem Theo lớp học.
 - Đồng bộ và Sao lưu mặc định **Tất cả chương trình**. Các ô chọn tại đây dài hơn để hiện đầy đủ tên lựa chọn.
 - Với bảng yêu cầu chọn Kaiwa hoặc JLPT, ô chọn chương trình mặc định Kaiwa và nằm ở hàng điều kiện. Hàng `Đang áp dụng` tóm tắt các điều kiện có thể xóa. Xóa bộ lọc giữ chương trình đang chọn.
 - Trên mobile, ô tìm kiếm chiếm cả hàng và các ô lọc ngắn có thể đứng cạnh nhau. Thanh lọc dùng chung áp dụng cách chia này cho các trang danh sách.

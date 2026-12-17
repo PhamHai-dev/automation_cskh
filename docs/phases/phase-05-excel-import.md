@@ -12,6 +12,8 @@ Khi tạo hồ sơ học viên Kaiwa mới từ Web, import Excel hoặc đồng
 
 Lần đầu nạp danh sách nguồn sau cập nhật sẽ bổ sung nguồn còn thiếu cho học viên Kaiwa hiện có chưa lưu trữ. Giữ nguyên cấu hình đã khớp theo mã học viên hoặc theo tên khi tên xác định được duy nhất một hồ sơ.
 
+Trong Báo cáo HV, học viên có ghi danh Kaiwa mở được trang Báo cáo học tập ngay. Nếu chưa có báo cáo đã lưu hoặc đường dẫn, trang mở mẫu báo cáo của ghi danh Kaiwa mới nhất. Bản đồng bộ hiển thị trong báo cáo của ghi danh nhận dữ liệu.
+
 ## Mục tiêu
 
 Import dữ liệu thực tế có preview/mapping/validation/log; không import âm thầm.

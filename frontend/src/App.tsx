@@ -1,5 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { roleHome } from './lib/role-home';
+import { ShiftHandoversPage } from './features/shift-handovers/ShiftHandoversPage';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { AppLayout } from './layouts/AppLayout';
 import { LoginPage } from './pages/auth/LoginPage';
@@ -44,13 +46,7 @@ import './styles/tokens.css';
 
 const RoleHomeRedirect = () => {
   const { user } = useAuth();
-  const isTeacherOnly = Boolean(
-    user?.roles.includes('TEACHER') &&
-      !user?.roles.includes('ADMIN') &&
-      !user?.roles.includes('MANAGE') &&
-      !user?.roles.includes('CS')
-  );
-  return <Navigate to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} replace />;
+  return <Navigate to={roleHome(user?.roles)} replace />;
 };
 
 function App() {
@@ -67,6 +63,9 @@ function App() {
           <Route element={<AppLayout />}>
             {/* Default Home Redirect */}
             <Route path="/" element={<RoleHomeRedirect />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGE', 'CS', 'CTV']} />}>
+              <Route path="/shift-handovers" element={<ShiftHandoversPage />} />
+            </Route>
 
             {/* Admin Settings */}
             <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>

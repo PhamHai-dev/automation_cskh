@@ -15,10 +15,12 @@ import { startAutoAttendanceScheduler, stopAutoAttendanceScheduler } from './mod
 import { startGoogleSheetSyncScheduler, stopGoogleSheetSyncScheduler } from './modules/imports/sheet-sync.service';
 import { startCsSheetBackupScheduler, stopCsSheetBackupScheduler } from './modules/imports/sheet-backup.service';
 import { startActivityLogRetentionScheduler, stopActivityLogRetentionScheduler } from './modules/activity-logs/activity-log-retention';
+import { startShiftHandoverScheduler } from './modules/shift-handovers/shift-handovers.scheduler';
 
 const log = createLogger('Server');
 
 const PORT = parseInt(env.PORT, 10);
+let shiftHandoverScheduler: ReturnType<typeof startShiftHandoverScheduler> | undefined;
 
 const server = app.listen(PORT, async () => {
   // Setup Socket.IO server + register Zalo & LINE real-time handlers
@@ -36,6 +38,7 @@ const server = app.listen(PORT, async () => {
       nodeEnv: env.NODE_ENV,
     });
   } else {
+    shiftHandoverScheduler = startShiftHandoverScheduler();
     // Wire listener-factory to pool events FIRST (message/friend/group routing).
     // Must run before init(): reconnectAll() emits session:connected synchronously
     // during boot, and a late subscription would miss those events.
@@ -143,6 +146,7 @@ const server = app.listen(PORT, async () => {
 // Graceful shutdown
 async function shutdown(signal: string): Promise<void> {
   log.info('Shutting down', { signal });
+  await shiftHandoverScheduler?.stop();
 
   // Stop accepting new connections
   if (server.listening) {

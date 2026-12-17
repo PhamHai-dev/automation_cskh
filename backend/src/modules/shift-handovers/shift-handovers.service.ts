@@ -1,0 +1,295 @@
+import { Prisma, ShiftHandover } from '@prisma/client';
+import { AuthUser } from '../../middlewares/auth.middleware';
+import { AppError } from '../../middlewares/error.middleware';
+import { prisma } from '../../prisma/client';
+import { getStudentCsScope } from '../students/students.repository';
+import { activePeople, audit, enrollmentCandidates, findShift, itemInclude, serializable, shiftInclude } from './shift-handovers.repository';
+import type { ItemChange, NewItem, ShiftInput } from './shift-handovers.schema';
+
+const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+const isStaff = (actor: AuthUser) => actor.roles.some(role => ['ADMIN', 'MANAGE', 'CS'].includes(role));
+
+export function vietnamTime(now = new Date()) {
+  return new Date(now.getTime() + 7 * 3600000).toISOString();
+}
+
+async function assignedShift(db: Prisma.TransactionClient, date: Date, actor: AuthUser) {
+  const shift = await findShift(db, date);
+  if (!shift || !actor.roles.includes('CTV') || shift.ctv_id !== actor.id) {
+    throw new AppError(403, 'Bạn không được phân công ca này');
+  }
+  return shift;
+}
+
+async function subject(db: Prisma.TransactionClient, csId: number, input: Pick<NewItem, 'program' | 'subjectCode' | 'subjectName' | 'enrollmentId'>) {
+  const { program, subjectCode, subjectName, enrollmentId } = input;
+  if (enrollmentId) {
+    const [enrollment] = await enrollmentCandidates(db, csId, program, undefined, enrollmentId);
+    if (!enrollment) throw new AppError(403, 'Ghi danh không thuộc CVHT và chương trình đã chọn');
+    return {
+      program, enrollment_id: enrollmentId, subject_code: enrollment.student.external_id,
+      subject_name: enrollment.student.full_name,
+    };
+  }
+  return { program, enrollment_id: null, subject_code: subjectCode || null, subject_name: subjectName || null };
+}
+
+export async function listHandovers(date: Date, actor: AuthUser) {
+  const staff = isStaff(actor);
+  const admin = actor.roles.includes('ADMIN');
+  const ctv = actor.roles.includes('CTV');
+  const scope = staff ? await getStudentCsScope(actor) : [];
+  const shift = await findShift(prisma, date);
+  const staffFilter: Prisma.ShiftHandoverWhereInput = {
+    ...(scope ? { cs_id: { in: scope } } : {}),
+    AND: [
+      { OR: [{ origin: 'DAY' }, { returned_at: { not: null } }] },
+      { OR: [
+        { work_date: date },
+        { shift: { work_date: date } },
+        { work_date: { lt: date }, state: 'DRAFT' },
+        { work_date: { lt: date }, returned_at: { not: null }, cvht_result: { in: ['PENDING', 'IN_PROGRESS'] } },
+        { work_date: { lt: date }, state: 'NEEDS_INFO' },
+      ] },
+    ],
+  };
+  const items = await prisma.shiftHandover.findMany({
+    where: {
+      OR: [
+        ...(staff ? [staffFilter] : []),
+        ...(ctv ? [{ shift: { ctv_id: actor.id, work_date: date }, state: { not: 'DRAFT' as const } }] : []),
+        ...(ctv ? [{ shift: { ctv_id: actor.id }, state: 'NEEDS_INFO' as const }] : []),
+      ],
+    },
+    include: itemInclude,
+    orderBy: [{ work_date: 'desc' }, { id: 'desc' }],
+  });
+  const ownsShift = ctv && shift?.ctv_id === actor.id;
+  const [csOptions, ctvOptions] = await Promise.all([
+    ownsShift && !shift.closed_at ? activePeople(prisma, 'CS') : [],
+    admin ? activePeople(prisma, 'CTV') : [],
+  ]);
+  return {
+    shift: staff || ownsShift ? shift : null,
+    items: items.map(item => {
+      const owns = staff && (!scope || scope.includes(item.cs_id));
+      const assigned = ctv && item.shift?.ctv_id === actor.id;
+      if (owns && !assigned && !item.returned_at) return { ...item, night_note: null, situation: null };
+      if (owns) return item;
+      const { enrollment_id, handling, due_at, cvht_result, created_by_id, import_key, ...visible } = item;
+      return visible;
+    }),
+    csOptions,
+    ctvOptions,
+  };
+}
+
+export async function configureShift(date: Date, input: ShiftInput, actor: AuthUser) {
+  return serializable(async tx => {
+    const current = await findShift(tx, date);
+    if (current?.closed_at) throw new AppError(409, 'Ca này đã chốt');
+    if (current && current.ctv_id !== input.ctvId && await tx.shiftHandover.count({ where: { shift_id: current.id } })) {
+      throw new AppError(409, 'Ca đã có việc. Vui lòng giữ CTV đã phân công.');
+    }
+    const target = await tx.user.findUnique({ where: { id: input.ctvId }, select: { active: true, roles: true } });
+    if (!target?.active || !Array.isArray(target.roles) || !target.roles.includes('CTV')) {
+      throw new AppError(400, 'Vui lòng chọn tài khoản CTV đang hoạt động');
+    }
+    const data = {
+      ctv_id: input.ctvId,
+      auto_send_time: input.autoSendTime,
+      start_time: input.startTime === undefined ? current?.start_time ?? null : input.startTime,
+      end_time: input.endTime === undefined ? current?.end_time ?? null : input.endTime,
+    };
+    if (data.start_time && data.start_time === data.end_time) {
+      throw new AppError(400, 'Giờ bắt đầu và kết thúc ca phải khác nhau');
+    }
+    const shift = await tx.handoverShift.upsert({
+      where: { work_date: date }, create: { work_date: date, ...data }, update: data, include: shiftInclude,
+    });
+    await audit(tx, actor.id, 'CONFIGURED', shift.id, data, undefined, 'HandoverShift');
+    return shift;
+  });
+}
+
+export async function createHandover(input: NewItem, actor: AuthUser) {
+  return serializable(async tx => {
+    const night = input.origin === 'NIGHT';
+    let csId = actor.id;
+    let shiftId: number | undefined;
+    if (night) {
+      const shift = await assignedShift(tx, input.date, actor);
+      if (shift.closed_at) throw new AppError(409, 'Ca này đã chốt');
+      const owner = input.csId ? await tx.user.findUnique({ where: { id: input.csId } }) : null;
+      if (!owner?.active || !Array.isArray(owner.roles) || !owner.roles.includes('CS')) {
+        throw new AppError(400, 'Vui lòng chọn CVHT nhận việc');
+      }
+      csId = owner.id;
+      shiftId = shift.id;
+    } else if (!actor.roles.includes('CS')) {
+      throw new AppError(403, 'Chỉ CVHT có thể lập bàn giao ca ngày');
+    }
+    const item = await tx.shiftHandover.create({ data: {
+      ...await subject(tx, csId, input),
+      cs_id: csId, shift_id: shiftId, created_by_id: actor.id, work_date: input.date,
+      origin: input.origin, issue: input.issue, state: night ? 'SENT' : 'DRAFT',
+      night_note: night ? input.nightNote : undefined,
+    } });
+    await audit(tx, actor.id, 'CREATED', item.id, {
+      issue: item.issue, origin: item.origin, cs_id: csId, night_note: item.night_note,
+    });
+    return { id: item.id, version: item.version };
+  });
+}
+
+export async function updateHandover(id: number, input: ItemChange, actor: AuthUser) {
+  return serializable(async tx => {
+    const item = await tx.shiftHandover.findUnique({ where: { id }, include: { shift: true } });
+    const owns = actor.roles.includes('CS') && item?.cs_id === actor.id;
+    const assigned = actor.roles.includes('CTV') && item?.shift?.ctv_id === actor.id;
+    const nightAction = input.action === 'night_result' || input.action === 'return_info';
+    if (!item || (nightAction ? !assigned : !owns)) throw new AppError(403, 'Việc nằm ngoài phạm vi phụ trách');
+    if (item.version !== input.version) throw new AppError(409, 'Dòng đã thay đổi. Vui lòng tải lại.');
+    let changes: Prisma.ShiftHandoverUncheckedUpdateInput;
+    let history: Prisma.InputJsonObject;
+    switch (input.action) {
+      case 'edit':
+        if (item.state !== 'DRAFT') throw new AppError(409, 'Chỉ sửa được dòng nháp');
+        changes = { ...await subject(tx, actor.id, input), issue: input.issue };
+        history = { issue: input.issue, program: input.program };
+        break;
+      case 'night_result':
+      case 'return_info': {
+        const supplement = input.action === 'return_info';
+        if (supplement ? item.state !== 'NEEDS_INFO' : item.state !== 'SENT' || item.shift?.closed_at) {
+          throw new AppError(409, 'Dòng không còn ở trạng thái CTV có thể cập nhật');
+        }
+        history = { situation: input.situation, night_note: input.nightNote };
+        changes = {
+          situation: input.situation, night_note: input.nightNote,
+          ...(supplement ? { state: 'RETURNED', returned_at: new Date(), cvht_result: 'PENDING' } : {}),
+        };
+        break;
+      }
+      case 'cvht_result':
+      case 'request_info':
+        if (item.state !== 'RETURNED') throw new AppError(409, 'CTV chưa trả kết quả cho dòng này');
+        if (input.action === 'request_info') {
+          if (!item.shift) throw new AppError(409, 'Việc nhập Excel chưa gắn với tài khoản CTV');
+          history = { info_request: input.request };
+          changes = { state: 'NEEDS_INFO', info_request: input.request };
+        } else {
+          history = { cvht_result: input.result, handling: input.handling, due_at: input.dueAt };
+          changes = { cvht_result: input.result, handling: input.handling, due_at: input.dueAt ? new Date(input.dueAt) : null };
+        }
+        break;
+    }
+    const saved = await tx.shiftHandover.updateMany({
+      where: { id, version: input.version }, data: { ...changes, version: { increment: 1 } },
+    });
+    if (!saved.count) throw new AppError(409, 'Dòng đã thay đổi. Vui lòng tải lại.');
+    await audit(tx, actor.id, input.action.toUpperCase(), id, history, {
+      state: item.state, issue: item.issue, situation: item.situation, night_note: item.night_note,
+      cvht_result: item.cvht_result, handling: item.handling, info_request: item.info_request,
+      due_at: item.due_at?.toISOString() ?? null,
+    });
+    return { id, version: item.version + 1 };
+  });
+}
+
+async function sendDrafts(db: Prisma.TransactionClient, items: ShiftHandover[], now: Date, automatic = false) {
+  const dates = new Map<string, number>();
+  const local = vietnamTime(now);
+  let count = 0;
+  for (const item of items) {
+    const key = dateKey(item.work_date);
+    let shiftId = dates.get(key);
+    if (shiftId === undefined) {
+      const shift = await db.handoverShift.findFirst({
+        where: {
+          closed_at: null, work_date: { gte: item.work_date },
+          ctv: { active: true, roles: { array_contains: 'CTV' } },
+        },
+        orderBy: { work_date: 'asc' },
+        select: { id: true, work_date: true, auto_send_time: true },
+      });
+      const due = shift?.auto_send_time && dateKey(shift.work_date) + 'T' + shift.auto_send_time <= local.slice(0, 16);
+      shiftId = shift && (!automatic || due) ? shift.id : 0;
+      dates.set(key, shiftId);
+    }
+    if (!shiftId) continue;
+    const changed = await db.shiftHandover.updateMany({
+      where: { id: item.id, state: 'DRAFT', version: item.version },
+      data: { shift_id: shiftId, state: 'SENT', sent_at: now, version: { increment: 1 } },
+    });
+    if (automatic && changed.count) await audit(db, item.cs_id, 'AUTO_SENT', item.id, { shift_id: shiftId });
+    count += changed.count;
+  }
+  return count;
+}
+
+export async function sendHandovers(ids: number[], actor: AuthUser) {
+  return serializable(async tx => {
+    const unique = [...new Set(ids)];
+    const rows = await tx.shiftHandover.findMany({ where: { id: { in: unique }, cs_id: actor.id, origin: 'DAY' } });
+    if (rows.length !== unique.length) throw new AppError(403, 'Có dòng ngoài phạm vi phụ trách');
+    const drafts = rows.filter(row => row.state === 'DRAFT');
+    const sent = await sendDrafts(tx, drafts, new Date());
+    if (sent !== drafts.length) throw new AppError(409, 'Chưa có ca mở để gửi các dòng đã chọn');
+    if (sent) await audit(tx, actor.id, 'SENT', drafts[0].id, { ids: drafts.map(row => row.id) });
+    return { sent };
+  });
+}
+
+export async function sendScheduledHandovers(now = new Date()) {
+  const local = vietnamTime(now);
+  const today = new Date(local.slice(0, 10) + 'T00:00:00Z');
+  const latest = await prisma.handoverShift.findFirst({
+    where: { closed_at: null, work_date: { lte: today }, auto_send_time: { not: null },
+      OR: [{ work_date: { lt: today } }, { auto_send_time: { lte: local.slice(11, 16) } }],
+      ctv: { active: true, roles: { array_contains: 'CTV' } },
+    },
+    orderBy: { work_date: 'desc' },
+    select: { work_date: true },
+  });
+  if (!latest) return 0;
+  let sent = 0;
+  let lastId = 0;
+  for (;;) {
+    const batch = await serializable(async tx => {
+      const drafts = await tx.shiftHandover.findMany({
+        where: {
+          id: { gt: lastId }, state: 'DRAFT', work_date: { lte: latest.work_date },
+          cs: { active: true, roles: { array_contains: 'CS' } },
+        },
+        orderBy: { id: 'asc' },
+        take: 200,
+      });
+      return { lastId: drafts.at(-1)?.id, sent: await sendDrafts(tx, drafts, now, true) };
+    });
+    if (batch.lastId === undefined) return sent;
+    lastId = batch.lastId;
+    sent += batch.sent;
+  }
+}
+
+export async function closeHandover(date: Date, actor: AuthUser) {
+  return serializable(async tx => {
+    const shift = await assignedShift(tx, date, actor);
+    if (shift.closed_at) return { returned: 0 };
+    if (dateKey(date) > vietnamTime().slice(0, 10)) throw new AppError(409, 'Chưa tới ngày trực');
+    const now = new Date();
+    const where = { shift_id: shift.id, state: 'SENT' as const };
+    await tx.shiftHandover.updateMany({ where: { ...where, situation: null }, data: { situation: 'INCOMPLETE' } });
+    const returned = await tx.shiftHandover.updateMany({
+      where, data: { state: 'RETURNED', cvht_result: 'PENDING', returned_at: now, version: { increment: 1 } },
+    });
+    await tx.handoverShift.update({ where: { id: shift.id }, data: { closed_at: now } });
+    await audit(tx, actor.id, 'CLOSED', shift.id, { returned: returned.count }, undefined, 'HandoverShift');
+    return { returned: returned.count };
+  });
+}
+
+export async function lookupHandovers(actor: AuthUser, program: string, search: string) {
+  return enrollmentCandidates(prisma, actor.id, program, search);
+}

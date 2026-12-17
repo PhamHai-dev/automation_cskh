@@ -1,5 +1,28 @@
 # Project Changelog
 
+## 2026-12-17 — Vị trí của Bàn giao ca
+
+- Đặt **Bàn giao ca** ngay sau **Báo cáo HV** trong nhóm **Chăm sóc khách hàng**.
+
+## 2026-12-17 — Xem ghi chú trao đổi với học viên
+
+- Giới hạn bản xem trước trong bảng Báo cáo HV và thêm nút mở toàn bộ ghi chú khi nội dung dài.
+- Hiển thị tối đa hai dòng trong bảng. Người có quyền sửa có thể lưu ghi chú ngay trong hộp Xem đầy đủ.
+
+## 2026-12-17 — Hiển thị báo cáo học tập Kaiwa
+
+- Cột Báo cáo học tập tìm trong các ghi danh Kaiwa của dòng học viên và mở đúng ghi danh có báo cáo. Báo cáo đồng bộ từ Excel hiển thị kể cả khi thiếu đường dẫn.
+- Học viên có ghi danh Kaiwa mở được mẫu báo cáo ngay cả khi chưa đồng bộ.
+
+## 2026-12-15 — Bàn giao ca CVHT và CTV
+
+- Thêm quyền CTV, chuyển việc ca ngày sang ca tối, chốt và trả kết quả cho CVHT.
+- Thêm xem trước Excel các việc còn mở cho Kaiwa và JLPT.
+
+## 2026-12-15 — Cột mã giáo viên trong Điểm danh & Lớp học
+
+- Thêm cột **Mã GV** vào bảng lớp và bảng học viên của trang Điểm danh & Lớp học.
+
 ## 2026-12-15 — Bố cục bộ lọc điểm danh
 
 - Giữ tìm kiếm, lọc nhanh và bộ lọc nâng cao trên một hàng khi đủ chỗ. Bỏ viết hoa toàn bộ nhãn trường trong hộp sửa lớp.

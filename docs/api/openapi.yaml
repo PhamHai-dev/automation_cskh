@@ -13,6 +13,165 @@ security:
   - bearerAuth: []
 
 paths:
+  /shift-handovers:
+    get:
+      summary: Danh sách bàn giao theo ngày và phạm vi tài khoản
+      parameters:
+        - in: query
+          name: date
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Ca trực, các dòng và danh sách tài khoản phù hợp }
+  /shift-handovers/shifts/{date}:
+    parameters:
+      - in: path
+        name: date
+        required: true
+        schema: { type: string, format: date }
+    put:
+      summary: ADMIN phân một CTV cho ca và cấu hình giờ tự gửi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ctvId, autoSendTime]
+              properties:
+                ctvId: { type: integer, minimum: 1 }
+                autoSendTime: { type: [string, 'null'] }
+                startTime: { type: [string, 'null'] }
+                endTime: { type: [string, 'null'] }
+      responses:
+        '200': { description: Ca trực đã lưu }
+        '409': { description: Ca đã đóng hoặc đã phát sinh việc }
+  /shift-handovers/shifts/{date}/close:
+    parameters:
+      - in: path
+        name: date
+        required: true
+        schema: { type: string, format: date }
+    post:
+      summary: CTV được phân công chốt ca và trả việc cho CVHT
+      responses:
+        '200': { description: Ca đã chốt và số dòng đã trả }
+        '403': { description: Ngoài phạm vi ca trực }
+  /shift-handovers/items:
+    post:
+      summary: Tạo bàn giao ca ngày hoặc việc phát sinh ca tối
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, origin, program, issue]
+              properties:
+                date: { type: string, format: date }
+                origin: { type: string, enum: [DAY, NIGHT] }
+                csId: { type: integer }
+                program: { type: string, enum: [KAIWA, JLPT] }
+                subjectCode: { type: string }
+                subjectName: { type: string }
+                enrollmentId: { type: integer }
+                issue: { type: string }
+                nightNote: { type: string }
+      responses:
+        '201': { description: Dòng đã tạo }
+  /shift-handovers/items/{id}:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: integer }
+    patch:
+      summary: Sửa nháp, ghi kết quả hoặc yêu cầu và gửi lại bổ sung
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, version]
+              properties:
+                action: { type: string, enum: [edit, night_result, cvht_result, request_info, return_info] }
+                version: { type: integer, minimum: 1 }
+                program: { type: string, enum: [KAIWA, JLPT] }
+                subjectCode: { type: string }
+                subjectName: { type: string }
+                enrollmentId: { type: integer, nullable: true }
+                issue: { type: string }
+                situation: { type: string, enum: [COMPLETE, INCOMPLETE] }
+                nightNote: { type: string }
+                result: { type: string, enum: [IN_PROGRESS, DONE] }
+                handling: { type: string }
+                dueAt: { type: string, format: date-time, nullable: true }
+                request: { type: string }
+      responses:
+        '200': { description: Dòng đã cập nhật }
+        '409': { description: Phiên bản hoặc trạng thái đã đổi }
+  /shift-handovers/send:
+    post:
+      summary: CVHT gửi các dòng nháp được chọn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 200, items: { type: integer } }
+      responses:
+        '200': { description: Số dòng đã gửi }
+        '409': { description: Chưa có ca mở phù hợp }
+  /shift-handovers/enrollments:
+    get:
+      summary: Tra ghi danh trong phạm vi CVHT
+      parameters:
+        - in: query
+          name: search
+          required: true
+          schema: { type: string, minLength: 2 }
+        - in: query
+          name: program
+          required: true
+          schema: { type: string, enum: [KAIWA, JLPT] }
+      responses:
+        '200': { description: Danh sách tối đa 20 ghi danh }
+  /shift-handovers/import/preview:
+    post:
+      summary: ADMIN xem trước việc còn mở từ workbook
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, program]
+              properties:
+                file: { type: string, format: binary }
+                program: { type: string, enum: [KAIWA, JLPT] }
+      responses:
+        '200': { description: Các dòng kèm trạng thái và mã xác nhận }
+  /shift-handovers/import/confirm:
+    post:
+      summary: ADMIN nhập các dòng hợp lệ đã chọn
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, program, selected]
+              properties:
+                file: { type: string, format: binary }
+                program: { type: string, enum: [KAIWA, JLPT] }
+                selected: { type: string, description: Mảng JSON các mã dòng đã chọn }
+      responses:
+        '200': { description: Số dòng nhập và số dòng đã tồn tại }
+        '409': { description: Lựa chọn không còn hợp lệ }
   /api/v1/imports/sheet-backup/configs/{id}/jlpt-preview:
     post:
       tags: [Imports]

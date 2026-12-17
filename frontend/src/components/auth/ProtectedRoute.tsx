@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { roleHome } from '../../lib/role-home';
 
 interface ProtectedRouteProps {
   allowedRoles?: string[];
@@ -22,12 +23,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) 
   }
 
   if (allowedRoles && !user.roles.some((role) => allowedRoles.includes(role))) {
-    const isTeacherOnly =
-      user.roles.includes('TEACHER') &&
-      !user.roles.includes('ADMIN') &&
-      !user.roles.includes('MANAGE') &&
-      !user.roles.includes('CS');
-    return <Navigate to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} replace />;
+    return <Navigate to={roleHome(user.roles)} replace />;
   }
 
   return <Outlet />;

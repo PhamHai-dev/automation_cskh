@@ -31,6 +31,7 @@ const ROLE_LABELS: Record<string, string> = {
   MANAGE: 'Quản lý nhóm',
   CS: 'Nhân viên CVHT',
   TEACHER: 'Giáo viên',
+  CTV: 'Cộng tác viên',
 };
 
 export const UsersPage: React.FC = () => {
@@ -335,6 +336,7 @@ export const UsersPage: React.FC = () => {
             <option value="MANAGE">Quản lý nhóm (MANAGE)</option>
             <option value="CS">Nhân viên CVHT (CS)</option>
             <option value="TEACHER">Giáo viên (TEACHER)</option>
+            <option value="CTV">Cộng tác viên (CTV)</option>
           </select>
         </FilterBar>
 
@@ -430,7 +432,7 @@ export const UsersPage: React.FC = () => {
               Phân quyền vai trò hệ thống *
             </label>
             <div className="grid grid-cols-2 gap-2">
-              {['ADMIN', 'MANAGE', 'CS', 'TEACHER'].map((role) => (
+              {['ADMIN', 'MANAGE', 'CS', 'TEACHER', 'CTV'].map((role) => (
                 <label
                   key={role}
                   className={`flex items-center gap-2 p-2.5 border rounded-xl text-xs cursor-pointer transition ${

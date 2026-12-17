@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { roleHome } from '../lib/role-home';
 import { reconciliationApi } from '../features/attendance/api/reconciliation.api';
 import {
   Home,
@@ -85,6 +86,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('teacher-attendance-updated', handleRefresh);
   }, [loadAttendanceCount]);
 
+  const careNavGroup: NavGroup = {
+    title: 'CHĂM SÓC KHÁCH HÀNG',
+    items: [
+      {
+        name: 'Học viên',
+        path: '/students',
+        icon: <Users className="w-5 h-5 shrink-0" />,
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+        end: true,
+      },
+      {
+        name: 'Báo cáo HV',
+        path: '/students/care-reports',
+        icon: <FileText className="w-5 h-5 shrink-0" />,
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+      },
+      {
+        name: 'Bàn giao ca',
+        path: '/shift-handovers',
+        icon: <ClipboardCheck className="w-5 h-5 shrink-0" />,
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'CTV'],
+      },
+      {
+        name: 'Nhiệm vụ & Thông báo',
+        path: '/care',
+        icon: <HeartHandshake className="w-5 h-5 shrink-0" />,
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+      },
+    ],
+  };
+
   const staffNavGroups: NavGroup[] = [
     {
       title: 'TỔNG QUAN',
@@ -97,30 +129,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
       ],
     },
-    {
-      title: 'CHĂM SÓC KHÁCH HÀNG',
-      items: [
-        {
-          name: 'Học viên',
-          path: '/students',
-          icon: <Users className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
-          end: true,
-        },
-        {
-          name: 'Báo cáo HV',
-          path: '/students/care-reports',
-          icon: <FileText className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
-        },
-        {
-          name: 'Nhiệm vụ & Thông báo',
-          path: '/care',
-          icon: <HeartHandshake className="w-5 h-5 shrink-0" />,
-          allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
-        },
-      ],
-    },
+    careNavGroup,
     {
       title: 'ĐÀO TẠO',
       items: [
@@ -361,6 +370,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         },
       ],
     },
+    careNavGroup,
   ];
 
   const navGroups = isTeacherOnly ? teacherNavGroups : staffNavGroups;
@@ -374,7 +384,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="h-full w-64 bg-surface border-r border-border/80 flex flex-col select-none">
       {/* Brand Header */}
       <div className="h-16 flex items-center justify-between px-4 border-b border-border/80 shrink-0">
-        <NavLink to={isTeacherOnly ? '/teacher/dashboard' : '/dashboard'} className="flex items-center gap-3 overflow-hidden">
+        <NavLink to={roleHome(userRoles)} className="flex items-center gap-3 overflow-hidden">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-primary to-accent flex items-center justify-center text-white shadow-md shadow-primary/20 shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>

@@ -309,6 +309,8 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
     if (!visibleColumns) return true;
     return visibleColumns[key] !== false;
   };
+  const getTeacherCode = (teacher: any): string =>
+    teacher?.code || teacher?.teacher_profile?.teacher_code || teacher?.teacher_code || '—';
 
   // Filters dùng chung cho cả 2 chế độ (đồng bộ với URL + EnrollmentFilterBar)
   const [programFilter, setProgramFilter] = useState<ProgramFilter>(() => readProgramFilter(searchParams));
@@ -1289,7 +1291,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
             start_time: formatScheduleTimeDisplay(schedule?.start_time),
             schedule_pattern: schedule?.schedule_pattern || '',
             teacher_name: mainTeacher?.name || '—',
-            teacher_code: (mainTeacher as any)?.code || '—',
+            teacher_code: getTeacherCode(mainTeacher),
             class_name: cleanedClassName,
             sale_name: st.sale_name || '—',
             program_type: st.program_type || (cls.level?.toUpperCase().includes('N') ? 'JLPT' : 'KAIWA'),
@@ -3544,7 +3546,7 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
   const totalClassesCount = quickClassFocus ? classes.length : classesMeta?.total ?? tableClasses.length;
   const showJlptLearningColumns = jlptLearningLogEnabled && programFilter === 'JLPT';
 
-  const visibleOptionalColsCount = ['level', 'model_type', 'teacher_name', 'schedule_pattern', 'status']
+  const visibleOptionalColsCount = ['level', 'model_type', 'teacher_name', 'teacher_code', 'schedule_pattern', 'status']
     .filter(isColVisible).length;
   const classIdentityColumnCount = (showClassSelection ? 3 : 2) + visibleOptionalColsCount;
   const classAttendanceColumnCount = 1 +
@@ -3713,6 +3715,18 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
               activeTab={activeTab} selectedDate={selectedDate} onDateChange={setSelectedDate}
               periodDate={currentPeriodDate} onPeriodChange={setCurrentPeriodDate}
               periodMode={detailedFilterMode} onPeriodModeChange={setDetailedFilterMode}
+              classListAction={displayMode === 'classes' && activeTab !== 'stats' && !showTeacherWeek && tableClasses.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleToggleExpandAll}
+                  leftIcon={allExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  className="h-8 whitespace-nowrap text-xs text-text-secondary"
+                >
+                  {allExpanded ? 'Thu gọn tất cả lớp' : 'Mở rộng tất cả lớp'}
+                </Button>
+              )}
             />
           </>
         }
@@ -3795,19 +3809,6 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
         )
       ) : (
       <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
-        {filteredClasses.length > 0 && (
-          <div className="flex justify-end border-b border-border/80 px-3 py-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleToggleExpandAll}
-              leftIcon={allExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              className="h-8 text-xs text-text-secondary"
-            >
-              {allExpanded ? 'Thu gọn tất cả lớp' : 'Mở rộng tất cả lớp'}
-            </Button>
-          </div>
-        )}
         {/* Thanh Nghiệp Vụ Hàng Loạt (Bulk Action Bar) dùng chung cho cả 3 Role ở chế độ Theo Lớp học */}
         {(selectedEnrollmentIds.size > 0 || selectedClassIds.size > 0) &&
           (activeTab === 'quick' || (activeTab === 'detailed' && !isTeacher)) && (
@@ -4071,6 +4072,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                 {isColVisible('teacher_name') && (
                   <th scope="col" className="px-3 py-3 border-r border-border/60 whitespace-nowrap min-w-[130px]">
                     Giáo viên
+                  </th>
+                )}
+                {isColVisible('teacher_code') && (
+                  <th scope="col" className="px-3 py-3 border-r border-border/60 text-center whitespace-nowrap min-w-[88px]">
+                    Mã GV
                   </th>
                 )}
                 {isColVisible('schedule_pattern') && (
@@ -4397,6 +4403,12 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                             ) : (
                               <span className="italic text-text-muted">Chưa phân công</span>
                             )}
+                          </td>
+                        )}
+
+                        {isColVisible('teacher_code') && (
+                          <td data-align="center" data-wrap="nowrap" className="px-3 py-2.5 border-r border-border/60 font-mono text-xs text-text-secondary whitespace-nowrap">
+                            {getTeacherCode(mainTeacher)}
                           </td>
                         )}
 
@@ -4781,6 +4793,11 @@ export const ClassesPage: React.FC<ClassesPageProps> = ({ initialDisplayMode }) 
                                 {isColVisible('teacher_name') && (
                                   <td data-align="left" data-wrap="normal" className="px-3 py-2 border-r border-border/50 text-[11px] text-text-muted whitespace-nowrap">
                                     {mainTeacher?.name || '—'}
+                                  </td>
+                                )}
+                                {isColVisible('teacher_code') && (
+                                  <td data-align="center" data-wrap="nowrap" className="px-3 py-2 border-r border-border/50 font-mono text-[11px] text-text-muted whitespace-nowrap">
+                                    {getTeacherCode(mainTeacher)}
                                   </td>
                                 )}
                                 {isColVisible('schedule_pattern') && (

@@ -15,7 +15,7 @@
 
 `User` dùng **một cột `roles` kiểu JSON** trong MySQL, không cần bảng `UserRole`. Một user có thể có nhiều role nếu nghiệp vụ cần.
 
-> Vì MySQL không có kiểu mảng enum native như PostgreSQL, `roles` sẽ lưu JSON array, ví dụ `["CS"]` hoặc `["MANAGE", "TEACHER"]`. Backend phải validate chỉ chấp nhận các giá trị `ADMIN`, `MANAGE`, `CS`, `TEACHER`; không cho ghi role tùy ý.
+> MySQL lưu `roles` trong JSON array. Backend nhận `ADMIN`, `MANAGE`, `CS`, `TEACHER` và `CTV`.
 
 | Role | Quyền chính |
 | --- | --- |
@@ -23,6 +23,7 @@
 | **MANAGE** | Quản lý theo **nhóm CS** được gán: thấy enrollment/thống kê của các CS trong nhóm mình quản lý, phân công lại enrollment giữa CS trong nhóm, xem/chỉnh kịch bản Zalo trong phạm vi nhóm |
 | **CS** | Chỉ thấy enrollment được phân công cho mình; điểm danh lớp `learning_system`; cấu hình kịch bản Zalo; ghi log chăm sóc; xem thống kê phần mình phụ trách |
 | **TEACHER** | Chỉ thấy lớp/enrollment mình dạy; tạo buổi học, nhập/upload điểm danh cho lớp Zoom; không thấy dữ liệu nội bộ của CS/Zalo ngoài thông tin cần thiết cho lớp học |
+| **CTV** | Xem việc của ca được phân công, ghi phát sinh, cập nhật kết quả ca, chốt ca và phản hồi yêu cầu bổ sung |
 
 Ví dụ:
 

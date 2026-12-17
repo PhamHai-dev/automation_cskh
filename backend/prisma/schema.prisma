@@ -70,6 +70,10 @@ model User {
   updated_jlpt_learning_records     JlptLearningRecord[]        @relation("JlptLearningRecordUpdater")
   resolved_jlpt_normalization_tasks JlptNormalizationTask[]     @relation("JlptNormalizationResolver")
 
+  handover_shifts   HandoverShift[]
+  owned_handovers   ShiftHandover[] @relation("ShiftHandoverOwner")
+  created_handovers ShiftHandover[] @relation("ShiftHandoverCreator")
+
   @@map("users")
 }
 
@@ -276,6 +280,8 @@ model Enrollment {
   care_logs              CareLog[]
   care_tasks             CareTask[]
   cs_viewers             EnrollmentCsViewer[]
+
+  shift_handovers ShiftHandover[]
 
   @@index([program_type, cs_id])
   @@index([cs_id, status, program_type, created_at])
@@ -1172,6 +1178,84 @@ model CareTask {
 
   @@index([status, assigned_to_id])
   @@map("care_tasks")
+}
+
+model HandoverShift {
+  id             Int             @id @default(autoincrement())
+  work_date      DateTime        @unique @db.Date
+  ctv_id         Int
+  auto_send_time String?         @db.VarChar(5)
+  start_time     String?         @db.VarChar(5)
+  end_time       String?         @db.VarChar(5)
+  closed_at      DateTime?
+  created_at     DateTime        @default(now())
+  updated_at     DateTime        @updatedAt
+  ctv            User            @relation(fields: [ctv_id], references: [id])
+  items          ShiftHandover[]
+
+  @@index([ctv_id, work_date])
+  @@map("handover_shifts")
+}
+
+enum HandoverOrigin {
+  DAY
+  NIGHT
+}
+
+enum HandoverState {
+  DRAFT
+  SENT
+  RETURNED
+  NEEDS_INFO
+}
+
+enum HandoverSituation {
+  COMPLETE
+  INCOMPLETE
+}
+
+enum HandoverCvhtResult {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+model ShiftHandover {
+  id            Int                 @id @default(autoincrement())
+  shift_id      Int?
+  cs_id         Int
+  created_by_id Int
+  enrollment_id Int?
+  work_date     DateTime            @db.Date
+  origin        HandoverOrigin
+  state         HandoverState
+  program       String              @db.VarChar(8)
+  subject_code  String?
+  subject_name  String?
+  issue         String              @db.Text
+  situation     HandoverSituation?
+  night_note    String?             @db.Text
+  cvht_result   HandoverCvhtResult?
+  handling      String?             @db.Text
+  due_at        DateTime?
+  info_request  String?             @db.Text
+  sent_at       DateTime?
+  returned_at   DateTime?
+  import_key    String?             @unique @db.VarChar(64)
+  version       Int                 @default(1)
+  created_at    DateTime            @default(now())
+  updated_at    DateTime            @updatedAt
+  shift         HandoverShift?      @relation(fields: [shift_id], references: [id])
+  cs            User                @relation("ShiftHandoverOwner", fields: [cs_id], references: [id])
+  created_by    User                @relation("ShiftHandoverCreator", fields: [created_by_id], references: [id])
+  enrollment    Enrollment?         @relation(fields: [enrollment_id], references: [id], onDelete: SetNull)
+
+  @@index([cs_id, work_date])
+  @@index([shift_id, state])
+  @@index([state, work_date])
+  @@index([created_by_id])
+  @@index([enrollment_id])
+  @@map("shift_handovers")
 }
 
 model CareMilestoneConfig {

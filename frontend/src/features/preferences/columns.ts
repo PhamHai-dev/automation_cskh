@@ -31,6 +31,8 @@ export const ENROLLMENT_QUICK_COLUMNS: ColumnMeta[] = [
   { key: 'level',          label: 'Khoá học / Trình độ', defaultVisible: true },
   { key: 'email',          label: 'Email',               defaultVisible: false },
   { key: 'model_type',     label: 'Mô hình',             defaultVisible: true },
+  { key: 'teacher_name',   label: 'Giáo viên',           defaultVisible: true },
+  { key: 'teacher_code',   label: 'Mã GV',               defaultVisible: true },
   { key: 'status',         label: 'Trạng thái',          defaultVisible: true },
 ];
 
@@ -52,7 +54,7 @@ export const ENROLLMENT_DETAILED_COLUMNS: ColumnMeta[] = [
   { key: 'start_time',          label: 'Giờ học',                 defaultVisible: false },
   { key: 'schedule_pattern',    label: 'Buổi học',               defaultVisible: true },
   { key: 'teacher_name',        label: 'Giáo viên',               defaultVisible: true },
-  { key: 'teacher_code',        label: 'Mã GV',                   defaultVisible: false },
+  { key: 'teacher_code',        label: 'Mã GV',                   defaultVisible: true },
   { key: 'class_name',          label: 'Tên lớp',                 defaultVisible: true },
   { key: 'sale_name',           label: 'Sale phụ trách',          defaultVisible: false },
 ];
@@ -70,7 +72,7 @@ export const ENROLLMENT_STATS_COLUMNS: ColumnMeta[] = [
   { key: 'model_type',         label: 'Mô hình',             defaultVisible: false },
   { key: 'remaining_sessions', label: 'Số buổi còn lại',     defaultVisible: true },
   { key: 'teacher_name',       label: 'Giáo viên',           defaultVisible: true },
-  { key: 'teacher_code',       label: 'Mã GV',               defaultVisible: false },
+  { key: 'teacher_code',       label: 'Mã GV',               defaultVisible: true },
   { key: 'class_name',         label: 'Tên lớp',             defaultVisible: true },
   { key: 'sale_name',          label: 'Sale phụ trách',      defaultVisible: false },
 ];

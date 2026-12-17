@@ -48,7 +48,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     disconnectSocket();
     localStorage.setItem('accessToken', token);
     setUser(newUser);
-    connectSocket();
+    if (newUser.roles.some(role => ['ADMIN', 'MANAGE', 'CS'].includes(role))) connectSocket();
   };
 
   const logout = async () => {

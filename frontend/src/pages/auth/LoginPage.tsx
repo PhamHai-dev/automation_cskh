@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { roleHome } from '../../lib/role-home';
 import { apiClient } from '../../api/client';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
@@ -37,13 +38,7 @@ export const LoginPage: React.FC = () => {
       const response = await apiClient.post('/auth/login', { email, password });
       login(response.data.accessToken, response.data.user);
       toast.success(`Chào mừng trở lại, ${response.data.user?.name || response.data.user?.email}!`);
-      const roles: string[] = response.data.user?.roles || [];
-      const isTeacherOnly =
-        roles.includes('TEACHER') &&
-        !roles.includes('ADMIN') &&
-        !roles.includes('MANAGE') &&
-        !roles.includes('CS');
-      navigate(isTeacherOnly ? '/teacher/dashboard' : '/dashboard');
+      navigate(roleHome(response.data.user?.roles));
     } catch (err: any) {
       const message = err.response?.data?.message || 'Đăng nhập không thành công. Vui lòng kiểm tra email hoặc mật khẩu.';
       setError(message);
