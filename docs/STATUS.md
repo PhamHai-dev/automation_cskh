@@ -1,8 +1,9 @@
 # Project Status
 
-## Gắn link báo cáo học tập Kaiwa — 2026-12-18
+## Cột hồ sơ và chăm sóc — 2026-12-19
 
-- Link tại cột `Báo cáo học tập` của tab `1.Chăm sóc` được gắn vào nguồn báo cáo riêng của từng học viên. Nguồn tự tạo trống nhận link và giữ nguyên nguồn đã cấu hình thủ công.
+- Học viên và Báo cáo HV hiển thị Mã gói học, Gói học, Tên giáo viên, Nội dung chăm sóc học viên và Trạng thái HV sau từng mốc. JLPT có cột Tình trạng tài khoản riêng.
+- Mẫu JLPT mới dùng W:X cho giáo viên, Y:Z cho lớp và AA:BF cho chăm sóc. Kaiwa đọc tên giáo viên ở AF và mã lớp hiển thị từ dòng cuối của AH. Nguồn học là văn bản lưu theo ghi danh trên Web. [Ánh xạ đồng bộ và sao lưu](api/imports.md)
 
 ## Nhập bàn giao ca trong bảng — 2026-12-17
 

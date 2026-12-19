@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "scripts": {
     "start": "node dist/server.js",
-    "dev": "node ./node_modules/ts-node-dev/lib/bin.js --respawn --transpile-only src/server.ts",
+    "dev": "node --watch --require ts-node/register/transpile-only src/server.ts",
     "build": "node ./node_modules/typescript/bin/tsc",
     "lint": "eslint . --ext .ts",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
@@ -56,6 +56,7 @@
     "socket.io-client": "4.8.3",
     "supertest": "^7.2.2",
     "ts-jest": "^29.4.12",
+    "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.2.2"
   },

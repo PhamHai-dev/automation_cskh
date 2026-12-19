@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+const programMetadataSchema = z.object({
+  learning_source: z.string().trim().nullable().optional(),
+}).passthrough().optional().nullable();
+
 export const createStudentSchema = z.object({
   body: z.object({
     // Student fields
@@ -17,7 +21,7 @@ export const createStudentSchema = z.object({
 
     // Enrollment & Course fields
     program_type: z.enum(['JLPT', 'KAIWA']).optional(),
-    program_metadata: z.record(z.any()).optional().nullable(),
+    program_metadata: programMetadataSchema,
     cs_id: z.number().int().positive().optional(),
     package_code: z.string().optional(),
     course_code: z.string().optional(),
@@ -73,7 +77,7 @@ export const updateStudentSchema = z.object({
 
     // Enrollment & Course fields
     program_type: z.enum(['JLPT', 'KAIWA']).optional(),
-    program_metadata: z.record(z.any()).optional().nullable(),
+    program_metadata: programMetadataSchema,
     cs_id: z.number().int().positive().optional(),
     package_code: z.string().optional(),
     course_code: z.string().optional(),

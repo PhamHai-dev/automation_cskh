@@ -1,11 +1,12 @@
 import type { Row } from 'exceljs';
 
-function profileLayout(hasTeacherCode: boolean) {
-  const offset = Number(hasTeacherCode);
-  const testCount = hasTeacherCode ? 11 : 7;
+function profileLayout(mode: 'legacy' | 'current' | 'expanded') {
+  const offset = mode === 'legacy' ? 0 : mode === 'current' ? 1 : 2;
+  const testCount = mode === 'legacy' ? 7 : 11;
   const afterTests = offset + testCount - 7;
   return {
-    teacherCode: hasTeacherCode ? 23 : undefined,
+    teacherName: mode === 'expanded' ? 23 : 22,
+    teacherCode: mode === 'legacy' ? undefined : 22 + offset,
     classCode: 23 + offset,
     className: 24 + offset,
     care: {
@@ -28,14 +29,21 @@ function profileLayout(hasTeacherCode: boolean) {
   };
 }
 
-export const LEGACY_JLPT_PROFILE_LAYOUT = profileLayout(false);
-export const CURRENT_JLPT_PROFILE_LAYOUT = profileLayout(true);
+export const LEGACY_JLPT_PROFILE_LAYOUT = profileLayout('legacy');
+export const CURRENT_JLPT_PROFILE_LAYOUT = profileLayout('current');
+export const EXPANDED_JLPT_PROFILE_LAYOUT = profileLayout('expanded');
 
 export function detectJlptProfileLayout(header: Row) {
   const label = (column: number) => header.getCell(column).text.trim().toLowerCase()
     .normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/\s+/g, ' ');
-  const teacherHeader = label(23);
-  const current = teacherHeader === 'ma gv' || teacherHeader === 'ma giao vien'
-    || (label(24) === 'ma lop' && label(25) === 'ten lop');
+  const wHeader = label(23);
+  const xHeader = label(24);
+  const yHeader = label(25);
+  if ((wHeader === 'ten gv' || wHeader === 'ten giao vien') &&
+    (xHeader === 'ma gv' || xHeader === 'ma giao vien')) {
+    return EXPANDED_JLPT_PROFILE_LAYOUT;
+  }
+  const current = wHeader === 'ma gv' || wHeader === 'ma giao vien'
+    || (xHeader === 'ma lop' && yHeader === 'ten lop');
   return current ? CURRENT_JLPT_PROFILE_LAYOUT : LEGACY_JLPT_PROFILE_LAYOUT;
 }

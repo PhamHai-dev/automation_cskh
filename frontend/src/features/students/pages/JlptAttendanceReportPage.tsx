@@ -362,7 +362,7 @@ export const JlptChuyenCanTable: React.FC<JlptChuyenCanTableProps> = ({
             </th>
             {/* 12. Thông tin trao đổi với HV */}
             <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[210px] whitespace-nowrap">
-              Thông tin trao đổi với HV
+              Nội dung chăm sóc học viên
             </th>
             {/* 13. Trạng Thái */}
             <th scope="col" className="px-3 py-3 border-r border-border/60 min-w-[115px] whitespace-nowrap">

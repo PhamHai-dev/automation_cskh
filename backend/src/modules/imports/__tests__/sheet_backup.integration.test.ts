@@ -832,7 +832,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(attRow!, oct!.endCol + 1)).toBe('');
   }, 60000);
 
-  it('3. JLPT backup writes 2 sheets into hoc_vien_jlpt_<CVHT>.xlsx: Data JLPT_Inhouse (52 cols A..AZ, header=2) + Chấm buổi (12 fixed cols A..L, header=2, month blocks from M)', async () => {
+  it('3. JLPT backup writes the A:BF profile layout and a separate attendance sheet', async () => {
     const runRes = await request(app)
       .post(`/api/v1/imports/sheet-backup/configs/${jlptConfigId}/run`)
       .set('Authorization', `Bearer ${csTestToken}`)
@@ -861,11 +861,11 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.readFile(absFile);
 
-    // ---- Verify Sheet 1: `Data JLPT_Inhouse` (header row = 2, data from row 3, 52 cols A..AZ) ----
+    // Data JLPT_Inhouse có tiêu đề dòng 2 và dữ liệu ở A:BF.
     const wsProfile = wb.getWorksheet('Data JLPT_Inhouse');
     expect(wsProfile).toBeDefined();
-    expect(wsProfile!.columnCount).toBeGreaterThanOrEqual(52);
-    expect(colNumberToLetter(52)).toBe('AZ');
+    expect(wsProfile!.columnCount).toBeGreaterThanOrEqual(58);
+    expect(colNumberToLetter(58)).toBe('BF');
 
     const profileRow = findRowByColValue(wsProfile!, EXTERNAL_ID_JLPT, 1, 2);
     expect(profileRow).not.toBeNull();
@@ -890,35 +890,28 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     expect(cellText(profileRow!, 19)).toBe('Đang học'); // S (19): Trạng thái
     expect(cellText(profileRow!, 20)).toBe('20:00'); // T (20): Giờ học
     expect(cellText(profileRow!, 21)).toBe('T2-T4-T6'); // U (21): Buổi học
-    expect(cellText(profileRow!, 22)).toBe('Sensei Backup Program 01'); // V (22): Giáo viên
-    expect(cellText(profileRow!, 23)).toBe('CLS_SBKPG_CVHT99'); // W (23): Mã lớp
-    expect(cellText(profileRow!, 24)).toBe('Lớp Backup Program Test CVHT99'); // X (24): Tên lớp
-    expect(cellText(profileRow!, 25)).toBe('Trao đổi định kỳ JLPT'); // Y (25): Tóm tắt trao đổi
-    expect(cellText(profileRow!, 26)).toBe('Gọi lại thứ 6'); // Z (26): Lịch hẹn tái chăm
-    expect(cellText(profileRow!, 29)).toBe('Đỗ N4'); // AC: Tình trạng thi thật từ metadata cũ
-    expect(cellText(profileRow!, 30)).toBe('Cần ôn kỹ phần Choukai'); // AD (30): Điểm nóng
+    expect(cellText(profileRow!, 23)).toBe('Sensei Backup Program 01'); // W: Tên GV
+    expect(cellText(profileRow!, 24)).toBe('GV_SBKPG_01'); // X: Mã GV
+    expect(cellText(profileRow!, 25)).toBe('CLS_SBKPG_CVHT99'); // Y: Mã lớp
+    expect(cellText(profileRow!, 26)).toBe('Lớp Backup Program Test CVHT99'); // Z: Tên lớp
+    expect(cellText(profileRow!, 27)).toBe('Trao đổi định kỳ JLPT'); // AA: Tóm tắt trao đổi
+    expect(cellText(profileRow!, 28)).toBe('Gọi lại thứ 6'); // AB: Lịch hẹn tái chăm
+    expect(cellText(profileRow!, 31)).toBe('Đỗ N4'); // AE: Tình trạng thi thật từ metadata cũ
+    expect(cellText(profileRow!, 32)).toBe('Cần ôn kỹ phần Choukai'); // AF: Điểm nóng
 
-    // CareLog milestones on `Data JLPT_Inhouse` (cols 31..36 -> AE..AJ)
-    expect(cellText(profileRow!, 31)).toBe('JLPT chăm sóc buổi 1: Nắm vững lộ trình'); // AE: sau buổi 1
-    expect(cellText(profileRow!, 32)).toBe('JLPT chăm sóc buổi 15: Hoàn thành bài tập đầy đủ'); // AF: sau buổi 15
-    expect(cellText(profileRow!, 33)).toBe('JLPT chăm sóc buổi 25: Sẵn sàng luyện đề'); // AG: sau buổi 25
-    expect(cellText(profileRow!, 36)).toBe('JLPT chăm sóc cuối khóa: Đạt mục tiêu đầu ra'); // AJ: cuối khóa (care.40)
-    expect(cellText(profileRow!, 37)).toBe('Tư vấn lộ trình N3'); // AK: Chăm sóc sau kết thúc
+    expect(cellText(profileRow!, 33)).toBe('JLPT chăm sóc buổi 1: Nắm vững lộ trình'); // AG
+    expect(cellText(profileRow!, 34)).toBe('JLPT chăm sóc buổi 15: Hoàn thành bài tập đầy đủ'); // AH
+    expect(cellText(profileRow!, 35)).toBe('JLPT chăm sóc buổi 25: Sẵn sàng luyện đề'); // AI
+    expect(cellText(profileRow!, 38)).toBe('JLPT chăm sóc cuối khóa: Đạt mục tiêu đầu ra'); // AL
+    expect(cellText(profileRow!, 39)).toBe('Tư vấn lộ trình N3'); // AM
 
-    // Test scores 1..7 from program_metadata.test_scores (cols 38..44 -> AL..AR)
-    expect(cellText(profileRow!, 38)).toBe('85'); // AL: Kiểm tra lần 1
-    expect(cellText(profileRow!, 39)).toBe('88'); // AM: Kiểm tra lần 2
-    expect(cellText(profileRow!, 40)).toBe('90'); // AN: Kiểm tra lần 3
-    expect(cellText(profileRow!, 41)).toBe('92'); // AO: Kiểm tra lần 4
-    expect(cellText(profileRow!, 42)).toBe('94'); // AP: Kiểm tra lần 5
-    expect(cellText(profileRow!, 43)).toBe('95'); // AQ: Kiểm tra lần 6
-    expect(cellText(profileRow!, 44)).toBe('98'); // AR: Kiểm tra lần 7
+    expect(Array.from({ length: 7 }, (_, index) => cellText(profileRow!, 40 + index)))
+      .toEqual(['85', '88', '90', '92', '94', '95', '98']); // AN:AT
 
-    // Special support & trailing metadata cols 45..52 (AS..AZ)
-    expect(cellText(profileRow!, 45)).toBe('Bổ trợ ngữ pháp lần 1'); // AS
-    expect(cellText(profileRow!, 48)).toBe('Đăng ký lên N3'); // AV: Tái tục
-    expect(cellText(profileRow!, 50)).toBe('09/2026'); // AX: Tháng nộp học phí
-    expect(cellText(profileRow!, 52)).toBe('Đạt'); // AZ (52): Tình trạng thi
+    expect(cellText(profileRow!, 51)).toBe('Bổ trợ ngữ pháp lần 1'); // AY
+    expect(cellText(profileRow!, 54)).toBe('Đăng ký lên N3'); // BB: Tái tục
+    expect(cellText(profileRow!, 56)).toBe('09/2026'); // BD: Tháng nộp học phí
+    expect(cellText(profileRow!, 58)).toBe('Đạt'); // BF: Tình trạng thi
 
     // ---- Verify Sheet 2: `Chấm buổi` (header row = 2, data from row 3, 12 fixed cols A..L + month blocks from col M=13) ----
     const wsAtt = wb.getWorksheet('Chấm buổi');
@@ -1069,14 +1062,14 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
       .send({ JLPT: columnConfig.JLPT });
     expect(managePutRes.status).toBe(403);
 
-    // 7c. ADMIN disables `enr.sales_note` (col 13 = M) and moves `enr.hot_issue_note` from col 30 (AD) to col 53 (BA) on `Data JLPT_Inhouse`
+    // 7c. ADMIN disables `enr.sales_note` (M) and moves `enr.hot_issue_note` to BG.
     const modifiedJlpt = JSON.parse(JSON.stringify(columnConfig.JLPT));
     const salesNoteCol = modifiedJlpt.profile.columns.find((c: any) => c.fieldKey === 'enr.sales_note');
     const hotIssueCol = modifiedJlpt.profile.columns.find((c: any) => c.fieldKey === 'enr.hot_issue_note');
     expect(salesNoteCol).toBeDefined();
     expect(hotIssueCol).toBeDefined();
     salesNoteCol.enabled = false;
-    hotIssueCol.col = 53; // BA
+    hotIssueCol.col = 59; // BG
 
     const adminPutRes = await request(app)
       .put('/api/v1/imports/sheet-backup/column-config')
@@ -1088,11 +1081,11 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     const savedSalesNote = savedCols.find((c) => c.fieldKey === 'enr.sales_note');
     const savedHotIssue = savedCols.find((c) => c.fieldKey === 'enr.hot_issue_note');
     expect(savedSalesNote.enabled).toBe(false);
-    expect(savedHotIssue.col).toBe(53);
-    expect(savedHotIssue.colLetter).toBe('BA');
+    expect(savedHotIssue.col).toBe(59);
+    expect(savedHotIssue.colLetter).toBe('BG');
 
     // Put a manual sentinel value into col 13 (M) of `Data JLPT_Inhouse` and run backup:
-    // because `enr.sales_note` is disabled, col 13 must NOT be overwritten, while col 53 (BA) receives `hot_issue_note`.
+    // M giữ giá trị nhập tay và BG nhận `hot_issue_note`.
     const jlptBackupPath = resolveBackupPath(`backups/cskh/hoc_vien_jlpt_${TEST_STAFF_CODE}.xlsx`);
     const wbBefore = new ExcelJS.Workbook();
     await wbBefore.xlsx.readFile(jlptBackupPath);
@@ -1112,7 +1105,7 @@ describe('Program Sheet Backup (2-Sheet JLPT & KAIWA + Admin Column Config) Inte
     const wsAfter = wbAfter.getWorksheet('Data JLPT_Inhouse')!;
     const rowAfter = findRowByColValue(wsAfter, EXTERNAL_ID_JLPT, 1, 2)!;
     expect(cellText(rowAfter, 13)).toBe('MANUAL_KEEP_NOTE_DO_NOT_OVERWRITE');
-    expect(cellText(rowAfter, 53)).toBe('Cần ôn kỹ phần Choukai');
+    expect(cellText(rowAfter, 59)).toBe('Cần ôn kỹ phần Choukai');
 
     // 7d. POST /api/v1/imports/sheet-backup/column-config/reset: CS/MANAGE blocked (403), ADMIN restores defaults
     const manageResetRes = await request(app)

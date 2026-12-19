@@ -1,4 +1,5 @@
 import { jlptActiveEnrollmentWhere } from '../../shared/utils/jlpt-active-state-filter';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import {
   CreateStudentDTO,
@@ -29,6 +30,19 @@ function isTeacherOnlyActor(actor: AuthUser): boolean {
     !actor.roles.includes('MANAGE') &&
     !actor.roles.includes('CS')
   );
+}
+
+function webProgramMetadata(incoming: Record<string, unknown> | null, current?: Prisma.JsonValue) {
+  const next = { ...incoming };
+  const saved = (current ?? {}) as Prisma.JsonObject;
+  for (const field of ['sheet_teacher_name', 'kaiwa_class_name']) {
+    if (Object.hasOwn(saved, field)) next[field] = saved[field];
+    else delete next[field];
+  }
+  if (!Object.hasOwn(next, 'learning_source') && Object.hasOwn(saved, 'learning_source')) {
+    next.learning_source = saved.learning_source;
+  }
+  return !incoming && !Object.keys(next).length ? Prisma.DbNull : next as Prisma.InputJsonObject;
 }
 
 export const SAFE_USER_SELECT = {
@@ -1005,7 +1019,7 @@ export class StudentsRepository {
           course_code: data.course_code ? String(data.course_code).trim() : undefined,
           cs_id: csId,
           program_type: data.program_type || 'KAIWA',
-          ...(data.program_metadata !== undefined ? { program_metadata: data.program_metadata as any } : {}),
+          ...(data.program_metadata !== undefined ? { program_metadata: webProgramMetadata(data.program_metadata) } : {}),
           sale_name: data.sale_name ? String(data.sale_name).trim() : undefined,
           student_source_status: data.student_source_status || 'Học viên chuẩn',
           course_content: data.course_content || 'Tiếng Nhật Kaiwa',
@@ -1159,7 +1173,9 @@ export class StudentsRepository {
         }
 
         const enrollmentUpdate: any = {};
-        if (data.program_metadata !== undefined) enrollmentUpdate.program_metadata = data.program_metadata;
+        if (data.program_metadata !== undefined) {
+          enrollmentUpdate.program_metadata = webProgramMetadata(data.program_metadata, enrollment.program_metadata);
+        }
         if (data.exchange_info !== undefined) enrollmentUpdate.exchange_info = data.exchange_info || null;
         if (data.study_report_url !== undefined) enrollmentUpdate.study_report_url = data.study_report_url || null;
 
@@ -1266,7 +1282,9 @@ export class StudentsRepository {
       // 2. Prepare Enrollment update
       const enrollmentUpdate: any = {};
       if (data.program_type !== undefined) enrollmentUpdate.program_type = data.program_type;
-      if (data.program_metadata !== undefined) enrollmentUpdate.program_metadata = data.program_metadata;
+      if (data.program_metadata !== undefined) {
+        enrollmentUpdate.program_metadata = webProgramMetadata(data.program_metadata, enrollment.program_metadata);
+      }
       if (data.cs_id !== undefined) {
         // B.5/D9: explicit ownership transfer must target an active CS-role
         // account and stay inside the actor's scope (ADMIN: any CS account).

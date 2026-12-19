@@ -22,7 +22,6 @@ import {
 } from '../../classes/types/classes.types';
 import { CareSelectCell } from '../components/CareSelectCell';
 import { ReassignCsModal } from '../components/ReassignCsModal';
-import { getEnrollmentPackageLabel } from '../../enrollments/utils/enrollmentDisplay';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { FilterBar, ActiveFilterChip } from '../../../components/common/FilterBar';
@@ -1118,15 +1117,15 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       minimum === maximum ? `= ${minimum}` : minimum && maximum ? `${minimum} → ${maximum}` : minimum ? `≥ ${minimum}` : `≤ ${maximum}`;
 
     if (searchTerm.trim()) chips.push({ id: 'search', label: 'Tìm kiếm', value: searchTerm.trim(), onRemove: () => setSearchTerm('') });
-    if (statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: getLearningStatusOptions(programFilter).find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
+    if (statusFilter) chips.push({ id: 'status', label: isJlptProgram ? 'Tình trạng tài khoản' : 'Trạng thái', value: getLearningStatusOptions(programFilter).find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
     if (modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: modelFilter, onRemove: () => setModelFilter('') });
     if (paymentFilter) chips.push({ id: 'payment', label: 'Học phí', value: paymentFilter, tone: programFilter === 'JLPT' ? 'jlpt' : 'neutral', onRemove: () => setPaymentFilter('') });
     if (canFilterByCvht && csFilter) chips.push({ id: 'cs', label: 'CVHT', value: csOptions.find((option) => option.value === csFilter)?.label || csFilter, onRemove: () => setCsFilter('') });
     if (canFilterByCvht && cvhtFilter) chips.push({ id: 'cvht', label: 'CVHT nhanh', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
     if (saleFilter) chips.push({ id: 'sale', label: 'Sale', value: saleFilter, onRemove: () => setSaleFilter('') });
     if (genderFilter) chips.push({ id: 'gender', label: 'Giới tính', value: genderFilter, onRemove: () => setGenderFilter('') });
-    if (extendedFilters.packageName) chips.push({ id: 'package', label: 'Gói học', value: extendedFilters.packageName, onRemove: () => clearExtended('packageName') });
-    if (isJlptProgram && extendedFilters.courseCode) chips.push({ id: 'course-code', label: 'Mã khóa học', value: extendedFilters.courseCode, onRemove: () => clearExtended('courseCode') });
+    if (extendedFilters.packageName) chips.push({ id: 'package', label: isJlptProgram ? 'Gói học' : 'Mã gói học', value: extendedFilters.packageName, onRemove: () => clearExtended('packageName') });
+    if (isJlptProgram && extendedFilters.courseCode) chips.push({ id: 'course-code', label: 'Mã gói học', value: extendedFilters.courseCode, onRemove: () => clearExtended('courseCode') });
     if (extendedFilters.className || extendedFilters.classCode) chips.push({ id: 'class', label: 'Lớp', value: [extendedFilters.classCode, extendedFilters.className].filter(Boolean).join(' · '), onRemove: () => clearExtended('className', 'classCode') });
     if (extendedFilters.teacherName || extendedFilters.teacherCode) chips.push({ id: 'teacher', label: 'Giáo viên', value: [extendedFilters.teacherCode, extendedFilters.teacherName].filter(Boolean).join(' · '), onRemove: () => clearExtended('teacherName', 'teacherCode') });
     if (extendedFilters.schedulePattern || extendedFilters.startTime) chips.push({ id: 'schedule', label: 'Lịch học', value: [extendedFilters.schedulePattern, extendedFilters.startTime].filter(Boolean).join(' · '), onRemove: () => clearExtended('schedulePattern', 'startTime') });
@@ -1612,6 +1611,15 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       },
     },
     {
+      align: 'center' as const, wrap: false, key: 'learning_source',
+      header: 'Nguồn học',
+      cell: (item) => (
+        <span className="text-text-secondary text-xs whitespace-nowrap">
+          {item.enrollments?.[0]?.program_metadata?.learning_source || '—'}
+        </span>
+      ),
+    },
+    {
       align: 'center' as const, wrap: false, key: 'cs_staff_code',
       header: 'CVHT',
       cell: (item) => {
@@ -1859,12 +1867,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   };
   const packageColumn: Column<Student> = {
     align: 'left' as const, wrap: true, key: 'package_name',
-    header: 'Gói học',
+    header: programFilter === 'KAIWA' ? 'Mã gói học' : 'Gói học',
     cell: (item) => {
       const enr = item.enrollments?.[0];
       return (
         <span className="font-semibold text-text-primary text-xs whitespace-nowrap">
-          {getEnrollmentPackageLabel(enr)}
+          {enr?.package?.code || '—'}
         </span>
       );
     },
@@ -1891,7 +1899,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     packageColumn,
     {
       align: 'center' as const, wrap: false, key: 'jlpt_course_code',
-      header: 'Mã khóa học',
+      header: 'Mã gói học',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
@@ -1905,7 +1913,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'center' as const, wrap: false, key: 'course_teacher_type',
-      header: 'Loại giáo viên',
+      header: 'Mô hình GV',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
@@ -1918,7 +1926,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'center' as const, wrap: false, key: 'level',
-      header: 'Trình độ',
+      header: 'Gói học',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
@@ -1969,8 +1977,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const ec = enr?.enrollment_classes?.[0];
-        const rawCode = ec?.class?.class_code || '';
-        const code = rawCode ? formatClassCode(rawCode, ec?.class?.id) : '—';
+        const sourceName = enr?.program_metadata?.kaiwa_class_name;
+        const sourceLines = sourceName?.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean) ?? [];
+        const sourceCode = sourceLines[sourceLines.length - 1];
+        const rawCode = ec?.class?.class_code;
+        const code = sourceCode || (rawCode ? formatClassCode(rawCode, ec?.class?.id) : '—');
         return code !== '—' ? (
           <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs whitespace-nowrap">
             {code}
@@ -1982,7 +1993,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'left' as const, wrap: true, key: 'sales_note',
-      header: 'Ghi chú sale',
+      header: 'Ghi chú',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const cleaned = cleanNoteText(enr?.sales_note);
@@ -2121,10 +2132,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'center' as const, wrap: false, key: 'status',
-      header: 'Trạng thái',
+      header: isJlptProgram ? 'Tình trạng tài khoản' : 'Trạng thái',
       cell: (item) => {
         const enr = item.enrollments?.[0];
-        if (isJlptProgram) return enr?.program_metadata?.active_state || '—';
+        if ((enr?.program_type || '').toUpperCase() === 'JLPT') {
+          return <span className="text-text-secondary text-xs whitespace-nowrap">{enr?.program_metadata?.active_state || '—'}</span>;
+        }
         const ec = enr?.enrollment_classes?.[0];
         const hasAssignedClass = Boolean(
           ec?.class?.id ||
@@ -2139,6 +2152,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
         );
         const conf = ENROLLMENT_STATUS_LABELS[status] || ENROLLMENT_STATUS_LABELS.STUDYING;
         return <Badge variant={conf.variant}>{conf.label}</Badge>;
+      },
+    },
+    {
+      align: 'center' as const, wrap: false, key: 'jlpt_enrollment_status',
+      header: 'Trạng thái',
+      cell: (item) => {
+        const enr = item.enrollments?.[0];
+        const isJlpt = (enr?.program_type || '').toUpperCase() === 'JLPT';
+        if (!isJlpt) return <span className="text-text-muted text-xs">—</span>;
+        const conf = enr?.status && ENROLLMENT_STATUS_LABELS[enr.status];
+        return conf ? <Badge variant={conf.variant}>{conf.label}</Badge> : '—';
       },
     },
     {
@@ -2216,13 +2240,14 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'left' as const, wrap: true, key: 'teacher_name',
-      header: 'Giáo viên',
+      header: 'Tên giáo viên',
       cell: (item) => {
-        const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
+        const enrollment = item.enrollments?.[0];
+        const ec = enrollment?.enrollment_classes?.[0];
         const teacher = ec?.class?.class_teachers?.[0]?.teacher;
         return (
           <span className="font-semibold text-text-primary text-xs whitespace-nowrap">
-            {teacher?.name || '—'}
+            {enrollment?.program_metadata?.sheet_teacher_name || teacher?.name || '—'}
           </span>
         );
       },
@@ -2245,11 +2270,12 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       align: 'left' as const, wrap: true, key: 'class_name',
       header: 'Tên lớp',
       cell: (item) => {
-        const ec = item.enrollments?.[0]?.enrollment_classes?.[0];
-        const cleaned = cleanClassIdentifier(ec?.class?.class_name) || ec?.class?.class_name || '—';
+        const enrollment = item.enrollments?.[0];
+        const ec = enrollment?.enrollment_classes?.[0];
+        const cleaned = enrollment?.program_metadata?.kaiwa_class_name || cleanClassIdentifier(ec?.class?.class_name) || '—';
         return (
           <span
-            className="font-semibold text-text-primary text-xs whitespace-nowrap max-w-[150px] truncate block"
+            className="font-semibold text-text-primary text-xs whitespace-pre-line max-w-[200px] block"
             title={cleaned}
           >
             {cleaned}
@@ -2374,7 +2400,9 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   // --- TAB 2: CỘT BÁO CÁO HỌC TẬP & CHĂM SÓC ---
   const tab2Columns: Column<Student>[] = [
     ...commonColumnsAtoI.filter(({ key }) => key !== 'course_content' && key !== 'tuition_fee'),
-    packageColumn,
+    ...tab1Columns.filter(({ key }) =>
+      key === 'package_name' || key === 'level' || key === 'jlpt_course_code' ||
+      key === 'teacher_name' || key === 'class_code'),
     {
       align: 'center' as const, wrap: false, key: 'study_report_url',
       header: 'Báo cáo học tập',
@@ -2406,7 +2434,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     },
     {
       align: 'left' as const, wrap: true, key: 'exchange_info',
-      header: 'Trao đổi với học viên',
+      header: 'Nội dung chăm sóc học viên',
       cell: (item) => {
         const enr = item.enrollments?.[0];
         if (!enr) return <span className="text-text-muted">—</span>;
@@ -2416,7 +2444,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
             multiline
             disabled={isStudentReadonlyForUser(item)}
             placeholder="Ghi chú trao đổi..."
-            fullNoteTitle={`Trao đổi với học viên · ${item.full_name}`}
+            fullNoteTitle={`Nội dung chăm sóc học viên · ${item.full_name}`}
             onSave={(newVal) => handleSaveEnrollmentCareField(enr.id, 'exchange_info', newVal)}
           />
         );
@@ -2464,10 +2492,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
     // --- DYNAMIC CARE SESSION COLUMNS (AO ➔ BC: Buổi 1, Buổi N...) ---
     ...activeMilestones.map((sessionNum) => {
-      const label =
-        programFilter === 'JLPT' && sessionNum === 40
-          ? 'Nội dung CS cuối khóa'
-          : `Nội dung CS sau buổi ${sessionNum}`;
+      const label = `Trạng thái HV sau buổi ${sessionNum}`;
 
       return {
         align: 'center' as const, wrap: false, key: `care_session_${sessionNum}`,
@@ -2946,8 +2971,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           <p className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">Khóa học & lớp</p>
         </div>
         {[
-          ['packageName', 'Gói học', 'Tên hoặc mã gói học'],
-          ['courseCode', 'Mã khóa học', 'Ví dụ: JLPT-N3'],
+          ['packageName', isJlptProgram ? 'Gói học' : 'Mã gói học', 'Tên hoặc mã gói học'],
+          ['courseCode', 'Mã gói học', 'Ví dụ: JLPT-N3'],
           ['className', 'Tên lớp', 'Nhập tên lớp'],
           ['classCode', 'Mã lớp', 'Nhập mã lớp'],
           ['teacherName', 'Tên giáo viên', 'Nhập tên giáo viên'],
@@ -3303,15 +3328,19 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   <div>
                     <span className="text-text-muted block">Gói học:</span>
                     <strong className="text-text-primary">
-                      {getEnrollmentPackageLabel(viewingStudent.enrollments[0])}
+                      {(isViewingJlpt ? viewingEnrollment?.package?.code : viewingEnrollment?.level) || '—'}
                     </strong>
                   </div>
-                  {isViewingJlpt && <div>
-                    <span className="text-text-muted block">Mã khóa học:</span>
+                  <div>
+                    <span className="text-text-muted block">Mã gói học</span>
                     <strong className="text-text-primary font-mono">
-                      {viewingEnrollment?.course_code || '—'}
+                      {(isViewingJlpt ? viewingEnrollment?.course_code : viewingEnrollment?.package?.code) || '—'}
                     </strong>
-                  </div>}
+                  </div>
+                  <div>
+                    <span className="text-text-muted block">Nguồn học</span>
+                    <strong className="text-text-primary">{viewingEnrollment?.program_metadata?.learning_source || '—'}</strong>
+                  </div>
                   <div>
                     <span className="text-text-muted block">Sale phụ trách:</span>
                     <strong className="text-text-primary">
@@ -3374,11 +3403,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                     <strong className="text-text-primary">{viewingEnrollment?.student_source_status || '—'}</strong>
                   </div>
                   {isViewingJlpt && <div>
-                    <span className="text-text-muted block">Trạng thái</span>
+                    <span className="text-text-muted block">Tình trạng tài khoản</span>
                     <strong className="text-text-primary">{viewingEnrollment?.program_metadata?.active_state || '—'}</strong>
                   </div>}
                   <div>
-                    <span className="text-text-muted block">{isViewingJlpt ? 'Trạng thái ghi danh' : 'Trạng thái'}</span>
+                    <span className="text-text-muted block">Trạng thái</span>
                     <Badge
                       variant={
                         ENROLLMENT_STATUS_LABELS[viewingStudent.enrollments[0].status]?.variant ||
@@ -3438,9 +3467,9 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   </div>
 
                   <div>
-                    <span className="text-text-muted block mb-0.5">Thông tin trao đổi với HV:</span>
+                    <span className="text-text-muted block mb-0.5">Nội dung chăm sóc học viên</span>
                     <p className="bg-surface p-2 rounded-lg border border-border text-text-primary">
-                      {viewingStudent.enrollments[0].exchange_info || 'Chưa có thông tin trao đổi'}
+                      {viewingStudent.enrollments[0].exchange_info || '—'}
                     </p>
                   </div>
 
@@ -3746,7 +3775,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
               <div className="space-y-4 pt-1 animate-fadeIn text-xs">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   <div>
-                    <label className="block font-medium text-text-secondary mb-1">Gói học</label>
+                    <label className="block font-medium text-text-secondary mb-1">{isJlptForm ? 'Gói học' : 'Mã gói học'}</label>
                     <Input
                       placeholder={isJlptForm ? 'Ví dụ: N4CB' : 'Ví dụ: CKAI451030JP'}
                       value={formData.package_code || ''}
@@ -3755,7 +3784,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   </div>
                   {isJlptForm && (
                     <div>
-                      <label className="block font-medium text-text-secondary mb-1">Mã khóa học</label>
+                      <label className="block font-medium text-text-secondary mb-1">Mã gói học</label>
                       <Input
                         placeholder="Ví dụ: N4VIP16"
                         value={formData.course_code || ''}
@@ -3765,24 +3794,25 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   )}
                   {!isJlptForm && (
                     <div>
-                      <label className="block font-medium text-text-secondary mb-1">Trình độ</label>
-                      <select
+                      <label className="block font-medium text-text-secondary mb-1" htmlFor="student-kaiwa-package">Gói học</label>
+                      <Input
+                        id="student-kaiwa-package"
                         value={formData.level || ''}
                         onChange={(e) => setFormData({ ...formData, level: e.target.value })}
-                        className="w-full text-xs px-3 py-2 bg-surface border border-border-strong rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/20"
-                      >
-                        <option value="">Chọn trình độ</option>
-                        {formData.level && !['N5', 'N4', 'N3', 'N2', 'N1', 'Kaiwa'].includes(formData.level) &&
-                          <option value={formData.level}>{formData.level}</option>}
-                        <option value="N5">N5 (Sơ cấp 1)</option>
-                        <option value="N4">N4 (Sơ cấp 2)</option>
-                        <option value="N3">N3 (Trung cấp)</option>
-                        <option value="N2">N2 (Trung - Cao cấp)</option>
-                        <option value="N1">N1 (Cao cấp)</option>
-                        <option value="Kaiwa">Giao tiếp Kaiwa</option>
-                      </select>
+                      />
                     </div>
                   )}
+                  <div>
+                    <label className="block font-medium text-text-secondary mb-1" htmlFor="student-learning-source">Nguồn học</label>
+                    <Input
+                      id="student-learning-source"
+                      value={formData.program_metadata?.learning_source ?? ''}
+                      onChange={(e) => setFormData((current) => ({
+                        ...current,
+                        program_metadata: { ...current.program_metadata, learning_source: e.target.value },
+                      }))}
+                    />
+                  </div>
                   {!isJlptForm && <div>
                     <label className="block font-medium text-text-secondary mb-1">
                       Nội dung khóa học
@@ -3918,7 +3948,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                 </div>
 
                 <div>
-                  <label className="block font-medium text-text-secondary mb-1">Ghi chú sale</label>
+                  <label className="block font-medium text-text-secondary mb-1">Ghi chú</label>
                   <textarea
                     rows={2}
                     placeholder="Ghi chú từ bộ phận Sale về học viên này..."
@@ -3991,7 +4021,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                     />
                   </div>
                   <div>
-                    <label className="block font-medium text-text-secondary mb-1">{isJlptForm ? 'Trạng thái ghi danh' : 'Trạng thái'}</label>
+                    <label className="block font-medium text-text-secondary mb-1">Trạng thái</label>
                     <select
                       value={formData.status || 'STUDYING'}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value })}
@@ -4007,7 +4037,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                     </select>
                   </div>
                   {isJlptForm && <div>
-                    <label className="block font-medium text-text-secondary mb-1" htmlFor="jlpt-active-state">Trạng thái</label>
+                    <label className="block font-medium text-text-secondary mb-1" htmlFor="jlpt-active-state">Tình trạng tài khoản</label>
                     <select
                       id="jlpt-active-state"
                       value={formData.program_metadata?.active_state || ''}
@@ -4128,7 +4158,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
                 <div>
                   <label className="block font-medium text-text-secondary mb-1">
-                    Thông tin trao đổi với Học viên / Phụ huynh
+                    Nội dung chăm sóc học viên
                   </label>
                   <textarea
                     rows={2}

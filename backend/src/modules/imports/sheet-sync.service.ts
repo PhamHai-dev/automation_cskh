@@ -410,6 +410,18 @@ export function enrollmentStatusMatchesFilter(
   return false;
 }
 
+function sheetProfileDisplayDiffs(row: NormalizedSheetRow, value: Prisma.JsonValue): SheetSyncFieldDiff[] {
+  const metadata = (value ?? {}) as Prisma.JsonObject;
+  return ([
+    ['sheet_teacher_name', 'Tên giáo viên'],
+    ['kaiwa_class_name', 'Tên lớp'],
+  ] as const).flatMap(([field, label]) => {
+    const after = row.programMetadata[field];
+    const before = metadata[field] ?? null;
+    return after && before !== after ? [{ field, label, before, after }] : [];
+  });
+}
+
 export class SheetSyncService {
   /**
    * Ensure new columns and tables exist on MySQL database even if migration hasn't been run manually
@@ -1314,6 +1326,7 @@ export class SheetSyncService {
             select: { id: true },
           })
         : null;
+      if (link.programType === 'KAIWA' && !student) return;
       const generatedCode = student ? kaiwaStudyReportSourceCode(student.id) : null;
       const generated = generatedCode
         ? await prisma.googleSheetSyncConfig.findUnique({ where: { code: generatedCode } })
@@ -2750,7 +2763,27 @@ export class SheetSyncService {
         existingEnrollment = match.enrollment;
         masterIdentityError ||= studentMasterIdentityError(row) || match.error;
         if (!masterIdentityError && existingEnrollment && isStudentMasterKey(existingEnrollment.external_sync_key)) {
-          unchangedCount++;
+          const masterKey = studentMasterKey(row);
+          if (seenMasterKeys.has(masterKey)) {
+            unchangedCount++;
+            continue;
+          }
+          seenMasterKeys.add(masterKey);
+          const fieldDiffs = sheetProfileDisplayDiffs(row, existingEnrollment.program_metadata);
+          if (fieldDiffs.length) {
+            items.push({
+              itemKey: row.syncKey, rowNumber: row.rowNumber, externalId: row.externalId,
+              studentName: existingStudent!.full_name, classCode: row.classCode, programType: row.programType,
+              entityType: 'StudentEnrollment', action: 'UPDATE', defaultSelected: true,
+              summaryText: 'Cập nhật thông tin hiển thị từ nguồn tổng',
+              fieldDiffs, warnings: [], errors: [], _payload: {
+                row,
+                expectedProfile: Object.fromEntries(fieldDiffs.map(({ field, before }) => [field, before])),
+              },
+            });
+          } else {
+            unchangedCount++;
+          }
           continue;
         }
       }
@@ -2821,7 +2854,7 @@ export class SheetSyncService {
           );
         }
         addCareDiff('study_report_url', 'Link Báo cáo học tập', existingEnrollment.study_report_url, row.studyReportUrl);
-        addCareDiff('exchange_info', 'Thông tin trao đổi', existingEnrollment.exchange_info, row.exchangeInfo);
+        addCareDiff('exchange_info', 'Nội dung chăm sóc học viên', existingEnrollment.exchange_info, row.exchangeInfo);
         addCareDiff('callback_note', 'Lịch hẹn gọi', existingEnrollment.callback_note, row.callbackNote);
         addCareDiff('hot_issue_note', 'Điểm nóng', existingEnrollment.hot_issue_note, row.hotIssueNote);
         addCareDiff('post_course_care', 'Chăm sóc sau kết thúc', existingEnrollment.post_course_care, row.postCourseCare);
@@ -2840,22 +2873,9 @@ export class SheetSyncService {
               .filter((cl) => cl.after_session_number !== null)
               .map((cl) => [cl.after_session_number!, cl])
           );
-          const changedSessions: string[] = [];
-          const prevSummaryParts: string[] = [];
           for (const cl of row.careLogs) {
             const prevLog = existingLogsBySession.get(cl.after_session_number);
-            if (!prevLog || (prevLog.content || '').trim() !== cl.content.trim()) {
-              changedSessions.push(`B.${cl.after_session_number}`);
-              if (prevLog) prevSummaryParts.push(`B.${cl.after_session_number}`);
-            }
-          }
-          if (changedSessions.length > 0) {
-            diffs.push({
-              field: 'care_logs',
-              label: 'Nội dung chăm sóc theo buổi',
-              before: prevSummaryParts.length > 0 ? `Đã có (${prevSummaryParts.join(', ')})` : null,
-              after: `Cập nhật ${changedSessions.length} mốc (${changedSessions.join(', ')})`,
-            });
+            addCareDiff(`care_log_${cl.after_session_number}`, `Trạng thái HV sau buổi ${cl.after_session_number}`, prevLog?.content, cl.content);
           }
         }
 
@@ -2946,19 +2966,21 @@ export class SheetSyncService {
           summaryText: `Thêm ghi danh ${existingStudent?.full_name || row.fullName} (${row.externalId}) - Gói ${row.packageCode}${row.classCode ? ` - Lớp ${row.classCode}` : ''}`,
           fieldDiffs: [
             ...(!studentLocked ? [{ field: 'full_name', label: 'Họ và tên', before: existingStudent?.full_name ?? null, after: row.fullName }] : []),
-            { field: 'package_code', label: 'Gói học', before: null, after: row.packageCode },
+            { field: 'package_code', label: row.programType === 'KAIWA' ? 'Mã gói học' : 'Gói học', before: null, after: row.packageCode },
             ...(row.paidAt ? [{ field: 'paid_at', label: 'Ngày nộp học phí', before: null, after: row.paidAt }] : []),
             ...(row.studentSourceStatus ? [{ field: 'student_source_status', label: 'Trạng thái HV', before: null, after: row.studentSourceStatus }] : []),
-            ...(row.activeState ? [{ field: 'active_state', label: 'Trạng thái', before: null, after: row.activeState }] : []),
-            { field: 'status', label: row.programType === 'JLPT' ? 'Trạng thái ghi danh' : 'Trạng thái', before: null, after: ENROLLMENT_STATUS_VN_MAP[row.status] },
-            ...(row.courseCode ? [{ field: 'course_code', label: 'Mã khóa học', before: null, after: row.courseCode }] : []),
+            ...(row.activeState ? [{ field: 'active_state', label: 'Tình trạng tài khoản', before: null, after: row.activeState }] : []),
+            { field: 'status', label: 'Trạng thái', before: null, after: ENROLLMENT_STATUS_VN_MAP[row.status] },
+            ...(row.courseCode ? [{ field: 'course_code', label: 'Mã gói học', before: null, after: row.courseCode }] : []),
             ...(row.programMetadata.tuition_fee != null ? [{ field: 'tuition_fee', label: 'Học phí thực nộp', before: null, after: row.programMetadata.tuition_fee }] : []),
             ...(row.courseContent ? [{ field: 'course_content', label: 'Nội dung khóa', before: null, after: row.courseContent }] : []),
-            ...(row.courseTeacherType ? [{ field: 'course_teacher_type', label: 'Loại giáo viên', before: null, after: row.courseTeacherType }] : []),
-            ...(row.level ? [{ field: 'level', label: 'Trình độ', before: null, after: row.level }] : []),
-            ...(row.classCode ? [{ field: 'class_code', label: row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', before: null, after: row.classCode }] : []),
+            ...(row.courseTeacherType ? [{ field: 'course_teacher_type', label: 'Mô hình GV', before: null, after: row.courseTeacherType }] : []),
+            ...(row.level ? [{ field: 'level', label: 'Gói học', before: null, after: row.level }] : []),
+            ...(row.classCode ? [{ field: 'class_code', label: 'Mã lớp', before: null, after: row.classCode }] : []),
             ...(row.programType === 'JLPT' && row.className ? [{ field: 'class_name', label: 'Tên lớp', before: null, after: row.className }] : []),
             ...teacherDiffs,
+            ...sheetProfileDisplayDiffs(row, null),
+            ...(row.salesNote ? [{ field: 'sales_note', label: 'Ghi chú', before: null, after: row.salesNote }] : []),
             ...(row.cvhtCode ? [{ field: 'cvht_code', label: 'CVHT', before: null, after: row.cvhtCode }] : []),
           ],
           warnings: rowWarnings,
@@ -2982,29 +3004,31 @@ export class SheetSyncService {
         }
         addDiff(
           'status',
-          row.programType === 'JLPT' ? 'Trạng thái ghi danh' : 'Trạng thái',
+          'Trạng thái',
           ENROLLMENT_STATUS_VN_MAP[existingEnrollment.status] || existingEnrollment.status,
           ENROLLMENT_STATUS_VN_MAP[row.status] || row.status
         );
         addDiff('total_sessions', 'Tổng số buổi', existingEnrollment.total_sessions, row.totalSessions);
-        addDiff('package_code', 'Gói học', existingEnrollment.package?.code, row.packageCode);
+        addDiff('package_code', row.programType === 'KAIWA' ? 'Mã gói học' : 'Gói học', existingEnrollment.package?.code, row.packageCode);
+        addDiff('sales_note', 'Ghi chú', existingEnrollment.sales_note, row.salesNote);
+        diffs.push(...sheetProfileDisplayDiffs(row, existingEnrollment.program_metadata));
         addDiff('paid_at', 'Ngày nộp học phí', existingEnrollment.paid_at?.toISOString().slice(0, 10), row.paidAt);
         addDiff('student_source_status', 'Trạng thái HV', existingEnrollment.student_source_status, row.studentSourceStatus);
         if (row.programType === 'JLPT') {
-          addDiff('course_code', 'Mã khóa học', existingEnrollment.course_code, row.courseCode);
+          addDiff('course_code', 'Mã gói học', existingEnrollment.course_code, row.courseCode);
           const metadata = existingEnrollment.program_metadata as Record<string, unknown> | null;
           addDiff('tuition_fee', 'Học phí thực nộp', metadata?.tuition_fee, row.programMetadata.tuition_fee);
         } else {
           addDiff('course_content', 'Nội dung khóa', existingEnrollment.course_content, row.courseContent);
-          addDiff('course_teacher_type', 'Loại giáo viên', existingEnrollment.course_teacher_type, row.courseTeacherType);
-          addDiff('level', 'Trình độ', existingEnrollment.level, row.level);
+          addDiff('course_teacher_type', 'Mô hình GV', existingEnrollment.course_teacher_type, row.courseTeacherType);
+          addDiff('level', 'Gói học', existingEnrollment.level, row.level);
         }
         if (!row.isKaiwaMasterOnly && row.totalAttended !== null) {
           addDiff('total_attended', 'Tổng số buổi đã học', (existingEnrollment as any).total_attended, row.totalAttended);
         }
         const existingClsCode = existingEnrollment.enrollment_classes?.[0]?.class?.class_code || null;
         if (row.classCode && row.classCode !== existingClsCode) {
-          addDiff('class_code', row.programType === 'JLPT' ? 'Mã lớp' : 'Tên lớp', existingClsCode, row.classCode);
+          addDiff('class_code', 'Mã lớp', existingClsCode, row.classCode);
         }
         const currentTeacher = existingEnrollment.enrollment_classes?.[0]?.class?.class_teachers?.[0]?.teacher;
         if (teacherDiffs.length && teacher) {
@@ -3029,10 +3053,10 @@ export class SheetSyncService {
           addDiff('cvht_code', 'CVHT', prevCvhtLabel, row.cvhtCode);
         }
         if (row.activeState && existingMeta.active_state !== row.activeState) {
-          addDiff('active_state', 'Trạng thái', existingMeta.active_state || null, row.activeState);
+          addDiff('active_state', 'Tình trạng tài khoản', existingMeta.active_state || null, row.activeState);
         }
         if (row.programType !== 'JLPT' && !row.isKaiwaMasterOnly) {
-          addDiff('exchange_info', 'Thông tin trao đổi', existingEnrollment.exchange_info, row.exchangeInfo);
+          addDiff('exchange_info', 'Nội dung chăm sóc học viên', existingEnrollment.exchange_info, row.exchangeInfo);
           addDiff('callback_note', 'Lịch hẹn gọi', existingEnrollment.callback_note, row.callbackNote);
           addDiff('hot_issue_note', 'Điểm nóng', existingEnrollment.hot_issue_note, row.hotIssueNote);
           addDiff('study_report_url', 'Link Báo cáo học tập', existingEnrollment.study_report_url, row.studyReportUrl);
@@ -4163,7 +4187,7 @@ export class SheetSyncService {
               continue;
             }
             const reportRow = item._payload?.row as NormalizedSheetRow | undefined;
-            if (reportRow && config.program_type === 'KAIWA' && !reportRow.isKaiwaCareOnly
+            if (reportRow && config.program_type === 'KAIWA'
               && reportRow.studyReportUrl && this.extractSpreadsheetId(reportRow.studyReportUrl)) {
               await this.autoUpsertStudyReportConfig({
                 externalId: reportRow.externalId,
@@ -4172,7 +4196,7 @@ export class SheetSyncService {
                 packageCode: reportRow.packageCode,
                 programType: 'KAIWA',
                 studyReportUrl: reportRow.studyReportUrl,
-              }, applied.afterSnapshot?.csId ?? effectiveDefaultCsId);
+              }, applied.afterSnapshot?.csId ?? cvhtOwner ?? effectiveDefaultCsId);
             }
             const cvhtKey = item._payload?.row?.cvhtCode || 'UNASSIGNED';
             byCvht[cvhtKey] = (byCvht[cvhtKey] || 0) + 1;
@@ -4708,7 +4732,7 @@ export class SheetSyncService {
     for (let attempt = 0; ; attempt++) {
       try {
         return await prisma.$transaction(
-          tx => this.applyStudentMasterRow(tx, config.id, row, rowHash, targetCsId, actorId),
+          tx => this.applyStudentMasterRow(tx, config.id, row, rowHash, targetCsId, actorId, item._payload.expectedProfile),
           { isolationLevel: 'Serializable' },
         );
       } catch (error) {
@@ -4725,6 +4749,7 @@ export class SheetSyncService {
     rowHash: string,
     targetCsId: number,
     actorId?: number,
+    expectedProfile?: Record<string, unknown>,
   ) {
     const identityError = studentMasterIdentityError(row);
     if (identityError) throw new AppError(400, identityError);
@@ -4751,9 +4776,40 @@ export class SheetSyncService {
       enrollment.id === legacyState.enrollment_id && isStudentMasterKey(enrollment.external_sync_key))) return null;
     const { enrollment: existingEnrollment, error } = matchStudentMasterEnrollment(row, enrollments);
     if (error) throw new AppError(409, error);
-    if (existingEnrollment && isStudentMasterKey(existingEnrollment.external_sync_key)) return null;
-
     const studentLocked = enrollments.some(enrollment => isStudentMasterKey(enrollment.external_sync_key));
+    if (existingEnrollment && isStudentMasterKey(existingEnrollment.external_sync_key)) {
+      const metadata = (existingEnrollment.program_metadata ?? {}) as Prisma.JsonObject;
+      const diffs = sheetProfileDisplayDiffs(row, metadata);
+      if (expectedProfile && diffs.some(({ field, before }) => expectedProfile[field] !== before)) {
+        throw new AppError(409, 'Thông tin hiển thị đã thay đổi sau khi xem trước. Vui lòng xem trước lại.');
+      }
+      const rowState = { row_number: row.rowNumber, row_hash: rowHash, student_id: existingStudent.id, enrollment_id: existingEnrollment.id };
+      await tx.googleSheetRowState.upsert({
+        where: { config_id_sync_key: { config_id: configId, sync_key: syncKey } },
+        update: rowState,
+        create: { config_id: configId, sync_key: syncKey, ...rowState },
+      });
+      if (!diffs.length) return null;
+      const before = Object.fromEntries(diffs.map(({ field }) => [field, {
+        present: Object.hasOwn(metadata, field), value: metadata[field] ?? null,
+      }]));
+      const after = Object.fromEntries(diffs.map(({ field }) => [field, {
+        present: true, value: row.programMetadata[field],
+      }]));
+      await tx.enrollment.update({
+        where: { id: existingEnrollment.id },
+        data: { program_metadata: { ...metadata, ...Object.fromEntries(diffs.map(({ field }) => [field, row.programMetadata[field]])) } },
+      });
+      const identity = {
+        enrollmentId: existingEnrollment.id, studentId: existingStudent.id,
+        syncKey: existingEnrollment.external_sync_key!, rowStateKey: syncKey,
+      };
+      return {
+        enrollmentId: existingEnrollment.id,
+        beforeSnapshot: { ...identity, existed: true, enrollmentData: {}, masterMetadata: before },
+        afterSnapshot: { ...identity, enrollmentData: {}, masterMetadata: after, artifacts: {} },
+      };
+    }
     if (!studentLocked && !row.fullName) throw new AppError(400, 'Thiếu Họ tên học viên');
 
     const classFilter = row.classCode ? { class_code: row.classCode } : row.className ? { class_name: row.className } : null;
@@ -4845,10 +4901,7 @@ export class SheetSyncService {
       existingEnrollment?.program_metadata && typeof existingEnrollment.program_metadata === 'object'
         ? (existingEnrollment.program_metadata as Record<string, any>)
         : {};
-    const mergedMeta = {
-      ...prevMeta,
-      ...row.programMetadata,
-    };
+    const mergedMeta = { ...prevMeta, ...row.programMetadata };
 
     // Web reassignment priority: if CS was reassigned on Web, do NOT overwrite cs_id back to old Sheet CVHT
     const keepWebReassignedCs =
@@ -5646,6 +5699,7 @@ export class SheetSyncService {
       let createdCount = 0;
       let updatedCount = 0;
       let failedCount = 0;
+      const seenMasterRows = new Set<string>();
 
       for (const row of matchedRows) {
         if (row.studyReportUrl && this.extractSpreadsheetId(row.studyReportUrl)) {
@@ -5679,10 +5733,19 @@ export class SheetSyncService {
         }
 
         const rowHash = this.sha256(JSON.stringify(row));
-        const prevState = stateMap.get(row.isKaiwaCareOnly ? row.syncKey : studentMasterKey(row));
+        const stateKey = row.isKaiwaCareOnly ? row.syncKey : studentMasterKey(row);
+        const prevState = stateMap.get(stateKey);
+        if (!row.isKaiwaCareOnly) {
+          if (seenMasterRows.has(stateKey)) {
+            unchangedRows++;
+            continue;
+          }
+          seenMasterRows.add(stateKey);
+        }
 
         if ((row.isKaiwaCareOnly && !forceFullSync && prevState?.row_hash === rowHash) ||
-          (!row.isKaiwaCareOnly && prevState?.enrollment_id)) {
+          (!row.isKaiwaCareOnly && prevState?.enrollment_id &&
+            (prevState.row_hash === rowHash || (!row.programMetadata.sheet_teacher_name && !row.programMetadata.kaiwa_class_name)))) {
           unchangedRows++;
           continue;
         }

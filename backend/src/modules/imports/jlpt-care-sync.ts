@@ -14,7 +14,7 @@ export const JLPT_CARE_ENROLLMENT_INCLUDE = {
 export type JlptCareEnrollment = Prisma.EnrollmentGetPayload<{ include: typeof JLPT_CARE_ENROLLMENT_INCLUDE }>;
 
 const CARE_FIELDS = {
-  exchange_info: 'Trao đổi với học viên',
+  exchange_info: 'Nội dung chăm sóc học viên',
   callback_note: 'Lịch hẹn gọi',
   hot_issue_note: 'Điểm nóng',
   post_course_care: 'Chăm sóc sau kết thúc',
@@ -116,8 +116,7 @@ export function getJlptCareChanges(row: NormalizedSheetRow, enrollment: JlptCare
     const previous = existing ? { content: existing.content, outcome: existing.outcome } : null;
     const next = { content: log.content, outcome: log.outcome };
     if (isDeepStrictEqual(previous, next)) return [];
-    diffs.push({ field: `care_log_${log.after_session_number}`, label: log.after_session_number === 40
-      ? 'Nội dung CS cuối khóa' : `Nội dung CS sau buổi ${log.after_session_number}`,
+    diffs.push({ field: `care_log_${log.after_session_number}`, label: `Trạng thái HV sau buổi ${log.after_session_number}`,
       before: previous?.content ?? null, after: next.content });
     return [{ session: log.after_session_number, id: existing?.id, before: previous, after: next }];
   });

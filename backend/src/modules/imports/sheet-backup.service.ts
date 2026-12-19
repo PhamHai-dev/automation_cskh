@@ -53,6 +53,7 @@ import {
   readTemplateAttendanceWorksheet,
   setCellValuePreservingFormula,
   toGoogleSafeValue,
+  verifyJlptBackupProfileLayout,
   verifyTargetSpreadsheetSecurity,
 } from './attendance-sheet.util';
 import {
@@ -70,7 +71,8 @@ import {
   resetGlobalBackupColumnConfig,
   resolveBackupFieldValue,
   saveGlobalBackupColumnConfig,
-  useCurrentJlptProfileColumns,
+  useKaiwaMasterProfileColumns,
+  useJlptProfileColumnsForLayout,
 } from './profile-sheet.util';
 import { detectJlptProfileLayout } from './jlpt-profile-layout';
 import {
@@ -2126,10 +2128,12 @@ export class SheetBackupService {
     headerRangesBySheet: Map<string, Array<{ range: string; values: GoogleSafeValue[][] }>>
   ): SheetBackupStats {
     const firstDataRow = headerRow + 1;
-    const profileCfg = programType === 'JLPT' && detectJlptProfileLayout(ws.getRow(headerRow)).teacherCode
-      ? useCurrentJlptProfileColumns(savedProfileCfg)
+    const profileCfg = programType === 'JLPT'
+      ? useJlptProfileColumnsForLayout(savedProfileCfg, detectJlptProfileLayout(ws.getRow(headerRow)))
+      : ws.name === 'Tổng' ? useKaiwaMasterProfileColumns(savedProfileCfg)
       : savedProfileCfg;
     const enabledCols = getEnabledColumns(profileCfg);
+    const enabledColumnNumbers = new Set(enabledCols.map(({ col }) => col));
     const maxConfiguredCol = enabledCols.reduce((m, c) => Math.max(m, c.col), profileMaxCol || 52);
 
     this.captureSheetHeaderRanges(ws, headerRow, maxConfiguredCol, headerRangesBySheet);
@@ -2172,6 +2176,7 @@ export class SheetBackupService {
         maskSensitiveData: Boolean(config.mask_sensitive_data),
         stats,
         careByMilestone,
+        profile: true,
       };
 
       const key = this.buildEnrollmentRowKey(profileCfg, ctx, externalId);
@@ -2235,7 +2240,8 @@ export class SheetBackupService {
       if (rowChanged > 0) {
         batchRanges.push({
           range: `'${ws.name}'!A${targetRow}:${colNumberToLetter(rowMaxColWritten)}${targetRow}`,
-          values: [this.readRowValues(row, rowMaxColWritten)],
+          values: [this.readRowValues(row, rowMaxColWritten).map((value, index) =>
+            enabledColumnNumbers.has(index + 1) ? value : null)],
         });
       }
     }
@@ -2597,6 +2603,14 @@ export class SheetBackupService {
     const batchId = opts.batchId || buildBatchId();
     const triggerType: 'MANUAL' | 'AUTO' = opts.triggerType || (opts.actorId ? 'MANUAL' : 'AUTO');
     const mode: 'DELTA' | 'FULL' = forceFullRewrite ? 'FULL' : 'DELTA';
+    const targetId =
+      config.target_spreadsheet_id || this.sheetSyncService.extractSpreadsheetId(config.target_spreadsheet_url);
+    const checkJlptProfileTarget = async (sheet: ExcelJS.Worksheet, headerRow: number) => {
+      if (!targetId) return;
+      const auth = await this.sheetSyncService.getAuthorizedAccessToken();
+      if (!auth) throw new AppError(400, 'Chưa cấu hình Google Service Account để sao lưu hồ sơ JLPT.');
+      await verifyJlptBackupProfileLayout(targetId, auth.accessToken, sheet, headerRow);
+    };
 
     const [columnConfigMap, profileMetaMap, finalMetaMap, allTeachers] = await Promise.all([
       getGlobalBackupColumnConfig(),
@@ -2746,14 +2760,14 @@ export class SheetBackupService {
         const finalSheetNameByYear = `Điểm danh chốt ${activeYear}`;
         const finalHeaderRow = Number(finalMeta?.final_header_row) || DEFAULT_FINAL_HEADER_ROW;
 
-        const profileHeaderRow =
-          Number(profileMeta?.profile_header_row) ||
-          programCols.profile.headerRow ||
-          defaultProfileHeaderRowFor(baseProgram);
         const profileSheetName =
           profileMeta?.profile_sheet_name ||
           programCols.profile.defaultSheetName ||
           defaultProfileSheetFor(baseProgram);
+        const profileHeaderRow = baseProgram === 'KAIWA' && profileSheetName === 'Tổng' ? 2 :
+          Number(profileMeta?.profile_header_row) ||
+          programCols.profile.headerRow ||
+          defaultProfileHeaderRowFor(baseProgram);
 
         const enrollments = await loadAllProgramEnrollments(baseProgram);
         totalStudents = enrollments.length;
@@ -2772,6 +2786,7 @@ export class SheetBackupService {
 
         // 1. Sheet Hồ sơ tổng (1.Chăm sóc / Data JLPT_Inhouse)
         if (wbLoaded.profileWorksheet) {
+          if (baseProgram === 'JLPT') await checkJlptProfileTarget(wbLoaded.profileWorksheet, profileHeaderRow);
           profileStats = this.runProfileSheetBackup(
             wbLoaded.profileWorksheet,
             profileHeaderRow,
@@ -2836,14 +2851,14 @@ export class SheetBackupService {
         const attendanceSheetName =
           config.sheet_name || programCols.attendance.defaultSheetName || this.defaultSheetNameFor(programType);
 
-        const profileHeaderRow =
-          Number(profileMeta?.profile_header_row) ||
-          programCols.profile.headerRow ||
-          defaultProfileHeaderRowFor(programType);
         const profileSheetName =
           profileMeta?.profile_sheet_name ||
           programCols.profile.defaultSheetName ||
           defaultProfileSheetFor(programType);
+        const profileHeaderRow = programType === 'KAIWA' && profileSheetName === 'Tổng' ? 2 :
+          Number(profileMeta?.profile_header_row) ||
+          programCols.profile.headerRow ||
+          defaultProfileHeaderRowFor(programType);
         const profileEnabled =
           profileMeta?.profile_enabled === undefined || profileMeta?.profile_enabled === null
             ? true
@@ -2870,6 +2885,7 @@ export class SheetBackupService {
 
         // 1. Sheet Hồ sơ
         if (profileEnabled && wbLoaded.profileWorksheet) {
+          if (programType === 'JLPT') await checkJlptProfileTarget(wbLoaded.profileWorksheet, profileHeaderRow);
           profileStats = this.runProfileSheetBackup(
             wbLoaded.profileWorksheet,
             profileHeaderRow,
@@ -2939,8 +2955,6 @@ export class SheetBackupService {
 
       // Đẩy delta lên Google Sheet (nếu có đích)
       let syncedToGoogleSheet = false;
-      const targetId =
-        config.target_spreadsheet_id || this.sheetSyncService.extractSpreadsheetId(config.target_spreadsheet_url);
       if (targetId && batchRanges.length > 0) {
         const auth = await this.sheetSyncService.getAuthorizedAccessToken();
         if (!auth) {

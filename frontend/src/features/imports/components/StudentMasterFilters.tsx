@@ -14,9 +14,9 @@ export function StudentMasterFilters({ program, draft, onChange }: StudentMaster
   return (
     <div className="space-y-4">
       <fieldset className="min-w-0">
-        <legend className="text-xs font-semibold text-text-primary">Trạng thái</legend>
+        <legend className="text-xs font-semibold text-text-primary">{jlpt ? 'Tình trạng tài khoản' : 'Trạng thái'}</legend>
         <p className="mt-1 text-xs text-text-secondary">
-          {jlpt ? 'Cột O · Tình trạng. Deative và Deactive được lọc chung.' : 'Cột V · Trạng thái.'}
+          {jlpt ? 'Cột O · Tình trạng tài khoản. Deative và Deactive được lọc chung.' : 'Cột V · Trạng thái.'}
           {' '}Để trống để lấy tất cả trạng thái.
         </p>
         <div className="mt-2 flex flex-wrap gap-2">

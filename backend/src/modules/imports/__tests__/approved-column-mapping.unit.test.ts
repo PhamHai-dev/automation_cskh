@@ -1,6 +1,13 @@
 import ExcelJS from 'exceljs';
 import { getStudentSyncPreviewSource } from '../student-sync-preview-source';
-import { getDefaultGlobalBackupColumnConfig, useCurrentJlptProfileColumns } from '../profile-sheet.util';
+import { detectJlptProfileLayout } from '../jlpt-profile-layout';
+import { SheetSyncService } from '../sheet-sync.service';
+import { studentMasterKey } from '../student-master-sync';
+import { verifyJlptBackupProfileLayout } from '../attendance-sheet.util';
+import {
+  getDefaultGlobalBackupColumnConfig, resolveBackupFieldValue, useCurrentJlptProfileColumns,
+  useJlptProfileColumnsForLayout, useKaiwaMasterProfileColumns,
+} from '../profile-sheet.util';
 import {
   loadOptimizedWorkbook,
   parseKaiwaSheetRows,
@@ -10,6 +17,34 @@ import {
 } from '../sheet-sync.parser';
 
 describe('approved workbook column mappings', () => {
+  it('uses W for the JLPT teacher name and keeps columns O and S independent', () => {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Data JLPT_Inhouse');
+    for (const [column, label] of Object.entries({
+      V: 'Giáo viên', W: 'Tên GV', X: 'Mã GV', Y: 'Mã lớp', Z: 'Tên lớp',
+      O: 'Tình trạng tài khoản', S: 'Trạng thái', AA: 'Tóm tắt chung thông tin trao đổi',
+    })) ws.getCell(`${column}2`).value = label;
+    for (const [column, value] of Object.entries({
+      A: 'JLPT1', E: 'Học viên mẫu', J: 'N4', O: 'Deative', Q: 'N4-01', S: 'Chờ lớp',
+      V: 'Nhóm giáo viên', W: 'Tên từ sheet', X: 'GV1', Y: 'N4A', Z: 'Lớp N4 A',
+      AA: 'Nội dung chăm sóc', AG: 'Theo dõi', AN: 79, AX: 89, BF: 'Đỗ',
+    })) ws.getCell(`${column}3`).value = value;
+    expect(parseJlptSheetRows(wb)[0]).toMatchObject({
+      teacherName: 'Tên từ sheet', teacherCode: 'GV1', classCode: 'N4A', className: 'Lớp N4 A',
+      activeState: 'Deactive', status: 'WAITING_CLASS', courseCode: 'N4-01',
+    });
+    expect(parseJlptSheetRows(wb, ws.name, undefined, 2, undefined, { careOnly: true })[0]).toMatchObject({
+      exchangeInfo: 'Nội dung chăm sóc', programMetadata: { test_scores: { l1: '79', l11: '89' }, exam_result: 'Đỗ' },
+    });
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT', 'sheet_teacher_name')?.sourceCell.address).toBe('W3');
+    expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT_CARE', 'care_log_1')?.sourceCell.address).toBe('AG3');
+    const config = useJlptProfileColumnsForLayout(getDefaultGlobalBackupColumnConfig().JLPT.profile, detectJlptProfileLayout(ws.getRow(2)));
+    const fields = ['meta.active_state', 'enr.status_label', 'teacher.name', 'teacher.code', 'class.class_code',
+      'class.class_name', 'enr.exchange_info', 'test.11', 'meta.exam_result'];
+    expect(fields.map(field => config.columns.find(({ fieldKey }) => fieldKey === field)?.colLetter))
+      .toEqual(['O', 'S', 'W', 'X', 'Y', 'Z', 'AA', 'AX', 'BF']);
+  });
+
   it('aligns JLPT master, care, preview and backup with the expanded profile header', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Data JLPT_Inhouse');
@@ -67,6 +102,25 @@ describe('approved workbook column mappings', () => {
     expect(getStudentSyncPreviewSource(ws, 2, 3, 'JLPT_CARE', 'exam_result')?.sourceCell.address).toBe('AZ3');
   });
 
+  it('rejects a Google backup target with shifted JLPT profile columns', async () => {
+    const ws = new ExcelJS.Workbook().addWorksheet('Data JLPT_Inhouse');
+    ws.getCell('W2').value = 'Tên GV';
+    ws.getCell('X2').value = 'Mã GV';
+    const oldHeaders = Array.from({ length: 25 }, () => '');
+    oldHeaders[22] = 'Mã GV';
+    oldHeaders[23] = 'Mã lớp';
+    oldHeaders[24] = 'Tên lớp';
+    const fetchMock = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ sheets: [{ properties: { title: ws.name } }] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ values: [oldHeaders] })));
+    try {
+      await expect(verifyJlptBackupProfileLayout('backup-id', 'test-token', ws, 2))
+        .rejects.toMatchObject({ status: 409 });
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
   it('maps only approved Kaiwa Tổng profile/class columns and ignores care and discarded columns', () => {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Tổng');
@@ -81,6 +135,11 @@ describe('approved workbook column mappings', () => {
     ws.getCell('U3').value = new Date('2026-01-01');
     ws.getCell('W3').value = new Date('2026-02-01');
     ws.getCell('AE3').value = 'T2-T4';
+    ws.getCell('K3').value = 'KAIWA-01';
+    ws.getCell('M3').value = 'Kaiwa 5';
+    ws.getCell('AF3').value = 'Tên giáo viên mẫu';
+    ws.getCell('AH3').value = 'Lớp trước\nLớp hiện tại\n';
+    ws.getCell('AM3').value = { text: 'Báo cáo', hyperlink: 'https://docs.google.com/spreadsheets/d/report/edit' };
     ws.getCell('AA3').value = '20:00';
     ws.getCell('AI3').value = 'Học viên mẫu Kaiwa 01 - Kaiwa 5 (24/06/2024) - 001';
     ws.getCell('AJ3').value = 7;
@@ -100,8 +159,62 @@ describe('approved workbook column mappings', () => {
     expect(row.programMetadata.attended_previous_years_raw).toBeUndefined();
     expect(row.schedulePattern).toBe('24');
     expect(row.careLogs).toEqual([]);
+    expect(row).toMatchObject({
+      packageCode: 'KAIWA-01', level: 'Kaiwa 5', classCode: 'Lớp hiện tại', teacherName: 'Tên giáo viên mẫu',
+      studyReportUrl: 'https://docs.google.com/spreadsheets/d/report/edit',
+      programMetadata: { kaiwa_class_name: 'Lớp trước\nLớp hiện tại', sheet_teacher_name: 'Tên giáo viên mẫu' },
+    });
+    ws.getCell('AH3').value += '\nLớp mới';
+    expect(parseKaiwaSheetRows(wb)[0].classCode).toBe('Lớp mới');
     expect(row.programMetadata.second_schedule).toBeUndefined();
     expect(row.programMetadata.paid_month).toBeUndefined();
+  });
+
+  it('backs up Kaiwa care and master columns without exporting the internal learning source', () => {
+    const config = getDefaultGlobalBackupColumnConfig().KAIWA.profile;
+    const master = useKaiwaMasterProfileColumns(config);
+    const careFieldCols = ['teacher.name', 'class.class_name', 'enr.exchange_info', 'enr.callback_note', 'enr.study_report_url', 'care.1'];
+    expect(careFieldCols.map(field => config.columns.find(({ fieldKey }) => fieldKey === field)?.colLetter))
+      .toEqual(['AF', 'AH', 'AL', 'AM', 'AK', 'AO']);
+    expect(careFieldCols.map(field => master.columns.find(({ fieldKey }) => fieldKey === field)?.colLetter))
+      .toEqual(['AF', 'AH', 'AK', 'AL', 'AM', 'AO']);
+    const context = {
+      profile: true, enrollment: { program_type: 'KAIWA', program_metadata: {
+        learning_source: 'Nhập tay', sheet_teacher_name: 'Tên từ AF', kaiwa_class_name: 'Cũ\nMới',
+      } },
+    } as Parameters<typeof resolveBackupFieldValue>[1];
+    expect(resolveBackupFieldValue('meta.learning_source', context).hasValue).toBe(false);
+    expect(resolveBackupFieldValue('class.class_name', context).value).toBe('Cũ\nMới');
+    expect(resolveBackupFieldValue('teacher.name', context).value).toBe('Tên từ AF');
+  });
+
+  it('refreshes the Kaiwa class name on a locked enrollment and retains Web-edited fields', async () => {
+    const wb = new ExcelJS.Workbook();
+    const sheet = wb.addWorksheet('Tổng');
+    sheet.getCell('A3').value = 'KAIWA1';
+    sheet.getCell('E3').value = 'Tên khác trên nguồn';
+    sheet.getCell('K3').value = 'K01';
+    sheet.getCell('AH3').value = 'Lớp cũ\nLớp mới';
+    const [row] = parseKaiwaSheetRows(wb);
+    const metadata = { kaiwa_class_name: 'Lớp cũ', learning_source: 'Giới thiệu' };
+    const enrollment = { id: 4, external_sync_key: studentMasterKey(row), program_metadata: metadata };
+    const update = jest.fn();
+    const tx = {
+      student: { findMany: jest.fn().mockResolvedValue([{ id: 2, enrollments: [enrollment] }]) },
+      googleSheetRowState: { findUnique: jest.fn(), upsert: jest.fn() },
+      enrollment: { update },
+    };
+    const service = new SheetSyncService();
+    const apply = () => service['applyStudentMasterRow'](tx as any, 1, row, 'row-hash', 8);
+    const result = await apply();
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 4 },
+      data: { program_metadata: { ...metadata, kaiwa_class_name: 'Lớp cũ\nLớp mới' } },
+    });
+    expect(result?.beforeSnapshot).toMatchObject({ masterMetadata: { kaiwa_class_name: { present: true, value: 'Lớp cũ' } } });
+    metadata.kaiwa_class_name = 'Lớp cũ\nLớp mới';
+    expect(await apply()).toBeNull();
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('maps Kaiwa 1.Chăm sóc (isKaiwaCareOnly) cols AI..BH and preserves raw text in AI', () => {

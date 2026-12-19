@@ -87,6 +87,7 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
           <div className="max-h-72 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {columns.map((col) => {
               const checked = col.locked ? true : Boolean(draft[col.key]);
+              const label = (programFilter !== 'ALL' && col.programLabels?.[programFilter]) || col.label;
               return (
                 <label
                   key={col.key}
@@ -105,8 +106,8 @@ export const ColumnVisibilityDropdown: React.FC<ColumnVisibilityDropdownProps> =
                     onChange={(e) => !col.locked && setDraftValue(col.key, e.target.checked)}
                     className="h-3.5 w-3.5 rounded accent-primary border-border-strong"
                   />
-                  <span className="truncate flex-1" title={col.label}>
-                    {col.label}
+                  <span className="truncate flex-1" title={label}>
+                    {label}
                   </span>
                   {col.locked && (
                     <span className="text-[10px] italic text-text-muted shrink-0">Cố định</span>

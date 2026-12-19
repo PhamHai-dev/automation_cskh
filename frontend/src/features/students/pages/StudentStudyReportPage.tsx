@@ -420,10 +420,11 @@ export const StudentStudyReportPage: React.FC = () => {
   const enr = selectedEnrollment;
   const ec = enr?.enrollment_classes?.[0];
   const teacher =
+    enr?.program_metadata?.sheet_teacher_name ||
     ec?.class?.class_teachers?.[0]?.teacher?.name ||
     (ec?.class as any)?.teacher_name ||
     '—';
-  const packageLabel = getEnrollmentPackageLabel(enr);
+  const packageLabel = (enr?.program_type === 'JLPT' ? enr.package?.code : enr?.level) || '—';
   const studentCode = student.external_id || `HV_${student.id}`;
 
   const renderShortSessionSection = (
@@ -1251,7 +1252,7 @@ export const StudentStudyReportPage: React.FC = () => {
 
               <tr>
                 <td data-align="left" data-wrap="normal" className="bg-[#C9DAF8] border border-slate-400 px-3 py-2.5 font-bold text-text-primary align-middle w-[34%]">
-                  Thông tin trao đổi với HV
+                  Nội dung chăm sóc học viên
                 </td>
                 <td data-align="left" data-wrap="normal" className="border border-slate-400 p-1.5 w-[66%]">
                   <textarea
@@ -1263,7 +1264,7 @@ export const StudentStudyReportPage: React.FC = () => {
                         exchange_with_student: e.target.value,
                       }))
                     }
-                    placeholder="Nhập thông tin trao đổi với học viên..."
+                    placeholder="Nhập nội dung chăm sóc..."
                     className="w-full px-2.5 py-1.5 text-xs text-text-primary bg-transparent rounded focus:bg-blue-50/40 focus:outline-none focus:ring-1 focus:ring-primary resize-y"
                   />
                 </td>

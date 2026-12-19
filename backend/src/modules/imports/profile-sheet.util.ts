@@ -24,7 +24,11 @@ import { AppError } from '../../middlewares/error.middleware';
 import { createLogger } from '../../shared/logger/logger';
 import { colNumberToLetter } from './attendance-sheet.util';
 import { readJlptExamStatuses } from './jlpt-care-sync';
-import { CURRENT_JLPT_PROFILE_LAYOUT, LEGACY_JLPT_PROFILE_LAYOUT } from './jlpt-profile-layout';
+import {
+  CURRENT_JLPT_PROFILE_LAYOUT,
+  LEGACY_JLPT_PROFILE_LAYOUT,
+  detectJlptProfileLayout,
+} from './jlpt-profile-layout';
 
 const log = createLogger('profile-sheet.util');
 
@@ -131,12 +135,12 @@ const KAIWA_PROFILE_COLS = buildCols([
   [8, 'student.email', 'Email', G.profile],
   [9, 'enr.course_content', 'Nội dung khoá', G.profile],
   [10, 'enr.payment_status', 'Trạng thái thanh toán', G.profile],
-  [11, 'pkg.code', 'Gói học', G.profile],
-  [12, 'enr.course_teacher_type', 'Khoá học', G.profile],
-  [13, 'enr.level', 'Trình độ', G.profile],
+  [11, 'pkg.code', 'Mã gói học', G.profile],
+  [12, 'enr.course_teacher_type', 'Mô hình GV', G.profile],
+  [13, 'enr.level', 'Gói học', G.profile],
   [14, 'enr.total_sessions', 'Tổng số buổi', G.class],
   [15, 'enr.class_model', 'Mô hình lớp', G.class],
-  [16, 'enr.sales_note', 'Ghi chú sale', G.profile],
+  [16, 'enr.sales_note', 'Ghi chú', G.profile],
   [17, 'student.birth_year', 'Năm sinh', G.profile],
   [18, 'student.occupation', 'Nghề nghiệp', G.profile],
   [19, 'cvht.staff_code', 'CVHT', G.class],
@@ -147,36 +151,57 @@ const KAIWA_PROFILE_COLS = buildCols([
   [24, 'schedule.start_time', 'Giờ học', G.class],
   [25, 'schedule.schedule_pattern', 'Buổi học', G.class],
   [31, 'keep.study_days_note', 'Ngày học', G.class, NO_DB],
-  [32, 'teacher.name', 'Giáo viên', G.class],
+  [32, 'teacher.name', 'Tên giáo viên', G.class],
   [33, 'teacher.code', 'Mã GV', G.class],
   [34, 'class.class_name', 'Tên lớp', G.class],
   [35, 'enr.attended_previous_years', 'Tổng số buổi đã học năm trước', G.attendance],
   [36, 'stats.attended_current_year', 'Tổng số buổi đã học trong năm', G.attendance, { isFormulaPreserved: true }],
   [37, 'enr.study_report_url', 'Báo cáo học tập', G.care],
-  [38, 'enr.exchange_info', 'Thông tin trao đổi với HV', G.care],
+  [38, 'enr.exchange_info', 'Nội dung chăm sóc học viên', G.care],
   [39, 'enr.callback_note', 'Lịch hẹn gọi', G.care],
   [40, 'enr.hot_issue_note', 'Điểm nóng', G.care],
-  [41, 'care.1', 'Nội dung chăm sóc sau buổi 1', G.care],
-  [42, 'care.3', 'Nội dung chăm sóc sau buổi 3', G.care],
-  [43, 'care.10', 'Nội dung chăm sóc sau buổi 10', G.care],
-  [44, 'care.15', 'Nội dung chăm sóc sau buổi 15', G.care],
-  [45, 'care.20', 'Nội dung chăm sóc sau buổi 20', G.care],
-  [46, 'care.25', 'Nội dung chăm sóc sau buổi 25', G.care],
-  [47, 'care.29', 'Nội dung chăm sóc sau buổi 29', G.care],
-  [48, 'care.30', 'Nội dung chăm sóc sau buổi 30', G.care],
-  [49, 'care.35', 'Nội dung chăm sóc sau buổi 35', G.care],
-  [50, 'care.45', 'Nội dung chăm sóc sau buổi 45', G.care],
-  [51, 'care.55', 'Nội dung chăm sóc sau buổi 55', G.care],
-  [52, 'care.59', 'Nội dung chăm sóc sau buổi 59', G.care],
-  [53, 'care.60', 'Nội dung chăm sóc sau buổi 60', G.care],
-  [54, 'care.89', 'Nội dung chăm sóc sau buổi 89', G.care],
-  [55, 'care.90', 'Nội dung chăm sóc sau buổi 90', G.care],
+  [41, 'care.1', 'Trạng thái HV sau buổi 1', G.care],
+  [42, 'care.3', 'Trạng thái HV sau buổi 3', G.care],
+  [43, 'care.10', 'Trạng thái HV sau buổi 10', G.care],
+  [44, 'care.15', 'Trạng thái HV sau buổi 15', G.care],
+  [45, 'care.20', 'Trạng thái HV sau buổi 20', G.care],
+  [46, 'care.25', 'Trạng thái HV sau buổi 25', G.care],
+  [47, 'care.29', 'Trạng thái HV sau buổi 29', G.care],
+  [48, 'care.30', 'Trạng thái HV sau buổi 30', G.care],
+  [49, 'care.35', 'Trạng thái HV sau buổi 35', G.care],
+  [50, 'care.45', 'Trạng thái HV sau buổi 45', G.care],
+  [51, 'care.55', 'Trạng thái HV sau buổi 55', G.care],
+  [52, 'care.59', 'Trạng thái HV sau buổi 59', G.care],
+  [53, 'care.60', 'Trạng thái HV sau buổi 60', G.care],
+  [54, 'care.89', 'Trạng thái HV sau buổi 89', G.care],
+  [55, 'care.90', 'Trạng thái HV sau buổi 90', G.care],
   [56, 'enr.post_course_care', 'Chăm sóc sau kết thúc', G.care],
   [57, 'enr.end_date_mirror', 'Ngày kết thúc (cột phụ)', G.class, NO_DB],
   [58, 'enr.handed_over_at', 'Ngày bàn giao', G.profile],
   [59, 'enr.paid_month', 'Tháng nộp học phí', G.profile],
   [60, 'enr.account_created_at', 'Ngày tạo tài khoản', G.profile],
 ]);
+
+const KAIWA_MASTER_PROFILE_COLUMNS: Record<string, number> = {
+  'schedule.schedule_pattern': 31,
+  'enr.exchange_info': 37,
+  'enr.callback_note': 38,
+  'enr.study_report_url': 39,
+  'care.29': 47,
+  'enr.post_course_care': 48,
+  'enr.handed_over_at': 55,
+};
+
+export function useKaiwaMasterProfileColumns(config: SheetColumnMappingConfig): SheetColumnMappingConfig {
+  const columns = config.columns.flatMap(entry => {
+    if (entry.col !== entry.defaultCol) return [entry];
+    const col = KAIWA_MASTER_PROFILE_COLUMNS[entry.fieldKey];
+    if (col) return [{ ...entry, col, defaultCol: col, colLetter: colNumberToLetter(col) }];
+    if (entry.defaultCol === 31 || entry.defaultCol === 35 || entry.defaultCol >= 48) return [];
+    return [entry];
+  });
+  return { ...config, columns };
+}
 
 /* ---------------------- KAIWA: 3.Chấm buổi (28) ---------------------- */
 
@@ -218,14 +243,14 @@ const JLPT_PROFILE_COLS = buildCols([
   [7, 'student.phone', 'SĐT', G.profile],
   [8, 'student.email', 'Email', G.profile],
   [9, 'enr.class_model', 'Mã gói', G.profile],
-  [10, 'pkg.code', 'Gói SP', G.profile],
+  [10, 'pkg.code', 'Gói học', G.profile],
   [11, 'meta.tuition_fee', 'Học phí thực nộp', G.profile],
   [12, 'enr.payment_status', 'Trạng thái thanh toán', G.profile],
   [13, 'enr.sales_note', 'Ghi chú', G.profile],
   [14, 'meta.expected_start_date', 'Ngày khai giảng dự kiến', G.class],
-  [15, 'meta.active_state', 'Tình trạng', G.class],
+  [15, 'meta.active_state', 'Tình trạng tài khoản', G.class],
   [16, 'cvht.staff_code', 'CVHT', G.class],
-  [17, 'enr.course_code', 'Mã khóa học', G.profile],
+  [17, 'enr.course_code', 'Mã gói học', G.profile],
   [18, 'enr.start_date', 'Ngày bắt đầu học', G.class],
   [19, 'enr.status_label', 'Trạng thái', G.class],
   [20, 'schedule.start_time', 'Giờ học', G.class],
@@ -233,18 +258,18 @@ const JLPT_PROFILE_COLS = buildCols([
   [22, 'teacher.name', 'Giáo viên', G.class],
   [23, 'class.class_code', 'Mã lớp', G.class],
   [24, 'class.class_name', 'Tên lớp', G.class],
-  [25, 'enr.exchange_info', 'Tóm tắt chung thông tin trao đổi', G.care],
+  [25, 'enr.exchange_info', 'Nội dung chăm sóc học viên', G.care],
   [26, 'enr.callback_note', 'Lịch hẹn tái chăm ( để lọc)', G.care],
   [27, 'meta.satisfaction_score_b18', 'Điểm hài lòng của học viên ( buổi 18)', G.care],
   [28, 'meta.exam_score', 'Điểm thi thật', G.exam],
   [29, 'meta.exam_status', 'Tình trạng thi thật', G.exam],
   [30, 'enr.hot_issue_note', 'Điểm nóng', G.care],
-  [31, 'care.1', 'Nội dung chăm sóc sau buổi 1', G.care],
-  [32, 'care.15', 'Nội dung chăm sóc sau buổi 15', G.care],
-  [33, 'care.25', 'Nội dung chăm sóc sau buổi 25', G.care],
-  [34, 'care.30', 'Nội dung chăm sóc sau buổi 30', G.care],
-  [35, 'care.35', 'Nội dung chăm sóc sau buổi 35', G.care],
-  [36, 'care.40', 'Nội dung chăm sóc cuối khóa', G.care],
+  [31, 'care.1', 'Trạng thái HV sau buổi 1', G.care],
+  [32, 'care.15', 'Trạng thái HV sau buổi 15', G.care],
+  [33, 'care.25', 'Trạng thái HV sau buổi 25', G.care],
+  [34, 'care.30', 'Trạng thái HV sau buổi 30', G.care],
+  [35, 'care.35', 'Trạng thái HV sau buổi 35', G.care],
+  [36, 'care.40', 'Trạng thái HV sau buổi 40', G.care],
   [37, 'enr.post_course_care', 'Chăm sóc sau khi khóa học kết thúc', G.care],
   [38, 'test.1', 'Kiểm tra lần 1', G.exam],
   [39, 'test.2', 'Kiểm tra lần 2', G.exam],
@@ -264,20 +289,36 @@ const JLPT_PROFILE_COLS = buildCols([
 ]);
 
 export function useCurrentJlptProfileColumns(config: SheetColumnMappingConfig): SheetColumnMappingConfig {
-  const current = CURRENT_JLPT_PROFILE_LAYOUT;
+  return useJlptProfileColumnsForLayout(config, CURRENT_JLPT_PROFILE_LAYOUT);
+}
+
+export function useJlptProfileColumnsForLayout(
+  config: SheetColumnMappingConfig,
+  target: ReturnType<typeof detectJlptProfileLayout>,
+): SheetColumnMappingConfig {
   const legacy = LEGACY_JLPT_PROFILE_LAYOUT;
+  if (target === legacy) return config;
   const columns = config.columns.map((entry) => {
-    if (entry.col !== entry.defaultCol || entry.defaultCol < legacy.classCode) return entry;
+    if (entry.col !== entry.defaultCol) return entry;
+    if (entry.fieldKey === 'teacher.name') {
+      const col = target.teacherName;
+      return { ...entry, col, defaultCol: col, colLetter: colNumberToLetter(col) };
+    }
+    if (entry.fieldKey === 'teacher.code' && target.teacherCode) {
+      const col = target.teacherCode;
+      return { ...entry, col, defaultCol: col, colLetter: colNumberToLetter(col) };
+    }
+    if (entry.defaultCol < legacy.classCode) return entry;
     const col = entry.col + (entry.col < legacy.support.first
-      ? current.classCode - legacy.classCode
-      : current.support.first - legacy.support.first);
+      ? target.classCode - legacy.classCode
+      : target.support.first - legacy.support.first);
     return { ...entry, col, defaultCol: col, colLetter: colNumberToLetter(col) };
   });
   const addedColumns = buildCols([
-    [current.teacherCode!, 'teacher.code', 'Mã GV', G.class],
-    ...Array.from({ length: current.tests.count - legacy.tests.count }, (_, index): ColEntry => {
+    ...(target.teacherCode ? [[target.teacherCode, 'teacher.code', 'Mã GV', G.class] as ColEntry] : []),
+    ...Array.from({ length: target.tests.count - legacy.tests.count }, (_, index): ColEntry => {
       const attempt = legacy.tests.count + index + 1;
-      return [current.tests.first + attempt - 1, `test.${attempt}`, `Kiểm tra lần ${attempt}`, G.exam];
+      return [target.tests.first + attempt - 1, `test.${attempt}`, `Kiểm tra lần ${attempt}`, G.exam];
     }),
   ]);
   const existingFields = new Set(columns.map(({ fieldKey }) => fieldKey));
@@ -480,7 +521,7 @@ export function findDuplicateEnabledCols(cfg: ProgramColumnMappingConfig): Array
 }
 
 export function getEnabledColumns(sheet: SheetColumnMappingConfig): SheetColumnConfigItem[] {
-  return sheet.columns.filter((c) => c.enabled && !isKeepFieldKey(c.fieldKey));
+  return sheet.columns.filter((c) => c.enabled && !isKeepFieldKey(c.fieldKey) && c.fieldKey !== 'meta.learning_source');
 }
 
 export function validateGlobalBackupColumnConfig(input: GlobalBackupColumnConfigMap): void {
@@ -614,6 +655,7 @@ export interface BackupRowResolveContext {
   maskSensitiveData: boolean;
   stats: BackupMonthStats;
   careByMilestone: Map<number, string>;
+  profile?: boolean;
 }
 
 /** Giá trị mới nhất cho mỗi mốc buổi (after_session_number) — log mới thắng. */
@@ -733,7 +775,7 @@ export function resolveBackupFieldValue(
 ): { value: string | number; hasValue: boolean } {
   const none = { value: '', hasValue: false } as const;
   const key = String(fieldKey || '').trim();
-  if (!key || isKeepFieldKey(key)) return none;
+  if (!key || isKeepFieldKey(key) || key === 'meta.learning_source') return none;
 
   const { student, enrollment: enr, pkg, cls, schedule, teacher, csStaffCode, maskSensitiveData, stats, careByMilestone } = ctx;
 
@@ -773,7 +815,7 @@ export function resolveBackupFieldValue(
     case 'enr.end_date': { const d = fmtDate(enr?.end_date); return d ? ok(d) : none; }
     case 'enr.end_date_mirror': { const d = fmtDate(enr?.end_date); return d ? ok(d) : none; }
     case 'enr.paid_month': { const m = fmtMonth(enr?.paid_at); return m ? ok(m) : none; }
-    case 'enr.paid_month_year': { const m = fmtMonthYear(enr?.paid_at); return m ? ok(m) : none; }
+    case 'enr.paid_month_year': return okText(metaValue(enr, 'paid_month') ?? fmtMonthYear(enr?.paid_at));
     case 'enr.handed_over_at': { const d = fmtDate(enr?.handed_over_at ?? enr?.paid_at); return d ? ok(d) : none; }
     case 'enr.account_created_at': { const d = fmtDate(enr?.account_created_at ?? enr?.created_at); return d ? ok(d) : none; }
     case 'enr.study_report_url': return okText(enr?.study_report_url);
@@ -792,11 +834,14 @@ export function resolveBackupFieldValue(
     // --- package / class / schedule / teacher / cvht ---
     case 'pkg.code': return okText(pkg?.code);
     case 'class.class_code': return okText(cls?.class_code ?? cls?.class_name);
-    case 'class.class_name': return okText(cls?.class_name ?? cls?.class_code);
+    case 'class.class_name': return okText(
+      (ctx.profile && enr?.program_type === 'KAIWA' ? metaValue(enr, 'kaiwa_class_name') : null)
+      ?? cls?.class_name ?? cls?.class_code
+    );
     case 'schedule.start_time': return okText(schedule?.start_time);
     case 'schedule.time_range': { const tr = fmtScheduleTimeRange(schedule); return tr ? ok(tr) : none; }
     case 'schedule.schedule_pattern': return okText(schedule?.schedule_pattern);
-    case 'teacher.name': return okText(teacher?.name);
+    case 'teacher.name': return okText((ctx.profile ? metaValue(enr, 'sheet_teacher_name') : null) ?? teacher?.name);
     case 'teacher.code': return okText(teacher?.code ?? teacher?.name);
     case 'cvht.staff_code': return okText(csStaffCode);
     case 'teacher_sheet.class_model': return ok(fmtTeacherClassModel(cls, enr));

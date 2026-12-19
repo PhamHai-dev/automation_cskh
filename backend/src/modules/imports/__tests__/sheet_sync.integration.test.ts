@@ -601,9 +601,9 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
           .toEqual(expect.arrayContaining([
             expect.objectContaining({ fieldLabel: 'Gói học', sourceCell: { sheet: tab.name, address: 'J3', header: 'Gói SP' } }),
             expect.objectContaining({ fieldLabel: 'Trạng thái HV', sourceCell: { sheet: tab.name, address: 'C3', header: 'Tình trạng' } }),
-            expect.objectContaining({ fieldLabel: 'Trạng thái', sourceValue: 'Deative', after: 'Deactive',
+            expect.objectContaining({ fieldLabel: 'Tình trạng tài khoản', sourceValue: 'Deative', after: 'Deactive',
               sourceCell: { sheet: tab.name, address: 'O3', header: 'Tình trạng' } }),
-            expect.objectContaining({ fieldLabel: 'Trạng thái ghi danh', sourceCell: { sheet: tab.name, address: 'S3', header: 'Trạng thái' } }),
+            expect.objectContaining({ fieldLabel: 'Trạng thái', sourceCell: { sheet: tab.name, address: 'S3', header: 'Trạng thái' } }),
             expect.objectContaining({ field: 'teacher_code', after: teacherCode,
               sourceCell: { sheet: tab.name, address: 'W3', header: 'Mã GV' } }),
             expect.objectContaining({ field: 'teacher_name', after: teacherName, sourceValue: 'Tên giáo viên trong file' }),

@@ -1,13 +1,13 @@
 # Project Changelog
 
+## 2026-12-19 — Cột học viên Kaiwa và JLPT
+
+- Đồng nhất tên cột gói học, giáo viên, ghi chú và chăm sóc giữa bảng Học viên, Báo cáo HV và Xem trước đồng bộ. JLPT tách tình trạng tài khoản O và trạng thái S.
+- Đọc và sao lưu hồ sơ JLPT theo mẫu mới đến BF. Kaiwa hiển thị mã lớp theo dòng cuối trong ô tên lớp. Thêm trường văn bản Nguồn học để nhập trực tiếp trên Web.
+
 ## 2026-12-18 — Thứ tự tab bàn giao ca
 
 - Với tài khoản CTV, đặt **Bàn giao ca ngày** trước **Nhật ký trực ca tối** và mở tab này mặc định.
-
-## 2026-12-18 — Gắn link báo cáo Kaiwa theo học viên
-
-- Sửa đồng bộ nguồn tổng Kaiwa để cập nhật nguồn báo cáo riêng từ hyperlink cột `Báo cáo học tập`.
-- Lưu spreadsheet ID và `gid`, đồng thời bảo toàn link hoặc file đã cấu hình thủ công.
 
 ## 2026-12-17 — Xóa dòng nhật ký ca tối
 

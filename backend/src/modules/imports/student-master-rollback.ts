@@ -24,6 +24,7 @@ type MasterSnapshot = {
   jlptMasterMetadata?: Record<string, { present: boolean; value: Prisma.JsonValue }>;
   masterMetadata?: Record<string, { present: boolean; value: Prisma.JsonValue }>;
   syncKey?: string;
+  rowStateKey?: string;
   artifacts?: MasterArtifacts;
 };
 
@@ -123,7 +124,9 @@ export async function undoStudentMasterItem(
   if (before.studentData) {
     await tx.student.update({ where: { id: enrollment.student_id }, data: before.studentData });
   }
-  await tx.googleSheetRowState.deleteMany({ where: { config_id: configId, sync_key: after.syncKey, enrollment_id: enrollment.id } });
+  await tx.googleSheetRowState.deleteMany({
+    where: { config_id: configId, sync_key: after.rowStateKey ?? after.syncKey, enrollment_id: enrollment.id },
+  });
 }
 
 export async function removeUnusedMasterArtifacts(tx: Prisma.TransactionClient, items: GoogleSheetSyncRunItem[]) {

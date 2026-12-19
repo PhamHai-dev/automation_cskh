@@ -2,6 +2,9 @@ import { Student } from '../../students/types/students.types';
 import { Package } from '../../packages/types/packages.types';
 
 export interface ProgramMetadata {
+  learning_source?: string | null;
+  sheet_teacher_name?: string | null;
+  kaiwa_class_name?: string | null;
   package_code?: string | null;
   expected_start_date?: string | null;
   active_state?: string | null;

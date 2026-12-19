@@ -4,7 +4,7 @@ import { AttendanceStatus, CareLogOutcome, ClassModelType, EnrollmentStatus } fr
 import { classifyClassModel } from './model-mapper';
 import { detectJlptMonthBlocks } from './attendance-sheet.util';
 import { cleanJlptClassCode } from '../students/jlpt-attendance-report.util';
-import { detectJlptProfileLayout, type CURRENT_JLPT_PROFILE_LAYOUT } from './jlpt-profile-layout';
+import { detectJlptProfileLayout } from './jlpt-profile-layout';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const JSZip = require('jszip');
@@ -770,17 +770,18 @@ export function parseJlptSheetRows(
 
     const startTime = extractStartTime(row.getCell(20).value);
     const schedulePattern = extractSchedulePattern(row.getCell(21).value);
-    const teacherName = cellText(row.getCell(22)) || null;
+    const teacherName = cellText(row.getCell(layout.teacherName)) || null;
     const teacherCode = layout.teacherCode ? cellText(row.getCell(layout.teacherCode)) || null : null;
     const classCode = cleanClassIdentifier(cellText(row.getCell(layout.classCode)));
     const rawClassName = cleanClassIdentifier(cellText(row.getCell(layout.className)));
     const className = rawClassName || null;
     const hasAssignedClass = Boolean(classCode || className);
-    const status = mapEnrollmentStatus(rawStatus, hasAssignedClass);
+    const status = mapEnrollmentStatus(rawStatus, rawStatus ? undefined : hasAssignedClass);
 
     const care = careOnly ? parseJlptCareColumns(row, layout) : null;
     const programMetadata: Record<string, unknown> = care?.programMetadata ?? {};
     if (!careOnly) {
+      if (teacherName) programMetadata.sheet_teacher_name = teacherName;
       if (expectedStartDate) programMetadata.expected_start_date = expectedStartDate;
       if (activeState) programMetadata.active_state = activeState;
       if (rawTuition !== null && rawTuition !== undefined && String(rawTuition).trim() !== '') {
@@ -846,7 +847,7 @@ export function parseJlptSheetRows(
   return results;
 }
 
-function parseJlptCareColumns(row: ExcelJS.Row, layout: typeof CURRENT_JLPT_PROFILE_LAYOUT) {
+function parseJlptCareColumns(row: ExcelJS.Row, layout: ReturnType<typeof detectJlptProfileLayout>) {
   const careText = (col: number) => {
     const text = cellText(row.getCell(col));
     return text && text !== '-' ? text : null;
@@ -891,6 +892,10 @@ function parseJlptCareColumns(row: ExcelJS.Row, layout: typeof CURRENT_JLPT_PROF
 /**
  * Parse all valid student enrollment rows from Kaiwa sheet ('Tổng' or '1.Chăm sóc')
  */
+export const KAIWA_CARE_MILESTONE_COLUMNS = new Map(
+  [1, 3, 10, 15, 20, 25, 29, 30, 35, 45, 55, 59, 60, 89, 90].map((session, index) => [session, 41 + index]),
+);
+
 export function parseKaiwaSheetRows(
   workbook: ExcelJS.Workbook,
   sheetName = 'Tổng',
@@ -969,28 +974,11 @@ export function parseKaiwaSheetRows(
 
       // Care logs: Col 41..55 -> 1, 3, 10, 15, 20, 25, 29, 30, 35, 45, 55, 59, 60, 89, 90
       const careLogs: NormalizedCareLogItem[] = [];
-      const careColumns: Array<{ col: number; session: number }> = [
-        { col: 41, session: 1 },
-        { col: 42, session: 3 },
-        { col: 43, session: 10 },
-        { col: 44, session: 15 },
-        { col: 45, session: 20 },
-        { col: 46, session: 25 },
-        { col: 47, session: 29 },
-        { col: 48, session: 30 },
-        { col: 49, session: 35 },
-        { col: 50, session: 45 },
-        { col: 51, session: 55 },
-        { col: 52, session: 59 },
-        { col: 53, session: 60 },
-        { col: 54, session: 89 },
-        { col: 55, session: 90 },
-      ];
-      for (const cc of careColumns) {
-        const content = cellText(row.getCell(cc.col));
+      for (const [session, column] of KAIWA_CARE_MILESTONE_COLUMNS) {
+        const content = cellText(row.getCell(column));
         if (content && content !== '-') {
           careLogs.push({
-            after_session_number: cc.session,
+            after_session_number: session,
             content,
             outcome: inferCareLogOutcome(content),
           });
@@ -1066,7 +1054,7 @@ export function parseKaiwaSheetRows(
 
     // 'Tổng' is the Kaiwa profile/class source of truth. Read approved profile fields
     // from A..X plus Buổi học (AE), Giáo viên (AF/AG), and Tên lớp (AH).
-    // Do NOT read care/report fields AI..BH or ignored schedule fields Y..AC.
+    // AM supplies the report link. Care notes are maintained by the CVHT flow.
     const paidAt = formatIsoDateOnly(parseSheetDate(row.getCell(2).value));
     const saleName = cellText(row.getCell(3)) || null;
     const studentSourceStatus = cellText(row.getCell(4)) || null;
@@ -1108,10 +1096,13 @@ export function parseKaiwaSheetRows(
 
     const teacherName = cellText(row.getCell(32)) || null;
     const teacherCode = cellText(row.getCell(33)) || null;
-    const className = cleanClassIdentifier(cellText(row.getCell(34)));
+    const sourceClassName = cellText(row.getCell(34));
+    const className = sourceClassName.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean).at(-1) || null;
     const status = mapEnrollmentStatus(rawStatus, Boolean(className));
 
     const programMetadata: Record<string, any> = {};
+    if (teacherName) programMetadata.sheet_teacher_name = teacherName;
+    if (className) programMetadata.kaiwa_class_name = sourceClassName;
 
     const baseKey = `KAIWA::${externalId}::${packageCode}::${className || paidAt || `r${r}`}`;
     const prevCount = syncKeyCounter.get(baseKey) || 0;
@@ -1158,7 +1149,7 @@ export function parseKaiwaSheetRows(
       className,
       exchangeInfo: null,
       callbackNote: null,
-      studyReportUrl: null,
+      studyReportUrl: extractCellHyperlink(row.getCell(39)) || null,
       hotIssueNote: null,
       postCourseCare: null,
       handedOverAt: null,

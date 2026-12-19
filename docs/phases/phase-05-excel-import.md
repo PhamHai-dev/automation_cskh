@@ -16,6 +16,8 @@ Trong Báo cáo HV, học viên có ghi danh Kaiwa mở được trang Báo cáo
 
 ## Mục tiêu
 
+Các mẫu hồ sơ hiện hành và vị trí cột đọc, ghi được mô tả trong tài liệu Đồng bộ và Sao lưu. [Ánh xạ cột](../api/imports.md)
+
 Import dữ liệu thực tế có preview/mapping/validation/log; không import âm thầm.
 
 ## Checklist chi tiết

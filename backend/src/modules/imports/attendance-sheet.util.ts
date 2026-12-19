@@ -29,6 +29,7 @@ import { AppError } from '../../middlewares/error.middleware';
 import { createLogger } from '../../shared/logger/logger';
 import { loadOptimizedWorkbook, extractCellValue } from './sheet-sync.parser';
 import { dbDateKey, excelDateKey } from './attendance-sheet.utils';
+import { detectJlptProfileLayout } from './jlpt-profile-layout';
 
 const log = createLogger('attendance-sheet.util');
 
@@ -411,7 +412,7 @@ export function setCellValuePreservingFormula(cell: ExcelJS.Cell, newValue: stri
  * ========================================================================== */
 
 /** Any value Google `values:batchUpdate` accepts inside a `values` matrix. */
-export type GoogleSafeValue = string | number | boolean;
+export type GoogleSafeValue = string | number | boolean | null;
 
 const EXCEL_ERROR_TEXTS = new Set([
   '#N/A',
@@ -479,16 +480,18 @@ export function toGoogleSafeValue(val: unknown): GoogleSafeValue {
 
 /** Source workbooks that carry the canonical JLPT attendance sheet layout. */
 const TEMPLATE_SOURCE_CANDIDATES = [
+  'docs/data/import_data/File nguồn tổng JLPT.xlsx',
+  '../docs/data/import_data/File nguồn tổng JLPT.xlsx',
   'docs/data/hoc_vien/hoc_vien_jlpt.xlsx',
   '../docs/data/hoc_vien/hoc_vien_jlpt.xlsx',
   'docs/data/import/cskh/backup_cskh_jlpt_CVHT01.xlsx',
   '../docs/data/import/cskh/backup_cskh_jlpt_CVHT01.xlsx',
-  'docs/data/import_data/File nguồn tổng JLPT.xlsx',
-  '../docs/data/import_data/File nguồn tổng JLPT.xlsx',
 ];
 
 /** KAIWA layout lives in the shared Sổ CSKH workbook (1.Chăm sóc + 3.Chấm buổi). */
 const KAIWA_TEMPLATE_SOURCE_CANDIDATES = [
+  'docs/data/import_data/Nội dung chăm sóc kaiwa-CVHT1.xlsx',
+  '../docs/data/import_data/Nội dung chăm sóc kaiwa-CVHT1.xlsx',
   'docs/data/cham_soc_hoc_vien.xlsx',
   '../docs/data/cham_soc_hoc_vien.xlsx',
   'docs/data/cham_soc_hoc_vien_mock.xlsx',
@@ -881,9 +884,15 @@ export async function loadOrExtractProgramWorkbook(opts: {
     '3.Chấm buổi',
   ]);
 
-  const sourceProfile =
-    sourceWb.getWorksheet(profileSheetName) ||
-    (programType === 'KAIWA' ? sourceWb.getWorksheet('1.Chăm sóc') : sourceWb.getWorksheet('Data JLPT_Inhouse'));
+  const kaiwaMaster = programType === 'KAIWA' && profileSheetName === 'Tổng';
+  const masterTemplatePath = path.join(path.dirname(sourcePath), 'File nguồn tổng kaiwa.xlsx');
+  const masterWorkbook = kaiwaMaster
+    ? await loadOptimizedWorkbook(fs.readFileSync(masterTemplatePath), [profileSheetName])
+    : null;
+  const sourceProfile = kaiwaMaster
+    ? masterWorkbook?.getWorksheet(profileSheetName)
+    : sourceWb.getWorksheet(profileSheetName) ||
+      (programType === 'KAIWA' ? sourceWb.getWorksheet('1.Chăm sóc') : sourceWb.getWorksheet('Data JLPT_Inhouse'));
   const sourceAttendance =
     sourceWb.getWorksheet(attendanceSheetName) ||
     (programType === 'KAIWA' ? sourceWb.getWorksheet('3.Chấm buổi') : sourceWb.getWorksheet('Chấm buổi'));
@@ -1042,7 +1051,7 @@ export async function pushDeltaToGoogleSheet(
   spreadsheetId: string,
   accessToken: string,
   batchRanges: Array<{ range: string; values: GoogleSafeValue[][] }>,
-  headerRangesBySheet?: Map<string, Array<{ range: string; values: GoogleSafeValue[][] }>>
+  headerRangesBySheet?: Map<string, Array<{ range: string; values: GoogleSafeValue[][] }>>,
 ): Promise<void> {
   if (batchRanges.length === 0) return;
 
@@ -1169,5 +1178,26 @@ export async function pushDeltaToGoogleSheet(
         `Đồng bộ Google Sheets API v4 thất bại (${spreadsheetId}): ${errText || resp.statusText}`
       );
     }
+  }
+}
+
+export async function verifyJlptBackupProfileLayout(
+  spreadsheetId: string, accessToken: string, worksheet: ExcelJS.Worksheet, headerRow: number,
+) {
+  const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}`;
+  const options = { headers: { Authorization: `Bearer ${accessToken}` } };
+  const sheetsResponse = await fetch(`${baseUrl}?fields=sheets.properties(title)`, options);
+  if (!sheetsResponse.ok) throw new AppError(400, 'Không đọc được danh sách tab trên Google Sheet đích.');
+  const workbook = await sheetsResponse.json() as { sheets?: Array<{ properties?: { title?: string } }> };
+  if (!workbook.sheets?.some(sheet => sheet.properties?.title === worksheet.name)) return;
+
+  const range = encodeURIComponent(`'${worksheet.name.replace(/'/g, "''")}'!A${headerRow}:Z${headerRow}`);
+  const headerResponse = await fetch(`${baseUrl}/values/${range}`, options);
+  if (!headerResponse.ok) throw new AppError(400, 'Không đọc được tiêu đề hồ sơ JLPT trên Google Sheet đích.');
+  const remote = await headerResponse.json() as { values?: ExcelJS.CellValue[][] };
+  const remoteHeader = new ExcelJS.Workbook().addWorksheet('Headers').getRow(1);
+  remoteHeader.values = remote.values?.[0] ?? [];
+  if (detectJlptProfileLayout(worksheet.getRow(headerRow)) !== detectJlptProfileLayout(remoteHeader)) {
+    throw new AppError(409, 'Google Sheet đích dùng bố cục hồ sơ JLPT khác file sao lưu. Hãy dùng tab đích có cùng bố cục.');
   }
 }

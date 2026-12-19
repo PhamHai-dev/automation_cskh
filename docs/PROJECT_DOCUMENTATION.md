@@ -338,7 +338,7 @@ cd backend
 #           ZALO_SESSION_SECRET, LOG_LEVEL
 npm install                     # postinstall = prisma generate
 npx prisma migrate dev          # replay 12 migrations
-npm run dev                     # ts-node-dev :3000
+npm run dev                     # Node watch :3000
 
 # 3) Frontend
 cd ../frontend
