@@ -1,5 +1,38 @@
 # Project Changelog
 
+## 2026-12-18 — Thứ tự tab bàn giao ca
+
+- Với tài khoản CTV, đặt **Bàn giao ca ngày** trước **Nhật ký trực ca tối** và mở tab này mặc định.
+
+## 2026-12-18 — Gắn link báo cáo Kaiwa theo học viên
+
+- Sửa đồng bộ nguồn tổng Kaiwa để cập nhật nguồn báo cáo riêng từ hyperlink cột `Báo cáo học tập`.
+- Lưu spreadsheet ID và `gid`, đồng thời bảo toàn link hoặc file đã cấu hình thủ công.
+
+## 2026-12-17 — Xóa dòng nhật ký ca tối
+
+- Thêm thao tác **Xóa** cho dòng **Nhật ký ca tối** đã trả về CVHT. Chỉ CVHT phụ trách được xóa, có kiểm tra phiên bản, xác nhận và audit.
+
+## 2026-12-17 — Nhật ký ca tối
+
+- Sắp xếp bảng **Nhật ký ca tối** theo sheet **Nhật ký trực ca tối** trong `data_ctv.xlsx`. Giữ tên **Mã học viên** và đặt **Thao tác** ở cuối. Tình trạng, ghi chú của CTV và thời gian dự kiến xử lý vẫn có trong chi tiết.
+
+## 2026-12-17 — Nhập giờ trực CTV
+
+- Ô giờ bắt đầu và kết thúc ca tối nhận giờ Việt Nam theo định dạng 24 giờ `HH:mm`.
+
+## 2026-12-17 — Nhập bàn giao ca trong bảng
+
+- Dòng mới trong **Ca ngày bàn giao** tự điền ngày và mã CVHT. Điền vấn đề sẽ mở dòng trống kế tiếp ngay. Dòng tự lưu khi rời dòng hoặc nhấn Enter. Bản nháp cá nhân có thao tác **Xóa**.
+- Bỏ chương trình khỏi bảng, bộ lọc, nhập việc và nhập Excel của **Bàn giao ca**. Bỏ cột **Chọn** khỏi **Ca ngày bàn giao**. Nút **Gửi CTV** trên bộ lọc gửi các bản nháp của CVHT khớp bộ lọc.
+- Đưa ô tìm việc lên đầu bộ lọc **Bàn giao ca**, mở rộng bộ chọn ngày và bỏ ô **Nháp chưa gửi** ở tab ca ngày.
+- CTV chọn **Tình trạng** trực tiếp trên dòng việc của ca đang mở. Lựa chọn tự lưu và giữ ghi chú chi tiết.
+- **Nhật ký trực ca tối** dùng dòng tự lưu cho việc CTV tự nhập. Việc CVHT gửi chỉ hiện trong **Bàn giao ca ngày**. Thao tác **Chốt ca** trả kết quả về **Nhật ký ca tối** của CVHT.
+- Bỏ việc đồng bộ dữ liệu CVHT vào **Nhật ký trực ca tối**. CTV nhập việc riêng và cập nhật Kết quả ngay trên dòng.
+- **Nhật ký trực ca tối** hiển thị **Đã tiếp nhận** hoặc **Chưa tiếp nhận** ở cột **Xử lí** theo cập nhật của CVHT trong **Nhật ký ca tối**.
+- Tài khoản CTV được tra cứu toàn bộ **Học viên**, **Báo cáo HV** và các báo cáo học tập chi tiết ở chế độ chỉ xem.
+- ADMIN cấu hình tài khoản CTV và giờ trực hằng ngày trong Cấu hình hệ thống. Giờ bắt đầu cũng là giờ tự gửi.
+
 ## 2026-12-17 — Vị trí của Bàn giao ca
 
 - Đặt **Bàn giao ca** ngay sau **Báo cáo HV** trong nhóm **Chăm sóc khách hàng**.

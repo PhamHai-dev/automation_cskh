@@ -5,7 +5,10 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { AutoAttendanceConfigCard } from './components/AutoAttendanceConfigCard';
 import { GoogleServiceAccountCard } from './components/GoogleServiceAccountCard';
-import { ArrowLeft, CalendarCheck, KeyRound, ChevronRight } from 'lucide-react';
+import { HandoverSettingsCard } from '../../features/shift-handovers/HandoverSettingsCard';
+import { ArrowLeft, CalendarCheck, KeyRound, ChevronRight, Moon } from 'lucide-react';
+
+const handoverSettingsTitle = 'Cộng tác viên trực ca tối';
 
 interface ConfigEntry {
   key: string;
@@ -18,10 +21,6 @@ interface ConfigEntry {
   hoverBorder: string;
 }
 
-/**
- * Trang Cấu hình Hệ thống (chỉ ADMIN) - dạng hub:
- * hiển thị 2 card ngang hàng, bấm vào card nào thì mở trang cấu hình đó.
- */
 export const AdminConfigPage: React.FC = () => {
   const navigate = useNavigate();
 
@@ -47,15 +46,21 @@ export const AdminConfigPage: React.FC = () => {
       border: 'border-indigo-200/80',
       hoverBorder: 'hover:border-indigo-400',
     },
+    {
+      key: 'shift-handovers',
+      title: handoverSettingsTitle,
+      description: 'Chọn tài khoản trực và đặt giờ bắt đầu, kết thúc ca hằng ngày.',
+      path: '/settings/config/shift-handovers',
+      icon: <Moon className="w-6 h-6 text-indigo-600" />,
+      iconWrap: 'bg-indigo-50 border-indigo-100',
+      border: 'border-indigo-200/80',
+      hoverBorder: 'hover:border-indigo-400',
+    },
   ];
 
   return (
     <PageContainer>
-      <PageHeader title="Cấu hình Hệ thống" />
-
-      <p className="text-xs text-text-secondary -mt-2 mb-4">
-        Chọn một mục bên dưới để mở trang cấu hình tương ứng.
-      </p>
+      <PageHeader title="Cấu hình hệ thống" />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-4xl">
         {entries.map((entry) => (
@@ -99,7 +104,7 @@ export const AutoAttendanceConfigPage: React.FC = () => {
             onClick={() => navigate('/settings/config')}
             leftIcon={<ArrowLeft className="w-4 h-4" />}
           >
-            Quay lại Cấu hình
+            Quay lại cấu hình
           </Button>
         }
       />
@@ -121,11 +126,33 @@ export const GoogleServiceAccountConfigPage: React.FC = () => {
             onClick={() => navigate('/settings/config')}
             leftIcon={<ArrowLeft className="w-4 h-4" />}
           >
-            Quay lại Cấu hình
+            Quay lại cấu hình
           </Button>
         }
       />
       <GoogleServiceAccountCard />
+    </PageContainer>
+  );
+};
+
+export const HandoverConfigPage: React.FC = () => {
+  const navigate = useNavigate();
+  return (
+    <PageContainer>
+      <PageHeader
+        title={handoverSettingsTitle}
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => navigate('/settings/config')}
+            leftIcon={<ArrowLeft className="w-4 h-4" />}
+          >
+            Quay lại cấu hình
+          </Button>
+        }
+      />
+      <HandoverSettingsCard />
     </PageContainer>
   );
 };

@@ -1,10 +1,12 @@
 import { io, type Socket } from 'socket.io-client';
 
 const API_URL = (import.meta.env.VITE_API_URL as string) || 'http://localhost:3000/api/v1';
+const configuredSocketUrl = import.meta.env.VITE_SOCKET_URL as string | undefined;
 const SOCKET_URL =
-  (import.meta.env.VITE_SOCKET_URL as string) ||
-  API_URL.replace(/\/api\/v\d+\/?$/, '') ||
-  'http://localhost:3000';
+  configuredSocketUrl ||
+  (API_URL.startsWith('/')
+    ? window.location.origin
+    : API_URL.replace(/\/api\/v\d+\/?$/, '') || 'http://localhost:3000');
 
 let socket: Socket | null = null;
 const accountSubscriptions = new Map<string, { platform: 'zalo' | 'line'; accountId: number; count: number }>();

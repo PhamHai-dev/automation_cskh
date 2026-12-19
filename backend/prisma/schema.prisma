@@ -1229,7 +1229,8 @@ model ShiftHandover {
   work_date     DateTime            @db.Date
   origin        HandoverOrigin
   state         HandoverState
-  program       String              @db.VarChar(8)
+  /// Legacy values from before handovers stopped tracking programs.
+  legacy_program String?            @ignore @map("program") @db.VarChar(8)
   subject_code  String?
   subject_name  String?
   issue         String              @db.Text

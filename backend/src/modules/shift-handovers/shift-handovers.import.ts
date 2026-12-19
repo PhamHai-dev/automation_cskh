@@ -6,6 +6,7 @@ import { cellText, loadOptimizedWorkbook, parseSheetDate } from '../imports/shee
 import { activePeople, audit, serializable } from './shift-handovers.repository';
 
 const compact = (value: string) => value.trim().normalize('NFC').replace(/\s+/g, ' ').toUpperCase();
+const importHash = (fields: (string | number)[]) => createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 const sources = {
   '5.cangaybangiao': { origin: 'DAY', kind: 'outgoing', offset: 0 },
   'bangiaocangay': { origin: 'DAY', kind: 'day', offset: 0 },
@@ -14,7 +15,7 @@ const sources = {
 } as const;
 const sheetKey = (name: string) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s]/g, '');
 
-export async function previewHandoverImport(buffer: Buffer, program: string) {
+export async function previewHandoverImport(buffer: Buffer) {
   let workbook;
   try {
     workbook = await loadOptimizedWorkbook(buffer, [
@@ -45,11 +46,12 @@ export async function previewHandoverImport(buffer: Buffer, program: string) {
       const result = source.kind === 'day' || source.kind === 'cvht' ? compact(get(7)) : '';
       const closed = result === 'HOÀN THÀNH' || result === 'ĐÃ XỬ LÝ';
       const knownOpen = result === 'CHƯA HOÀN THÀNH' || result === 'ĐANG XỬ LÝ';
-      const key = createHash('sha256').update(JSON.stringify([
-        program, source.origin, workDate, compact(subjectCode), compact(subjectName), compact(issue), owner?.id ?? rawOwner,
-      ])).digest('hex');
+      const identity = [source.origin, workDate, compact(subjectCode), compact(subjectName), compact(issue), owner?.id ?? rawOwner];
+      const key = importHash(identity);
+      // Existing rows may carry an import key from before the program field was retired.
+      const legacyKeys = ['KAIWA', 'JLPT'].map(program => importHash([program, ...identity]));
       rows.push({
-        key, sheet: sheet.name, row: number, date: workDate, issue, subjectCode, subjectName,
+        key, legacyKeys, sheet: sheet.name, row: number, date: workDate, issue, subjectCode, subjectName,
         owner: owner?.code || owner?.name || get(5 + source.offset), csId: owner?.id,
         status: closed ? 'CLOSED' : !owner || !workDate || !issue || issue.length > 4000 ||
           subjectCode.length > 191 || subjectName.length > 191 ? 'INVALID' : knownOpen ? 'OPEN' : 'REVIEW',
@@ -63,7 +65,7 @@ export async function previewHandoverImport(buffer: Buffer, program: string) {
   const codes = [...new Set(rows.map(row => row.subjectCode).filter(Boolean))];
   const enrollments = await prisma.enrollment.findMany({
     where: { student: { deleted_at: null, external_id: { in: codes } } },
-    select: { id: true, cs_id: true, program_type: true, student: { select: { external_id: true } } },
+    select: { id: true, cs_id: true, student: { select: { external_id: true } } },
   });
   const byCode = new Map<string, typeof enrollments>();
   for (const enrollment of enrollments) {
@@ -74,13 +76,9 @@ export async function previewHandoverImport(buffer: Buffer, program: string) {
   }
   const resolved = rows.map(row => {
     const linked = byCode.get(compact(row.subjectCode)) ?? [];
-    const candidates = linked.filter(entry => entry.program_type === program && entry.cs_id === row.csId);
+    const candidates = linked.filter(entry => entry.cs_id === row.csId);
     const enrollmentId = candidates.length === 1 ? candidates[0].id : null;
-    let status = row.status;
-    if (['OPEN', 'REVIEW'].includes(status)) {
-      if (linked.length && !linked.some(entry => entry.program_type === program)) status = 'OTHER_PROGRAM';
-      else if (!enrollmentId) status = 'REVIEW';
-    }
+    const status = row.status === 'OPEN' && !enrollmentId ? 'REVIEW' : row.status;
     const reviewReason = status === 'REVIEW'
       ? [
           !row.knownOpen && 'Tình trạng nguồn cần xác nhận',
@@ -96,7 +94,7 @@ export async function previewHandoverImport(buffer: Buffer, program: string) {
     matching.push(row);
     byKey.set(row.key, matching);
   }
-  const keys = [...byKey.keys()];
+  const keys = [...byKey.values()].flatMap(([row]) => [row.key, ...row.legacyKeys]);
   const existing = new Set((await prisma.shiftHandover.findMany({
     where: { import_key: { in: keys } }, select: { import_key: true },
   })).map(row => row.import_key));
@@ -104,15 +102,15 @@ export async function previewHandoverImport(buffer: Buffer, program: string) {
   for (const matching of byKey.values()) {
     matching.sort((a, b) => preference.indexOf(a.kind) - preference.indexOf(b.kind));
     const first = matching[0];
-    if (existing.has(first.key)) first.status = 'EXISTS';
+    if (existing.has(first.key) || first.legacyKeys.some(key => existing.has(key))) first.status = 'EXISTS';
     if (matching.some(row => row.status === 'CLOSED') && first.status !== 'EXISTS') first.status = 'CLOSED';
     for (const row of matching.slice(1)) row.status = 'DUPLICATE';
   }
-  return resolved;
+  return resolved.map(({ legacyKeys, ...row }) => row);
 }
 
-export async function commitHandoverImport(buffer: Buffer, program: string, selected: string[], actorId: number) {
-  const preview = await previewHandoverImport(buffer, program);
+export async function commitHandoverImport(buffer: Buffer, selected: string[], actorId: number) {
+  const preview = await previewHandoverImport(buffer);
   const byKey = new Map(preview.filter(row => row.status !== 'DUPLICATE').map(row => [row.key, row]));
   const rows: Prisma.ShiftHandoverCreateManyInput[] = [];
   let already = 0;
@@ -128,7 +126,7 @@ export async function commitHandoverImport(buffer: Buffer, program: string, sele
     const draft = row.kind === 'outgoing';
     rows.push({
       import_key: key, work_date: new Date(row.date + 'T00:00:00Z'),
-      program, origin: row.origin, issue: row.issue, cs_id: row.csId, created_by_id: actorId,
+      origin: row.origin, issue: row.issue, cs_id: row.csId, created_by_id: actorId,
       enrollment_id: row.enrollmentId,
       subject_code: row.subjectCode || null, subject_name: row.subjectName || null,
       state: draft ? 'DRAFT' : 'RETURNED', cvht_result: draft ? null : row.kind === 'cvht' && row.knownOpen ? 'IN_PROGRESS' : 'PENDING',

@@ -8,7 +8,7 @@ import {
   JlptAttendanceReportQueryOptions,
   UpdateJlptAttendanceReportDTO,
 } from './students.types';
-import { AuthUser } from '../../middlewares/auth.middleware';
+import { AuthUser, isCtvOnly } from '../../middlewares/auth.middleware';
 import { AppError } from '../../middlewares/error.middleware';
 import { getAccessibleClassIds } from '../classes/classes.scope';
 import { createKaiwaStudyReportSource } from '../imports/kaiwa-study-report-source';
@@ -80,6 +80,10 @@ export async function getStudentCsScope(actor: AuthUser): Promise<number[] | und
   }
   if (actor.roles.includes('CS')) return [actor.id];
   throw new AppError(403, 'Bạn không có quyền truy cập học viên');
+}
+
+function getStudentReadCsScope(actor: AuthUser): Promise<number[] | undefined> {
+  return isCtvOnly(actor.roles) ? Promise.resolve(undefined) : getStudentCsScope(actor);
 }
 
 /**
@@ -642,10 +646,8 @@ export class StudentsRepository {
   }
 
   async findAll(options: StudentListQueryOptions) {
-    // B.5/D9: list scope is enrollment.cs_id only, derived from the same
-    // getStudentCsScope used by detail/update. Name- and email-based matching
-    // (e.g. against sale_name) is never an access grant.
-    const allowedCsIds = await getStudentCsScope(options.actor as AuthUser);
+    // List and facets use the same read scope. A sale name never grants access.
+    const allowedCsIds = await getStudentReadCsScope(options.actor as AuthUser);
     const { where, enrollmentFilter } = this.buildStudentWhere(allowedCsIds, options);
 
     const page = options.page && options.page >= 1 ? options.page : 1;
@@ -708,7 +710,7 @@ export class StudentsRepository {
   }
 
   async computeMeta(options: StudentListQueryOptions, currentData: any[]): Promise<StudentListMeta> {
-    const allowedCsIds = await getStudentCsScope(options.actor as AuthUser);
+    const allowedCsIds = await getStudentReadCsScope(options.actor as AuthUser);
     const page = options.page && options.page >= 1 ? options.page : 1;
     const isPaginated = Boolean(options.isPaginated);
 
@@ -884,8 +886,7 @@ export class StudentsRepository {
       return student;
     }
 
-    // Only enrollment details inside the existing student-list scope are exposed.
-    const allowedCsIds = await getStudentCsScope(actor);
+    const allowedCsIds = await getStudentReadCsScope(actor);
     const student = await prisma.student.findFirst({
       where: { id, deleted_at: null },
       include: {
@@ -1445,6 +1446,7 @@ export class StudentsRepository {
   async getJlptAttendanceReport(options: JlptAttendanceReportQueryOptions) {
     const actor = options.actor as AuthUser;
     const isTeacherOnly = isTeacherOnlyActor(actor);
+    const isCtvReader = isCtvOnly(actor.roles);
 
     let enrollmentScopeFilter: any = { program_type: 'JLPT' };
     let allowedCsIds: number[] | undefined = undefined;
@@ -1479,7 +1481,7 @@ export class StudentsRepository {
         },
       };
     } else {
-      allowedCsIds = await getStudentCsScope(actor);
+      allowedCsIds = await getStudentReadCsScope(actor);
       if (allowedCsIds !== undefined) {
         enrollmentScopeFilter = {
           program_type: 'JLPT',
@@ -1568,10 +1570,8 @@ export class StudentsRepository {
       for (const enrollment of enrollments) {
         if (String(enrollment.program_type || '').toUpperCase() !== 'JLPT') continue;
 
-        const isReadonly =
-          !isTeacherOnly &&
-          allowedCsIds !== undefined &&
-          !allowedCsIds.includes(Number(enrollment.cs_id));
+        const isReadonly = isCtvReader ||
+          (!isTeacherOnly && allowedCsIds !== undefined && !allowedCsIds.includes(Number(enrollment.cs_id)));
 
         const row = buildJlptAttendanceReportRow({
           student,

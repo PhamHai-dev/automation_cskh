@@ -36,6 +36,7 @@ import { Modal } from '../../../components/ui/Modal';
 import { useToast } from '../../../components/ui/Toast';
 import { HorizontalTabs } from '../../../components/ui/HorizontalTabs';
 import { useAuth } from '../../../contexts/AuthContext';
+import { isCtvOnly } from '../../../lib/role-home';
 import { useColumnVisibility } from '../../preferences/hooks/useColumnVisibility';
 import { ColumnVisibilityDropdown } from '../../preferences/components/ColumnVisibilityDropdown';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
@@ -430,6 +431,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     user?.roles?.some((r) => r === 'ADMIN' || r === 'MANAGE'),
   );
   const isCSOnly = Boolean(user?.roles?.includes('CS') && !isAdminOrManage);
+  const isCtvReader = isCtvOnly(user?.roles);
+  const canFilterByCvht = isAdminOrManage || isCtvReader;
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -655,9 +658,9 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     else next.delete('model');
     if (paymentFilter) next.set('payment', paymentFilter);
     else next.delete('payment');
-    if (isAdminOrManage && csFilter) next.set('cs', csFilter);
+    if (canFilterByCvht && csFilter) next.set('cs', csFilter);
     else next.delete('cs');
-    if (isAdminOrManage && cvhtFilter) next.set('cvht', cvhtFilter);
+    if (canFilterByCvht && cvhtFilter) next.set('cvht', cvhtFilter);
     else next.delete('cvht');
     if (saleFilter) next.set('sale', saleFilter);
     else next.delete('sale');
@@ -712,7 +715,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     extendedFilters,
     page,
     pageSize,
-    isAdminOrManage,
+    canFilterByCvht,
     searchParams,
     setSearchParams,
   ]);
@@ -793,7 +796,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   const queryParams = useMemo(() => {
     let parsedCsId: number | undefined;
     let parsedCvht: string | undefined;
-    if (isAdminOrManage) {
+    if (canFilterByCvht) {
       if (cvhtFilter) {
         parsedCvht = cvhtFilter;
       } else if (csFilter) {
@@ -857,7 +860,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     saleFilter,
     genderFilter,
     extendedFilters,
-    isAdminOrManage,
+    canFilterByCvht,
   ]);
 
   const {
@@ -967,6 +970,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
   // Kiểm tra học viên ở chế độ Chỉ xem (Read-only) đối với tài khoản CS đang đăng nhập
   const isStudentReadonlyForUser = (student: Student): boolean => {
+    if (isCtvReader) return true;
     if (isAdminOrManage) return false;
     if (isCSOnly) {
       const enr = student.enrollments?.[0];
@@ -1086,20 +1090,20 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     (paymentFilter ? 1 : 0) +
     (saleFilter ? 1 : 0) +
     (genderFilter ? 1 : 0) +
-    (isAdminOrManage && cvhtFilter ? 1 : 0) +
+    (canFilterByCvht && cvhtFilter ? 1 : 0) +
     countExtendedFilterGroups(extendedFilters);
   const draftAdvancedFiltersCount =
     (advancedFilterDraft.model ? 1 : 0) +
     (advancedFilterDraft.payment ? 1 : 0) +
     (advancedFilterDraft.sale ? 1 : 0) +
     (advancedFilterDraft.gender ? 1 : 0) +
-    (isAdminOrManage && advancedFilterDraft.cvht ? 1 : 0) +
+    (canFilterByCvht && advancedFilterDraft.cvht ? 1 : 0) +
     countExtendedFilterGroups(advancedFilterDraft);
   const activeFiltersCount =
     appliedAdvancedFiltersCount +
     (searchTerm.trim() ? 1 : 0) +
     (statusFilter ? 1 : 0) +
-    (isAdminOrManage && csFilter ? 1 : 0);
+    (canFilterByCvht && csFilter ? 1 : 0);
 
   const studentFilterChips = useMemo<ActiveFilterChip[]>(() => {
     const chips: ActiveFilterChip[] = [];
@@ -1117,8 +1121,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     if (statusFilter) chips.push({ id: 'status', label: 'Trạng thái', value: getLearningStatusOptions(programFilter).find(option => option.value === statusFilter)?.label || statusFilter, onRemove: () => setStatusFilter('') });
     if (modelFilter) chips.push({ id: 'model', label: 'Mô hình', value: modelFilter, onRemove: () => setModelFilter('') });
     if (paymentFilter) chips.push({ id: 'payment', label: 'Học phí', value: paymentFilter, tone: programFilter === 'JLPT' ? 'jlpt' : 'neutral', onRemove: () => setPaymentFilter('') });
-    if (isAdminOrManage && csFilter) chips.push({ id: 'cs', label: 'CVHT', value: csOptions.find((option) => option.value === csFilter)?.label || csFilter, onRemove: () => setCsFilter('') });
-    if (isAdminOrManage && cvhtFilter) chips.push({ id: 'cvht', label: 'CVHT nhanh', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
+    if (canFilterByCvht && csFilter) chips.push({ id: 'cs', label: 'CVHT', value: csOptions.find((option) => option.value === csFilter)?.label || csFilter, onRemove: () => setCsFilter('') });
+    if (canFilterByCvht && cvhtFilter) chips.push({ id: 'cvht', label: 'CVHT nhanh', value: cvhtFilter, onRemove: () => setCvhtFilter('') });
     if (saleFilter) chips.push({ id: 'sale', label: 'Sale', value: saleFilter, onRemove: () => setSaleFilter('') });
     if (genderFilter) chips.push({ id: 'gender', label: 'Giới tính', value: genderFilter, onRemove: () => setGenderFilter('') });
     if (extendedFilters.packageName) chips.push({ id: 'package', label: 'Gói học', value: extendedFilters.packageName, onRemove: () => clearExtended('packageName') });
@@ -1135,7 +1139,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
     if (extendedFilters.birthYearMin || extendedFilters.birthYearMax) chips.push({ id: 'birth-year', label: 'Năm sinh', value: rangeLabel(extendedFilters.birthYearMin, extendedFilters.birthYearMax), onRemove: () => clearExtended('birthYearMin', 'birthYearMax') });
     if (extendedFilters.occupation) chips.push({ id: 'occupation', label: 'Nghề nghiệp', value: extendedFilters.occupation, onRemove: () => clearExtended('occupation') });
     return chips;
-  }, [searchTerm, programFilter, isJlptProgram, statusFilter, modelFilter, paymentFilter, csFilter, cvhtFilter, saleFilter, genderFilter, extendedFilters, isAdminOrManage, csOptions]);
+  }, [searchTerm, programFilter, isJlptProgram, statusFilter, modelFilter, paymentFilter, csFilter, cvhtFilter, saleFilter, genderFilter, extendedFilters, canFilterByCvht, csOptions]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
@@ -1171,6 +1175,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
   // Handle adding a new care milestone
   const handleAddMilestone = async () => {
+    if (isCtvReader) return;
     const val = Number(newMilestoneInput);
     if (!val || val <= 0) {
       toast.warning('Vui lòng nhập số buổi hợp lệ (> 0)');
@@ -1310,6 +1315,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
   };
 
   const openModal = (student?: Student) => {
+    if (isCtvReader) return;
     setFormModalTab('profile');
     if (student) {
       const enr = student.enrollments?.[0];
@@ -1393,6 +1399,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCtvReader) return;
     if (!formData.full_name.trim()) {
       toast.warning('Vui lòng nhập họ và tên học viên.');
       setFormModalTab('profile');
@@ -1646,7 +1653,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                 )}
               </span>
 
-              {isReadonly && (
+              {isReadonly && !isCtvReader && (
                 <span
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-[10px]"
                   title="Học viên đã chuyển sang CVHT mới, bạn đang ở chế độ Chỉ xem"
@@ -1815,7 +1822,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           >
             <Eye className="w-4 h-4 text-blue-600" />
           </Button>
-          <Button
+          {!isCtvReader && <Button
             variant="ghost"
             size="sm"
             disabled={isReadonly}
@@ -1831,7 +1838,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
             }
           >
             <EditIcon />
-          </Button>
+          </Button>}
           {isAdmin && (
             <Button
               variant="ghost"
@@ -2719,7 +2726,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       <PageHeader
         title={activeTab === 'care_reports' ? 'Báo cáo học tập & Chăm sóc' : 'Hồ sơ học viên'}
         actions={
-          <div className="flex items-center gap-2">
+          isCtvReader ? <Badge variant="neutral">Chỉ xem</Badge> : <div className="flex items-center gap-2">
 
             {activeTab === 'care_reports' && (
               <Button
@@ -2815,8 +2822,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           </select>
         </div>
 
-        {/* 4. CVHT phụ trách là điều kiện nhanh cho ADMIN / MANAGE */}
-        {isAdminOrManage && (
+        {/* 4. CVHT phụ trách */}
+        {canFilterByCvht && (
           <div className="min-w-[150px] shrink-0">
             <select
               value={csFilter}
@@ -3014,8 +3021,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           />
         </div>
 
-        {/* 9. Dải nút bấm nhanh CVHT phụ trách (1-click cho ADMIN / MANAGE) */}
-        {isAdminOrManage && (
+        {/* 9. Lọc nhanh theo CVHT phụ trách */}
+        {canFilterByCvht && (
           <div className="col-span-full pt-2.5 border-t border-border/60 flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold text-text-secondary uppercase tracking-wider whitespace-nowrap">
               CVHT phụ trách:
@@ -3489,7 +3496,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                 {isStudentReadonlyForUser(viewingStudent) && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-semibold text-xs">
                     <Lock className="w-3.5 h-3.5" />
-                    <span>Chỉ xem (Đã chuyển sang CVHT mới)</span>
+                    <span>{isCtvReader ? 'Chỉ xem' : 'Chỉ xem (Đã chuyển sang CVHT mới)'}</span>
                   </span>
                 )}
               </div>
@@ -3510,7 +3517,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                     Chuyển CVHT
                   </Button>
                 )}
-                <Button
+                {!isCtvReader && <Button
                   type="button"
                   variant="primary"
                   size="sm"
@@ -3529,7 +3536,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   }
                 >
                   Chỉnh sửa hồ sơ
-                </Button>
+                </Button>}
                 <Button
                   type="button"
                   variant="outline"

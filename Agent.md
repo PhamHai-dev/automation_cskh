@@ -67,6 +67,8 @@ Quy tắc:
 
 ## 5. Kiến trúc frontend bắt buộc
 
+Ngày đầy đủ dùng `DD/MM/YYYY`, giờ dùng `HH:mm` theo giờ Việt Nam. Bộ lọc một ngày dùng `PeriodPicker` theo mục 6 của `docs/ui/design-system.md`.
+
 Frontend dùng feature-first:
 
 - `src/features/<feature>/`
@@ -142,6 +144,7 @@ Roles hợp lệ:
 - `MANAGE`
 - `CS`
 - `TEACHER`
+- `CTV`
 
 Không có public signup. Admin tạo/quản lý tài khoản trong Settings/User Management.
 
@@ -157,6 +160,7 @@ Scope:
 - MANAGE: CS thuộc nhóm được gán qua `ManageAssignment`
 - CS: Enrollment có `cs_id = currentUser.id`
 - TEACHER: Class/Enrollment thuộc lớp được phân công qua `ClassTeacher`
+- CTV: thao tác trong ca được phân công. Tài khoản chỉ có quyền CTV được xem toàn bộ Học viên và Báo cáo HV, gồm báo cáo học tập chi tiết.
 
 User đa role không tự động có full scope. Nếu endpoint chưa có rule đa role rõ ràng, dừng và hỏi.
 

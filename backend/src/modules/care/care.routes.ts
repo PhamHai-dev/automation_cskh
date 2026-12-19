@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { CareController } from './care.controller';
-import { authenticate, requireRoles } from '../../middlewares/auth.middleware';
+import { authenticate, authenticateIncludingCtv, requireRoles } from '../../middlewares/auth.middleware';
 
 const router = Router();
 const controller = new CareController();
+
+router.get(
+  '/milestones',
+  authenticateIncludingCtv,
+  requireRoles(['ADMIN', 'MANAGE', 'CS', 'CTV']),
+  controller.getMilestones
+);
 
 router.use(authenticate);
 
@@ -57,13 +64,7 @@ router.post(
   controller.cancelCareTask
 );
 
-// Milestone Configuration endpoints
-router.get(
-  '/milestones',
-  requireRoles(['ADMIN', 'MANAGE', 'CS']),
-  controller.getMilestones
-);
-
+// Milestone configuration
 router.post(
   '/milestones',
   requireRoles(['ADMIN', 'MANAGE', 'CS']),

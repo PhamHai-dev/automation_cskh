@@ -19,6 +19,9 @@ declare global {
   }
 }
 
+export const isCtvOnly = (roles: string[]) =>
+  roles.includes('CTV') && !roles.some(role => ['ADMIN', 'MANAGE', 'CS', 'TEACHER'].includes(role));
+
 const authenticateRequest = (allowCtv: boolean) => async (req: Request, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -39,8 +42,8 @@ const authenticateRequest = (allowCtv: boolean) => async (req: Request, res: Res
     }
 
     const roles = user.roles as string[];
-    if (!allowCtv && roles.includes('CTV') && !roles.some(role => ['ADMIN', 'MANAGE', 'CS', 'TEACHER'].includes(role))) {
-      return res.status(403).json({ message: 'Tài khoản CTV chỉ có quyền truy cập Bàn giao ca' });
+    if (!allowCtv && isCtvOnly(roles)) {
+      return res.status(403).json({ message: 'Tài khoản CTV không có quyền truy cập chức năng này' });
     }
 
     req.user = {

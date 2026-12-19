@@ -35,6 +35,7 @@ export interface DataTableProps<T> {
   /** Fixed column proportions for tables whose structure must stay stable across datasets. */
   tableLayout?: 'auto' | 'fixed';
   minTableWidth?: number;
+  footerRow?: ReactNode;
 }
 
 export function DataTable<T>({
@@ -54,6 +55,7 @@ export function DataTable<T>({
   bare = false,
   tableLayout = 'auto',
   minTableWidth,
+  footerRow,
 }: DataTableProps<T>) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
@@ -136,7 +138,7 @@ export function DataTable<T>({
                   ))}
                 </tr>
               ))
-            ) : paginatedData.length === 0 ? (
+            ) : paginatedData.length === 0 && !footerRow ? (
               <tr>
                 <td colSpan={columns.length} className="px-4 py-12 text-center text-text-muted">
                   <div className="flex flex-col items-center justify-center gap-2">
@@ -174,6 +176,7 @@ export function DataTable<T>({
               ))
             )}
           </tbody>
+          {footerRow && <tfoot>{footerRow}</tfoot>}
         </table>
       </div>
 

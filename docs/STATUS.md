@@ -1,5 +1,20 @@
 # Project Status
 
+## Gắn link báo cáo học tập Kaiwa — 2026-12-18
+
+- Link tại cột `Báo cáo học tập` của tab `1.Chăm sóc` được gắn vào nguồn báo cáo riêng của từng học viên. Nguồn tự tạo trống nhận link và giữ nguyên nguồn đã cấu hình thủ công.
+
+## Nhập bàn giao ca trong bảng — 2026-12-17
+
+- Với tài khoản CTV, tab **Bàn giao ca ngày** đứng trước **Nhật ký trực ca tối** và là tab mặc định.
+- CVHT có thể xóa dòng nhật ký ca tối đã được trả về từ ca trực, với xác nhận và audit.
+- Tab **Nhật ký ca tối** của CVHT đã sắp xếp lại các cột theo sheet **Nhật ký trực ca tối** và thêm **Thao tác** ở cuối bảng.
+- Ca ngày bàn giao có dòng nhập tự lưu, mã CVHT ngắn và thao tác **Xóa** cho bản nháp cá nhân. Nút **Gửi CTV** nằm trên bộ lọc. Card **Cộng tác viên trực ca tối** trong **Cấu hình hệ thống** mở trang cài đặt lịch trực hằng ngày. [Chi tiết](phases/enhancement-shift-handovers.md)
+- Bàn giao ca dùng chung cho mọi chương trình. Nhập Excel tiếp tục nhận diện các việc đã nhập theo định dạng cũ.
+- CTV có thể đổi tình trạng ngay trong bảng khi ca đang mở.
+- CTV nhập trực tiếp công việc phát sinh trong **Nhật ký trực ca tối**. Việc CVHT gửi nằm ở **Bàn giao ca ngày**.
+- CTV có quyền chỉ xem **Học viên**, **Báo cáo HV** và báo cáo chi tiết theo ghi danh của mọi CVHT.
+
 ## Bàn giao ca CVHT và CTV — 2026-12-15
 
 Thêm role CTV, cấu hình một CTV mỗi ca, gửi theo giờ Việt Nam, chốt ca và yêu cầu bổ sung. Hỗ trợ xem trước và nhập việc còn mở theo chương trình. [Phase bàn giao ca](phases/enhancement-shift-handovers.md)

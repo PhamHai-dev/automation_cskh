@@ -71,6 +71,7 @@ const ROUTE_MAP: RouteMap[] = [
   { prefix: '/settings/users', group: 'Quản trị hệ thống', page: 'Người dùng & phân quyền' },
   { prefix: '/settings/config/auto-attendance', group: 'Quản trị hệ thống', page: 'Cấu hình điểm danh tự động' },
   { prefix: '/settings/config/google-service-account', group: 'Quản trị hệ thống', page: 'Google Service Account' },
+  { prefix: '/settings/config/shift-handovers', group: 'Quản trị hệ thống', page: 'Cộng tác viên trực ca tối' },
   { prefix: '/settings/config', group: 'Quản trị hệ thống', page: 'Cấu hình hệ thống' },
 ];
 

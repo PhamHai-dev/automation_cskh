@@ -93,14 +93,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         name: 'Học viên',
         path: '/students',
         icon: <Users className="w-5 h-5 shrink-0" />,
-        allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'CTV'],
         end: true,
       },
       {
         name: 'Báo cáo HV',
         path: '/students/care-reports',
         icon: <FileText className="w-5 h-5 shrink-0" />,
-        allowedRoles: ['ADMIN', 'MANAGE', 'CS'],
+        allowedRoles: ['ADMIN', 'MANAGE', 'CS', 'CTV'],
       },
       {
         name: 'Bàn giao ca',

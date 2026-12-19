@@ -6,6 +6,8 @@
 
 Mở rộng sau MVP cho Kaiwa và JLPT. Một CTV trực mỗi ngày. CVHT gửi sớm hoặc theo giờ cấu hình, CTV chốt để trả cả ca, CVHT xác nhận mọi dòng và có thể gửi yêu cầu bổ sung. Dữ liệu Excel chỉ đưa các việc còn mở qua xem trước và xác nhận. [Thiết kế và triển khai](../phases/enhancement-shift-handovers.md)
 
+Cập nhật 2026-12-17. Bàn giao ca dùng chung cho mọi chương trình và bỏ phân loại chương trình khi ghi việc, lọc và nhập Excel.
+
 ### Quy đổi chuyên cần trong file giáo viên JLPT — 2026-12-04
 
 - `X` có nội dung ở ô ghi chú và `0.5X` chuyển sang Chờ duyệt. `X` trống ghi chú ghi C. Dấu `[STATUS:…]` trong file giáo viên được tính là nội dung ghi chú.

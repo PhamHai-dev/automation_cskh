@@ -10,6 +10,7 @@ import {
   AdminConfigPage,
   AutoAttendanceConfigPage,
   GoogleServiceAccountConfigPage,
+  HandoverConfigPage,
 } from './pages/admin/AdminConfigPage';
 import { PackagesPage } from './features/packages/pages/PackagesPage';
 import { TeachersPage } from './features/teachers/pages/TeachersPage';
@@ -65,6 +66,14 @@ function App() {
             <Route path="/" element={<RoleHomeRedirect />} />
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGE', 'CS', 'CTV']} />}>
               <Route path="/shift-handovers" element={<ShiftHandoversPage />} />
+              <Route path="/students" element={<StudentsPage mode="students" />} />
+              <Route path="/students/care-reports" element={<StudentsPage mode="care_reports" />} />
+              <Route path="/hoc-vien" element={<Navigate to="/students" replace />} />
+              <Route path="/hoc-vien/bao-cao-cham-soc" element={<Navigate to="/students/care-reports" replace />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'MANAGE', 'CS', 'TEACHER', 'CTV']} />}>
+              <Route path="/students/:id/study-report" element={<StudentStudyReportPage />} />
+              <Route path="/hoc-vien/:id/bao-cao-hoc-tap" element={<StudentStudyReportPage />} />
             </Route>
 
             {/* Admin Settings */}
@@ -74,6 +83,7 @@ function App() {
               <Route path="/settings/config" element={<AdminConfigPage />} />
               <Route path="/settings/config/auto-attendance" element={<AutoAttendanceConfigPage />} />
               <Route path="/settings/config/google-service-account" element={<GoogleServiceAccountConfigPage />} />
+              <Route path="/settings/config/shift-handovers" element={<HandoverConfigPage />} />
               <Route path="/settings/config/sheet-backup" element={<Navigate to="/settings/config/google-service-account" replace />} />
               <Route path="/cai-dat/he-thong" element={<Navigate to="/settings/config" replace />} />
             </Route>
@@ -118,11 +128,6 @@ function App() {
 
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/tong-quan" element={<Navigate to="/dashboard" replace />} />
-
-              <Route path="/students" element={<StudentsPage mode="students" />} />
-              <Route path="/students/care-reports" element={<StudentsPage mode="care_reports" />} />
-              <Route path="/hoc-vien" element={<Navigate to="/students" replace />} />
-              <Route path="/hoc-vien/bao-cao-cham-soc" element={<Navigate to="/students/care-reports" replace />} />
 
               <Route path="/enrollments" element={<EnrollmentsPage />} />
               <Route path="/ghi-danh" element={<Navigate to="/enrollments" replace />} />
@@ -173,8 +178,6 @@ function App() {
 
               <Route path="/students/jlpt-attendance-report" element={<Navigate to="/dashboard?tab=jlpt_attendance" replace />} />
               <Route path="/hoc-vien/chuyen-can-jlpt" element={<Navigate to="/dashboard?tab=jlpt_attendance" replace />} />
-              <Route path="/students/:id/study-report" element={<StudentStudyReportPage />} />
-              <Route path="/hoc-vien/:id/bao-cao-hoc-tap" element={<StudentStudyReportPage />} />
 
               {/* Không gian giáo viên mới; tài khoản đa vai trò vẫn giữ sidebar đầy đủ. */}
               <Route element={<ProtectedRoute allowedRoles={['TEACHER']} />}>

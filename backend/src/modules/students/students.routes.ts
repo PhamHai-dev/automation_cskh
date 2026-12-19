@@ -1,20 +1,20 @@
 import { Router } from 'express';
 import { StudentsController } from './students.controller';
-import { authenticate, requireRoles } from '../../middlewares/auth.middleware';
+import { authenticateIncludingCtv, requireRoles } from '../../middlewares/auth.middleware';
 
 const router = Router();
 const controller = new StudentsController();
 
-router.use(authenticate);
+router.use(authenticateIncludingCtv);
 
-// CS/MANAGE/ADMIN can view students; TEACHER can view assigned student detail for study report
-router.get('/', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.list);
+// CTV has read-only access to the student and report views.
+router.get('/', requireRoles(['ADMIN', 'MANAGE', 'CS', 'CTV']), controller.list);
 router.get(
   '/jlpt-attendance-report',
-  requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']),
+  requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER', 'CTV']),
   controller.getJlptAttendanceReport,
 );
-router.get('/:id', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER']), controller.get);
+router.get('/:id', requireRoles(['ADMIN', 'MANAGE', 'CS', 'TEACHER', 'CTV']), controller.get);
 
 // CS/MANAGE/ADMIN can create/update students; TEACHER can update study report of assigned students
 router.post('/', requireRoles(['ADMIN', 'MANAGE', 'CS']), controller.create);

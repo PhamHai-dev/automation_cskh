@@ -70,6 +70,12 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
       kaiwa.getCell(14).value = 30;
       kaiwa.getCell(19).value = cvhtCode;
       kaiwa.getCell(22).value = 'Đang học';
+      if (index === 1) {
+        kaiwa.getCell(37).value = {
+          text: 'Báo cáo học tập',
+          hyperlink: 'https://docs.google.com/spreadsheets/d/source-report-1/edit?gid=321',
+        };
+      }
     }
     await Promise.all([jlptWorkbook.xlsx.writeFile(jlptPath), kaiwaWorkbook.xlsx.writeFile(kaiwaPath)]);
 
@@ -448,13 +454,36 @@ describe('Google Sheet Sync & CVHT Scope Integration', () => {
           where: { flow_type: 'STUDY_REPORT', target_student_external_id: { startsWith: 'SYNC-KAIWA-' } },
         });
         expect(reportSources).toHaveLength(10);
-        expect(reportSources.every(source => !source.enabled && !source.spreadsheet_url && !source.local_file_path)).toBe(true);
-        const source = reportSources[0];
+        const linkedSource = reportSources.find(source => source.target_student_external_id === 'SYNC-KAIWA-1');
+        expect(linkedSource).toMatchObject({
+          enabled: false,
+          spreadsheet_url: 'https://docs.google.com/spreadsheets/d/source-report-1/edit?gid=321',
+          spreadsheet_id: 'source-report-1',
+          sheet_gid: '321',
+        });
+        expect(reportSources.filter(source => source.id !== linkedSource?.id)
+          .every(source => !source.enabled && !source.spreadsheet_url && !source.local_file_path)).toBe(true);
+        const source = reportSources.find(item => item.id !== linkedSource?.id)!;
         await new SheetSyncService().autoUpsertStudyReportConfig({
           programType: 'KAIWA', externalId: source.target_student_external_id!, studentName: source.target_student_name || '',
           classCode: null, packageCode: null, studyReportUrl: 'https://docs.google.com/spreadsheets/d/discovered-report-link/edit',
         });
-        expect(await prisma.googleSheetSyncConfig.findUnique({ where: { id: source.id } })).toMatchObject({ spreadsheet_url: null });
+        expect(await prisma.googleSheetSyncConfig.findUnique({ where: { id: source.id } })).toMatchObject({
+          spreadsheet_url: 'https://docs.google.com/spreadsheets/d/discovered-report-link/edit',
+          spreadsheet_id: 'discovered-report-link',
+        });
+        await prisma.googleSheetSyncConfig.update({
+          where: { id: source.id },
+          data: { source_type: 'LOCAL_FILE', local_file_path: 'docs/data/hoc_vien/manual-report.xlsx' },
+        });
+        await new SheetSyncService().autoUpsertStudyReportConfig({
+          programType: 'KAIWA', externalId: source.target_student_external_id!, studentName: source.target_student_name || '',
+          classCode: null, packageCode: null, studyReportUrl: 'https://docs.google.com/spreadsheets/d/replaced-by-sheet/edit',
+        });
+        expect(await prisma.googleSheetSyncConfig.findUnique({ where: { id: source.id } })).toMatchObject({
+          local_file_path: 'docs/data/hoc_vien/manual-report.xlsx',
+          spreadsheet_url: 'https://docs.google.com/spreadsheets/d/discovered-report-link/edit',
+        });
       } finally {
         for (const file of files) fs.unlinkSync(file);
         fs.rmdirSync(fixtureDir);

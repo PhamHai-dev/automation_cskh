@@ -1308,19 +1308,17 @@ export class SheetSyncService {
     const name = `Báo cáo học tập ${link.programType} - ${link.studentName || link.externalId}`;
 
     try {
-      if (link.programType === 'KAIWA') {
-        const student = await prisma.student.findFirst({
-          where: { external_id: link.externalId, deleted_at: null, enrollments: { some: { program_type: 'KAIWA' } } },
-          select: { id: true },
-        });
-        // New Kaiwa students get an empty source when their profile is committed.
-        if (!student || await prisma.googleSheetSyncConfig.findUnique({
-          where: { code: kaiwaStudyReportSourceCode(student.id) },
-          select: { id: true },
-        })) return;
-      }
-
-      const existing = await prisma.googleSheetSyncConfig.findFirst({
+      const student = link.programType === 'KAIWA'
+        ? await prisma.student.findFirst({
+            where: { external_id: link.externalId, deleted_at: null, enrollments: { some: { program_type: 'KAIWA' } } },
+            select: { id: true },
+          })
+        : null;
+      const generatedCode = student ? kaiwaStudyReportSourceCode(student.id) : null;
+      const generated = generatedCode
+        ? await prisma.googleSheetSyncConfig.findUnique({ where: { code: generatedCode } })
+        : null;
+      const existing = generated || await prisma.googleSheetSyncConfig.findFirst({
         where: {
           OR: [
             { code },
@@ -1334,7 +1332,12 @@ export class SheetSyncService {
       });
 
       if (existing) {
-        if (kaiwaStudyReportStudentId(existing.code) || existing.enabled || existing.last_status === 'SYNCING') return;
+        // A generated source is allowed to receive the first Sheet link. Once a
+        // user has connected a file or link, keep that connection authoritative.
+        const hasConfiguredConnection = Boolean(
+          existing.spreadsheet_url?.trim() || existing.local_file_path?.trim(),
+        );
+        if (hasConfiguredConnection || existing.enabled || existing.last_status === 'SYNCING') return;
         await prisma.googleSheetSyncConfig.update({
           where: { id: existing.id },
           data: {
@@ -4159,6 +4162,18 @@ export class SheetSyncService {
               } });
               continue;
             }
+            const reportRow = item._payload?.row as NormalizedSheetRow | undefined;
+            if (reportRow && config.program_type === 'KAIWA' && !reportRow.isKaiwaCareOnly
+              && reportRow.studyReportUrl && this.extractSpreadsheetId(reportRow.studyReportUrl)) {
+              await this.autoUpsertStudyReportConfig({
+                externalId: reportRow.externalId,
+                studentName: reportRow.fullName,
+                classCode: reportRow.classCode,
+                packageCode: reportRow.packageCode,
+                programType: 'KAIWA',
+                studyReportUrl: reportRow.studyReportUrl,
+              }, applied.afterSnapshot?.csId ?? effectiveDefaultCsId);
+            }
             const cvhtKey = item._payload?.row?.cvhtCode || 'UNASSIGNED';
             byCvht[cvhtKey] = (byCvht[cvhtKey] || 0) + 1;
             if (!applied.beforeSnapshot.existed) createdCount++;
@@ -5701,6 +5716,17 @@ export class SheetSyncService {
           if (!applied) {
             unchangedRows++;
             continue;
+          }
+          if (programType === 'KAIWA' && !row.isKaiwaCareOnly
+            && row.studyReportUrl && this.extractSpreadsheetId(row.studyReportUrl)) {
+            await this.autoUpsertStudyReportConfig({
+              externalId: row.externalId,
+              studentName: row.fullName,
+              classCode: row.classCode,
+              packageCode: row.packageCode,
+              programType: 'KAIWA',
+              studyReportUrl: row.studyReportUrl,
+            }, applied.afterSnapshot?.csId ?? effectiveDefaultCsId);
           }
 
           if (!applied.beforeSnapshot.existed) {

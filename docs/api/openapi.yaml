@@ -13,9 +13,30 @@ security:
   - bearerAuth: []
 
 paths:
+  /shift-handovers/settings:
+    get:
+      summary: ADMIN đọc cấu hình trực hằng ngày và danh sách CTV
+      responses:
+        '200': { description: Cấu hình trực và danh sách CTV đang hoạt động }
+    put:
+      summary: ADMIN lưu tài khoản CTV và giờ trực hằng ngày
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ctvId, startTime, endTime]
+              properties:
+                ctvId: { type: integer, minimum: 1 }
+                startTime: { type: string, description: Giờ bắt đầu trực và tự gửi theo giờ Việt Nam }
+                endTime: { type: string, description: Giờ kết thúc trực theo giờ Việt Nam }
+      responses:
+        '200': { description: Cấu hình đã lưu }
   /shift-handovers:
     get:
       summary: Danh sách bàn giao theo ngày và phạm vi tài khoản
+      description: Mỗi dòng có cvht_received để hiển thị khi CVHT đã lưu tiến độ xử lý hoặc yêu cầu bổ sung.
       parameters:
         - in: query
           name: date
@@ -66,15 +87,14 @@ paths:
           application/json:
             schema:
               type: object
-              required: [date, origin, program, issue]
+              required: [date, origin, issue]
               properties:
                 date: { type: string, format: date }
                 origin: { type: string, enum: [DAY, NIGHT] }
                 csId: { type: integer }
-                program: { type: string, enum: [KAIWA, JLPT] }
                 subjectCode: { type: string }
                 subjectName: { type: string }
-                enrollmentId: { type: integer }
+                enrollmentId: { type: integer, nullable: true }
                 issue: { type: string }
                 nightNote: { type: string }
       responses:
@@ -85,6 +105,20 @@ paths:
         name: id
         required: true
         schema: { type: integer }
+    delete:
+      summary: CVHT xóa bản nháp hoặc dòng ca tối đã trả về mình
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+      responses:
+        '200': { description: ID dòng đã xóa }
+        '409': { description: Dòng đã thay đổi, chưa được trả về hoặc không thể xóa }
     patch:
       summary: Sửa nháp, ghi kết quả hoặc yêu cầu và gửi lại bổ sung
       requestBody:
@@ -97,13 +131,12 @@ paths:
               properties:
                 action: { type: string, enum: [edit, night_result, cvht_result, request_info, return_info] }
                 version: { type: integer, minimum: 1 }
-                program: { type: string, enum: [KAIWA, JLPT] }
                 subjectCode: { type: string }
                 subjectName: { type: string }
                 enrollmentId: { type: integer, nullable: true }
                 issue: { type: string }
                 situation: { type: string, enum: [COMPLETE, INCOMPLETE] }
-                nightNote: { type: string }
+                nightNote: { type: string, description: Omit for a situation-only night_result update to preserve the existing note. Required for return_info. }
                 result: { type: string, enum: [IN_PROGRESS, DONE] }
                 handling: { type: string }
                 dueAt: { type: string, format: date-time, nullable: true }
@@ -133,11 +166,7 @@ paths:
         - in: query
           name: search
           required: true
-          schema: { type: string, minLength: 2 }
-        - in: query
-          name: program
-          required: true
-          schema: { type: string, enum: [KAIWA, JLPT] }
+          schema: { type: string, minLength: 2, maxLength: 191 }
       responses:
         '200': { description: Danh sách tối đa 20 ghi danh }
   /shift-handovers/import/preview:
@@ -149,10 +178,9 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, program]
+              required: [file]
               properties:
                 file: { type: string, format: binary }
-                program: { type: string, enum: [KAIWA, JLPT] }
       responses:
         '200': { description: Các dòng kèm trạng thái và mã xác nhận }
   /shift-handovers/import/confirm:
@@ -164,10 +192,9 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [file, program, selected]
+              required: [file, selected]
               properties:
                 file: { type: string, format: binary }
-                program: { type: string, enum: [KAIWA, JLPT] }
                 selected: { type: string, description: Mảng JSON các mã dòng đã chọn }
       responses:
         '200': { description: Số dòng nhập và số dòng đã tồn tại }
@@ -499,7 +526,7 @@ paths:
   /api/v1/students:
     get:
       summary: List students with scoped server-side filters and pagination
-      description: ADMIN, MANAGE and CS only. Filters are allowlisted and combined with the current user's enrollment data scope before pagination. Search, totals, facets and filter options use the same scope. Archived students are excluded. JLPT is canonical; legacy JNPT input is normalized by clients before use.
+      description: ADMIN, MANAGE, CS and CTV. CTV-only accounts have read-only access across all CVHT. Filters, search, totals, facets and filter options use the applicable enrollment scope. Archived students are excluded. JLPT is canonical; legacy JNPT input is normalized by clients before use.
       tags: [Students]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
@@ -554,6 +581,17 @@ paths:
         '403': { description: Role or data-scope restriction }
 
   /api/v1/students/{studentId}:
+    get:
+      summary: View the student profile and accessible enrollments
+      description: ADMIN, MANAGE and CS use their student scope. TEACHER uses assigned classes. CTV-only accounts may view profiles across all CVHT.
+      tags: [Students]
+      parameters:
+        - { name: studentId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Student profile and enrollments }
+        '401': { description: Authentication required }
+        '403': { description: Student outside the actor scope }
+        '404': { description: Active student not found }
     delete:
       summary: Soft-delete a student profile (ADMIN only)
       description: Archives the student from all product views by setting deleted_at and deleted_by_id. The Student row and all related enrollments, classes, attendance, care, and messaging history remain stored in the database.
@@ -570,6 +608,7 @@ paths:
   /api/v1/students/jlpt-attendance-report:
     get:
       summary: List scoped JLPT attendance report rows
+      description: CTV-only accounts may read all report rows. Each row is marked read-only for CTV.
       tags: [Students]
       parameters:
         - { name: page, in: query, schema: { type: integer, minimum: 1 } }

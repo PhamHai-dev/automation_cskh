@@ -14,6 +14,7 @@ import { Button } from '../../../components/ui/Button';
 import { Select } from '../../../components/ui/Select';
 import { useToast } from '../../../components/ui/Toast';
 import { useAuth } from '../../../contexts/AuthContext';
+import { isCtvOnly } from '../../../lib/role-home';
 import {
    JlptChuyenCanTable,
   renderExamWarningBadge,
@@ -186,6 +187,7 @@ export const StudentStudyReportPage: React.FC = () => {
   const location = useLocation();
   const toast = useToast();
   const { user } = useAuth();
+  const isCtvReader = isCtvOnly(user?.roles);
 
   const isTeacherOnly = Boolean(
     user?.roles?.includes('TEACHER') &&
@@ -300,8 +302,8 @@ export const StudentStudyReportPage: React.FC = () => {
     loadReport();
     return () => controller.abort();
   }, [student, selectedEnrollment, templateMode]);
-  const isReadonlyForCs = Boolean(
-    jlptReportRow?.is_readonly ||
+  const isReportReadonly = Boolean(
+    isCtvReader || jlptReportRow?.is_readonly ||
       (isCSOnly &&
         user?.id &&
         selectedEnrollment &&
@@ -323,6 +325,7 @@ export const StudentStudyReportPage: React.FC = () => {
     row: JlptAttendanceReportRow,
     payload: UpdateJlptAttendanceReportDTO
   ) => {
+    if (isReportReadonly) return;
     const updated = await studentsApi.updateJlptAttendanceReport(row.student_id, {
       enrollment_id: row.enrollment_id,
       ...payload,
@@ -333,7 +336,7 @@ export const StudentStudyReportPage: React.FC = () => {
   };
 
   const handleSave = async () => {
-    if (!student) return;
+    if (!student || isReportReadonly) return;
     const enr = selectedEnrollment;
     if (!enr?.id) {
       toast.error('Không xác định được gói ghi danh để cập nhật');
@@ -850,20 +853,20 @@ export const StudentStudyReportPage: React.FC = () => {
               In / PDF
             </Button>
 
-            {isReadonlyForCs && (
+            {isReportReadonly && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-300 text-xs font-bold">
                 <Lock className="w-3.5 h-3.5" />
                 <span>Chỉ xem</span>
               </span>
             )}
 
-            {templateMode === 'KAIWA' && (
+            {templateMode === 'KAIWA' && !isCtvReader && (
               <Button
                 variant="primary"
                 size="sm"
                 onClick={handleSave}
                 isLoading={saving}
-                disabled={isReadonlyForCs || (enrollments.length > 1 && selectedEnrollmentId == null)}
+                disabled={isReportReadonly || (enrollments.length > 1 && selectedEnrollmentId == null)}
                 leftIcon={<Save className="w-4 h-4" />}
               >
                 Lưu báo cáo
@@ -1179,7 +1182,7 @@ export const StudentStudyReportPage: React.FC = () => {
           {/* Bảng Chuyên cần HV 22 cột để chỉnh sửa trực tiếp (inline edit) */}
           <div className="bg-surface rounded-2xl border border-border/80 shadow-soft overflow-hidden">
             <JlptChuyenCanTable
-              rows={[jlptReportRow]}
+              rows={[isCtvReader ? { ...jlptReportRow, is_readonly: true } : jlptReportRow]}
               onUpdateRow={handleInlineUpdateJlptRow}
             />
           </div>
@@ -1187,7 +1190,7 @@ export const StudentStudyReportPage: React.FC = () => {
       ) : (
         /* MẪU BÁO CÁO HỌC TẬP KAIWA (Giữ nguyên 100%) */
         <fieldset
-          disabled={isReadonlyForCs}
+          disabled={isReportReadonly}
           className="max-w-5xl mx-auto bg-surface rounded-xl border border-slate-400 shadow-soft overflow-hidden mb-10 disabled:opacity-90"
         >
           <table data-table="report" className="w-full border-collapse text-xs text-text-primary">

@@ -1,5 +1,21 @@
 # automation_cskh
 
+## Chạy bằng Docker
+
+Stack Docker gồm MySQL, Redis, backend Express/Prisma và frontend Vite được serve qua Nginx.
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+- Frontend: http://localhost:8080
+- Backend health: http://localhost:3000/health
+- Xem log: `docker compose logs -f backend`
+- Dừng stack: `docker compose down`
+
+Các volume `mysql_data`, `redis_data`, `backend_uploads` và `backend_backups` được giữ lại khi container bị dừng. Xóa dữ liệu local bằng `docker compose down -v`.
+
 Bộ khung tài liệu + quy tắc AI coding cho hệ thống quản lý/chăm sóc học viên.
 
 ## Bắt đầu với AI coding agent

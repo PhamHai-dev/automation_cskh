@@ -173,6 +173,12 @@ Mỗi control phải có:
 
 Form 2 cột trên desktop phải về 1 cột trên mobile khi phù hợp.
 
+### Ngày và giờ
+
+- Ngày đầy đủ dùng `DD/MM/YYYY` (17/12/2026), giờ 24 tiếng dùng `HH:mm` (08:05), thời điểm dùng `DD/MM/YYYY HH:mm`. Luôn thêm số 0 cho ngày, tháng, giờ và phút có một chữ số.
+- Dùng `formatBusinessDate` cho ngày nghiệp vụ và `formatVietnamDateTime` cho thời điểm theo giờ Việt Nam. Giữ giá trị ISO cho API và input. Tiêu đề lịch rút gọn giữ quy ước riêng.
+- Bộ lọc một ngày dùng `PeriodPicker` với nút ngày trước, ô ngày có biểu tượng lịch và nút ngày sau trong cùng một khung. Dùng lịch gốc của trình duyệt với ngôn ngữ trang tiếng Việt. Ngôn ngữ popup và thứ tự nhập có thể phụ thuộc cài đặt thiết bị.
+
 ## 7. Card/Section
 
 Dùng `Card`/`SectionCard` chung.
@@ -281,10 +287,10 @@ Dùng cho màn hình chấm buổi và theo dõi chuyên cần lớp học theo 
   1. Số thứ tự (`#`)
   2. Mã học viên (`Mã`)
   3. Họ và tên học viên
-  4. `Ngày bắt đầu học` (vd: `2025-02-10`, `2025-03-19`)
+  4. `Ngày bắt đầu học` (vd: `10/02/2025`, `19/03/2025`)
   5. `Trạng thái` (dropdown/badge: `Đang học`, `Bảo lưu`, `Kết thúc`)
-  6. `Ngày kết thúc/Bảo lưu` (vd: `2025-03-20`, `2025-07-21`)
-  7. `Giờ học (1)` (vd: `20h00`, `17h10`, `18h00`)
+  6. `Ngày kết thúc/Bảo lưu` (vd: `20/03/2025`, `21/07/2025`)
+  7. `Giờ học (1)` (vd: `20:00`, `17:10`, `18:00`)
   8. `Lịch học (1)` (vd: `246`, `357`, `LKCD`, `247`, `7Cn`)
   9. `Thời lượng buổi học (1)` (phút, vd: `30`, `70`)
   10. `Giáo viên (1)` & `Mã GV` (vd: `kojima - GV33`, `canhnt - GV426`)
