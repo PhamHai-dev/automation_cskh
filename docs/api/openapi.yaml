@@ -592,6 +592,37 @@ paths:
         '401': { description: Authentication required }
         '403': { description: Student outside the actor scope }
         '404': { description: Active student not found }
+    patch:
+      summary: Update selected student and enrollment fields
+      description: Update the specified enrollment within the actor's scope. program_metadata_patch merges only the supplied keys into the existing metadata. A null value clears the key.
+      tags: [Students]
+      parameters:
+        - { name: studentId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrollment_id]
+              properties:
+                enrollment_id: { type: integer, minimum: 1 }
+                birth_year: { type: integer, minimum: 1900, maximum: 2100, nullable: true }
+                course_teacher_type: { type: string, description: Kaiwa teacher model }
+                program_metadata_patch:
+                  type: object
+                  properties:
+                    learning_source: { type: string, nullable: true }
+                    sheet_teacher_name: { type: string, nullable: true }
+                    kaiwa_class_name: { type: string, nullable: true }
+                    active_state: { type: string, nullable: true }
+                    expected_start_date: { type: string, format: date, nullable: true }
+                    tuition_fee: { type: number, minimum: 0, nullable: true }
+      responses:
+        '200': { description: Student profile updated }
+        '400': { description: Invalid enrollment fields }
+        '401': { description: Authentication required }
+        '403': { description: Student or enrollment outside the actor scope }
     delete:
       summary: Soft-delete a student profile (ADMIN only)
       description: Archives the student from all product views by setting deleted_at and deleted_by_id. The Student row and all related enrollments, classes, attendance, care, and messaging history remain stored in the database.

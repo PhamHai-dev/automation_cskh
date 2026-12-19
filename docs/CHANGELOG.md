@@ -1,5 +1,9 @@
 # Project Changelog
 
+## 2026-12-19 — Chỉnh sửa học viên từ bảng
+
+- Form sửa ghi danh chia thành **Học viên**, **Gói học & học phí**, **Lớp & lịch học** và **Chăm sóc**. Trường và nhãn theo cột Kaiwa/JLPT. Chỉ lưu các ô đã thay đổi.
+
 ## 2026-12-19 — Cột học viên Kaiwa và JLPT
 
 - Đồng nhất tên cột gói học, giáo viên, ghi chú và chăm sóc giữa bảng Học viên, Báo cáo HV và Xem trước đồng bộ. JLPT tách tình trạng tài khoản O và trạng thái S.

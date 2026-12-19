@@ -1244,6 +1244,14 @@ export class StudentsRepository {
         throw new AppError(403, 'Bạn không phụ trách học viên hoặc ghi danh này');
       }
 
+      const metadataPatch = data.program_metadata_patch;
+      const isJlpt = enrollment.program_type === 'JLPT';
+      if ((isJlpt && (data.course_teacher_type !== undefined || metadataPatch?.kaiwa_class_name !== undefined)) ||
+        (!isJlpt && (metadataPatch?.active_state !== undefined || metadataPatch?.expected_start_date !== undefined ||
+          metadataPatch?.tuition_fee !== undefined))) {
+        throw new AppError(400, 'Trường chỉnh sửa không thuộc chương trình của ghi danh');
+      }
+
       // A class/schedule/teacher edit affects every enrollment in that class.
       // Reject it when any affected enrollment is outside the actor's scope.
       const targetClass = enrollment.enrollment_classes?.[0]?.class;
@@ -1300,7 +1308,7 @@ export class StudentsRepository {
             create: {
               code: trimmedPkg,
               name: `Gói ${trimmedPkg}`,
-              default_total_sessions: data.total_sessions ? Number(data.total_sessions) : 30,
+              default_total_sessions: Number(data.total_sessions) || enrollment.total_sessions,
               active: true,
             },
           });
@@ -1316,6 +1324,8 @@ export class StudentsRepository {
         enrollmentUpdate.student_source_status = data.student_source_status || null;
       if (data.course_content !== undefined)
         enrollmentUpdate.course_content = data.course_content || null;
+      if (data.course_teacher_type !== undefined)
+        enrollmentUpdate.course_teacher_type = data.course_teacher_type || null;
       if (data.payment_status !== undefined)
         enrollmentUpdate.payment_status = data.payment_status || null;
       if (data.level !== undefined) enrollmentUpdate.level = data.level || null;
@@ -1366,6 +1376,16 @@ export class StudentsRepository {
             where: { id: enrollment.id },
             data: enrollmentUpdate,
           });
+        }
+
+        if (metadataPatch && Object.keys(metadataPatch).length) {
+          await tx.$executeRaw`
+            UPDATE enrollments
+            SET program_metadata = JSON_MERGE_PATCH(
+              COALESCE(program_metadata, JSON_OBJECT()), CAST(${JSON.stringify(metadataPatch)} AS JSON)
+            ), updated_at = NOW(3)
+            WHERE id = ${enrollment.id}
+          `;
         }
 
         // Update class or schedule

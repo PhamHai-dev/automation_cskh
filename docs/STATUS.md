@@ -1,5 +1,10 @@
 # Project Status
 
+## Form chỉnh sửa học viên — 2026-12-19
+
+- Tác vụ Chỉnh sửa trên Học viên và Báo cáo HV dùng bốn tab theo ghi danh và chương trình của dòng. Form gửi các trường đã đổi và giữ dữ liệu của các cột còn lại. [API học viên](api/students.md)
+- Khung Chỉnh sửa giữ nguyên kích thước khi đổi tab. Nội dung cuộn dưới thanh tab và nhãn trường viết theo kiểu câu.
+
 ## Cột hồ sơ và chăm sóc — 2026-12-19
 
 - Học viên và Báo cáo HV hiển thị Mã gói học, Gói học, Tên giáo viên, Nội dung chăm sóc học viên và Trạng thái HV sau từng mốc. JLPT có cột Tình trạng tài khoản riêng.

@@ -83,8 +83,12 @@ export interface CreateStudentDTO {
   course_code?: string;
 }
 
-export interface UpdateStudentDTO extends Partial<CreateStudentDTO> {
+export interface UpdateStudentDTO extends Partial<Omit<CreateStudentDTO, 'birth_year'>> {
   enrollment_id: number;
+  birth_year?: number | null;
+  course_teacher_type?: string;
+  program_metadata_patch?: Pick<ProgramMetadata,
+    'learning_source' | 'active_state' | 'expected_start_date' | 'tuition_fee' | 'kaiwa_class_name' | 'sheet_teacher_name'>;
 }
 
 export interface JlptNkhtSessionItem {

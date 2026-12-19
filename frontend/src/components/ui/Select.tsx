@@ -8,6 +8,7 @@ export interface SelectOption {
 
 export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
+  labelClassName?: string;
   error?: string;
   helperText?: string;
   leftIcon?: ReactNode;
@@ -15,14 +16,14 @@ export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
 }
 
 export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
-  ({ className = '', label, error, helperText, leftIcon, options, children, disabled, id, ...props }, ref) => {
+  ({ className = '', label, labelClassName, error, helperText, leftIcon, options, children, disabled, id, ...props }, ref) => {
     const generatedId = React.useId();
     const selectId = id || `select-${generatedId}`;
 
     return (
       <div className="ui-field min-w-0 w-full">
         {label && (
-          <label htmlFor={selectId} className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
+          <label htmlFor={selectId} className={`block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5 ${labelClassName || ''}`}>
             {label}
           </label>
         )}

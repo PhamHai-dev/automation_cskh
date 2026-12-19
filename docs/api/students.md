@@ -14,10 +14,15 @@ Base: `/api/v1/students`
 
 ## Contract Gói học
 
-- `package_code`: mã Gói học dùng chung; tương ứng Kaiwa `Gói học` hoặc JLPT `Gói SP`. Backend upsert `Package` và lưu `Enrollment.package_id`.
-- `course_code`: JLPT `Mã khóa học`, lưu riêng tại `Enrollment.course_code`; không dùng thay `package_code`.
-- Khi cập nhật, gửi `package_code: ""` để bỏ liên kết package và `course_code: ""` để xóa Mã khóa học.
-- Response Enrollment trả `package` để hiển thị cột `Gói học` và `course_code` cho cột `Mã khóa học` JLPT.
+- `package_code` hiển thị **Mã gói học** của Kaiwa và **Gói học** của JLPT. Backend upsert `Package` và lưu `Enrollment.package_id`. Hai cột trên đọc lần lượt từ K trong Kaiwa và J trong JLPT.
+- `level` hiển thị **Gói học** của Kaiwa từ cột M. `course_code` hiển thị **Mã gói học** của JLPT từ cột Q.
+- Khi cập nhật, `package_code: ""` bỏ liên kết package và `course_code: ""` xóa Mã gói học JLPT. Response Enrollment trả `package`, `level` và `course_code`.
+
+## Chỉnh sửa từ bảng Học viên
+
+Form gửi `enrollment_id` và các trường đã đổi của ghi danh đang mở. `course_teacher_type` lưu **Mô hình GV** của Kaiwa. `birth_year: null` xóa giá trị Năm sinh.
+
+`program_metadata_patch` cập nhật từng khóa trên metadata hiện tại. Giá trị `null` xóa khóa tương ứng. Hai chương trình dùng `learning_source` và `sheet_teacher_name`. Kaiwa dùng `kaiwa_class_name` để hiển thị tên lớp và lấy mã ở dòng cuối. JLPT dùng `active_state`, `expected_start_date` và `tuition_fee`. Các cập nhật lớp, lịch hoặc mã giáo viên tiếp tục kiểm tra phạm vi của lớp.
 
 ## Query danh sách
 

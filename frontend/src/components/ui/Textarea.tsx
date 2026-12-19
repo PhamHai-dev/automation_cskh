@@ -3,19 +3,20 @@ import { AlertCircle } from 'lucide-react';
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
+  labelClassName?: string;
   error?: string;
   helperText?: string;
 }
 
 export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
-  ({ className = '', label, error, helperText, disabled, id, ...props }, ref) => {
+  ({ className = '', label, labelClassName, error, helperText, disabled, id, ...props }, ref) => {
     const generatedId = React.useId();
     const textareaId = id || `textarea-${generatedId}`;
 
     return (
       <div className="ui-field min-w-0 w-full">
         {label && (
-          <label htmlFor={textareaId} className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5">
+          <label htmlFor={textareaId} className={`block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5 ${labelClassName || ''}`}>
             {label}
           </label>
         )}

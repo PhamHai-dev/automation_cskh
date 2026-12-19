@@ -15,6 +15,7 @@ import {
   cleanClassIdentifier,
   cleanNoteText,
   formatClassCode,
+  getKaiwaClassCode,
   normalizeClassModel,
   CLASS_MODEL_BADGE_STYLES,
   resolveEffectiveEnrollmentStatus,
@@ -22,6 +23,7 @@ import {
 } from '../../classes/types/classes.types';
 import { CareSelectCell } from '../components/CareSelectCell';
 import { ReassignCsModal } from '../components/ReassignCsModal';
+import { StudentEditModal } from '../components/StudentEditModal';
 import { PageContainer } from '../../../components/common/PageContainer';
 import { PageHeader } from '../../../components/common/PageHeader';
 import { FilterBar, ActiveFilterChip } from '../../../components/common/FilterBar';
@@ -188,6 +190,9 @@ const ENROLLMENT_STATUS_LABELS: Record<
   NOT_STARTED: { label: 'Chưa học', variant: 'neutral' },
   CANCELLED: { label: 'Đã hủy', variant: 'danger' },
 };
+
+const EDIT_ENROLLMENT_STATUSES = Object.entries(ENROLLMENT_STATUS_LABELS)
+  .map(([value, { label }]) => ({ value, label }));
 
 const isAttendedCountable = (a: any): boolean => {
   if (!a || a.deleted_at) return false;
@@ -1315,84 +1320,17 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
 
   const openModal = (student?: Student) => {
     if (isCtvReader) return;
-    setFormModalTab('profile');
     if (student) {
-      const enr = student.enrollments?.[0];
-      const ec = enr?.enrollment_classes?.[0];
-      const sched = ec?.class?.class_schedules?.[0];
-      const teacher = ec?.class?.class_teachers?.[0]?.teacher;
-
+      if (!student.enrollments?.[0] || isStudentReadonlyForUser(student)) return;
       setEditingStudent(student);
-      setFormData({
-        // 1. Hồ sơ & Liên hệ
-        external_id: student.external_id || '',
-        full_name: student.full_name,
-        gender: (student.gender as any) || 'OTHER',
-        phone: student.phone || '',
-        email: student.email || '',
-        date_of_birth: student.date_of_birth
-          ? new Date(student.date_of_birth).toISOString().split('T')[0]
-          : '',
-        birth_year: student.birth_year ?? undefined,
-        parent_name: student.parent_name || '',
-        parent_phone: student.parent_phone || '',
-        school: student.school || '',
-        occupation: student.occupation || '',
-        zalo_uid: student.zalo_uid || '',
-        line_uid: student.line_uid || '',
-        note: student.note || '',
-
-        // 2. Gói học, Học phí & Tiến độ
-        package_code: enr?.package?.code || '',
-        course_code: enr?.course_code || '',
-        paid_at: enr?.paid_at ? new Date(enr.paid_at).toISOString().split('T')[0] : '',
-        sale_name: enr?.sale_name || enr?.sale?.name || enr?.cs?.name || '',
-        student_source_status: enr?.student_source_status || 'Học viên chuẩn',
-        course_content: enr?.course_content || '',
-        payment_status: enr?.payment_status || 'Đã đóng đủ',
-        level: enr?.level || '',
-        total_sessions: enr?.total_sessions ?? 30,
-        external_remaining_sessions: enr?.external_remaining_sessions ?? 30,
-        attended_previous_years:
-          enr?.attended_previous_years !== undefined && enr?.attended_previous_years !== null
-            ? enr.attended_previous_years
-            : '',
-        class_model: enr?.class_model || 'Nhóm',
-        sales_note: enr?.sales_note || '',
-
-        // 3. Lớp học & Lịch học
-        class_name: ec?.class?.class_name || '',
-        teacher_name: teacher?.name || '',
-        teacher_code: (teacher as any)?.code || (teacher as any)?.teacher_profile?.teacher_code || '',
-        start_date: enr?.start_date ? new Date(enr.start_date).toISOString().split('T')[0] : '',
-        end_date: enr?.end_date ? new Date(enr.end_date).toISOString().split('T')[0] : '',
-        status: enr?.status || 'STUDYING',
-        start_time: sched?.start_time || '20h00',
-        schedule_pattern: sched?.schedule_pattern || '246',
-
-        // 4. Báo cáo & CSKH
-        study_report_url: enr?.study_report_url || '',
-        exchange_info: enr?.exchange_info || '',
-        callback_note: enr?.callback_note || '',
-        hot_issue_note: enr?.hot_issue_note || '',
-        post_course_care: enr?.post_course_care || '',
-        handed_over_at: enr?.handed_over_at
-          ? new Date(enr.handed_over_at).toISOString().split('T')[0]
-          : '',
-        account_created_at: enr?.account_created_at
-          ? new Date(enr.account_created_at).toISOString().split('T')[0]
-          : '',
-        program_type: enr?.program_type || 'KAIWA',
-        program_metadata: enr?.program_metadata || {},
-      });
-    } else {
-      setEditingStudent(null);
-      setFormData({
-        ...initialFormData,
-        program_type: programFilter === 'JLPT' ? 'JLPT' : 'KAIWA',
-        sale_name: user?.name || user?.email || '',
-      });
+      return;
     }
+    setFormModalTab('profile');
+    setFormData({
+      ...initialFormData,
+      program_type: programFilter,
+      sale_name: user?.name || user?.email || '',
+    });
     setIsModalOpen(true);
   };
 
@@ -1425,18 +1363,8 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
         account_created_at: formData.account_created_at || undefined,
       };
 
-      if (editingStudent) {
-        const enrollmentId = editingStudent.enrollments?.[0]?.id;
-        if (!enrollmentId) {
-          toast.error('Không xác định được gói ghi danh để cập nhật');
-          return;
-        }
-        await studentsApi.update(editingStudent.id, { ...payload, enrollment_id: enrollmentId });
-        toast.success('Cập nhật hồ sơ học viên thành công!');
-      } else {
-        await studentsApi.create(payload);
-        toast.success('Thêm mới học viên thành công!');
-      }
+      await studentsApi.create(payload);
+      toast.success('Thêm mới học viên thành công!');
       setIsModalOpen(false);
       fetchStudents();
     } catch (err: any) {
@@ -1977,9 +1905,7 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
       cell: (item) => {
         const enr = item.enrollments?.[0];
         const ec = enr?.enrollment_classes?.[0];
-        const sourceName = enr?.program_metadata?.kaiwa_class_name;
-        const sourceLines = sourceName?.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean) ?? [];
-        const sourceCode = sourceLines[sourceLines.length - 1];
+        const sourceCode = getKaiwaClassCode(enr?.program_metadata?.kaiwa_class_name);
         const rawCode = ec?.class?.class_code;
         const code = sourceCode || (rawCode ? formatClassCode(rawCode, ec?.class?.id) : '—');
         return code !== '—' ? (
@@ -3602,11 +3528,11 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
           title={
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-                {editingStudent ? <EditIcon /> : <Plus className="w-4 h-4" />}
+                <Plus className="w-4 h-4" />
               </div>
               <div>
                 <h3 className="font-bold text-text-primary text-base">
-                  {editingStudent ? `Chỉnh sửa hồ sơ: ${editingStudent.full_name}` : 'Thêm mới học viên'}
+                  Thêm mới học viên
                 </h3>
                 <p className="text-xs text-text-muted font-normal">
                   Điền đầy đủ thông tin hồ sơ, tài chính, lớp học và ghi chú chăm sóc theo chuẩn Sheet 1
@@ -4238,12 +4164,24 @@ export const StudentsPage: React.FC<StudentsPageProps> = ({ mode }) => {
                   leftIcon={<CheckCircle2 className="w-4 h-4" />}
                   className="px-5 font-bold shadow-md shadow-blue-500/20"
                 >
-                  {editingStudent ? 'Cập nhật hồ sơ' : 'Lưu học viên mới'}
+                  Lưu học viên mới
                 </Button>
               </div>
             </div>
           </form>
         </Modal>
+      )}
+      {!isCtvReader && editingStudent && (
+        <StudentEditModal
+          key={editingStudent.id}
+          student={editingStudent}
+          statuses={EDIT_ENROLLMENT_STATUSES}
+          onClose={() => setEditingStudent(null)}
+          onSaved={() => {
+            setEditingStudent(null);
+            void fetchStudents();
+          }}
+        />
       )}
     </PageContainer>
   );

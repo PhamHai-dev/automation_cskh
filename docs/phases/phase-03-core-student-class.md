@@ -8,6 +8,8 @@
 
 ## Mục tiêu
 
+Form chỉnh sửa từ bảng Học viên và Báo cáo HV dùng các cột theo chương trình của ghi danh và gửi phần dữ liệu đã thay đổi. [API học viên](../api/students.md)
+
 Có core CRUD và quan hệ nghiệp vụ của Sheet 1 trước khi điểm danh/import tự động.
 
 ## Checklist chi tiết

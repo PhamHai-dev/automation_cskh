@@ -65,7 +65,7 @@ export interface UpdateStudentDTO {
   phone?: string;
   email?: string;
   date_of_birth?: string | Date;
-  birth_year?: number;
+  birth_year?: number | null;
   occupation?: string;
   zalo_uid?: string;
   line_uid?: string;
@@ -74,6 +74,14 @@ export interface UpdateStudentDTO {
   // Enrollment & Course & Finance info
   program_type?: 'JLPT' | 'KAIWA';
   program_metadata?: Record<string, any> | null;
+  program_metadata_patch?: {
+    learning_source?: string | null;
+    active_state?: string | null;
+    expected_start_date?: string | null;
+    tuition_fee?: number | null;
+    kaiwa_class_name?: string | null;
+    sheet_teacher_name?: string | null;
+  };
   cs_id?: number;
   /** Unified package/product code: Kaiwa "Gói học" or JLPT "Gói SP". */
   package_code?: string;
@@ -83,6 +91,7 @@ export interface UpdateStudentDTO {
   sale_name?: string;
   student_source_status?: string;
   course_content?: string;
+  course_teacher_type?: string;
   payment_status?: string;
   level?: string;
   total_sessions?: number | string;

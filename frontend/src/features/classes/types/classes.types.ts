@@ -51,6 +51,11 @@ export const cleanClassIdentifier = (raw?: string | null): string => {
   return (classLike.length > 0 ? classLike[classLike.length - 1] : lines[0]).trim();
 };
 
+export const getKaiwaClassCode = (name?: string | null): string => {
+  const lines = name?.split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean) ?? [];
+  return lines[lines.length - 1] ?? '';
+};
+
 export const formatClassCode = (code?: string | null, id?: number): string => {
   const cleaned = cleanClassIdentifier(code);
   if (cleaned && !/^(CLS_|id\d+$)/i.test(cleaned)) {

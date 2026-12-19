@@ -14,6 +14,7 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | 'full';
+  dialogClassName?: string;
   closeOnOutsideClick?: boolean;
 }
 
@@ -25,6 +26,7 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
   size = 'md',
+  dialogClassName = '',
   closeOnOutsideClick = true,
 }) => {
   const dialogId = useId();
@@ -107,7 +109,7 @@ export const Modal: React.FC<ModalProps> = ({
         aria-label={!title ? 'Hộp thoại' : undefined}
         aria-describedby={description ? `${dialogId}-description` : undefined}
         tabIndex={-1}
-        className={`relative min-w-0 w-full ${sizeClasses[size]} bg-surface rounded-2xl shadow-soft-lg border border-border overflow-hidden z-10 outline-none flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)]`}
+        className={`relative min-w-0 w-full ${sizeClasses[size]} bg-surface rounded-2xl shadow-soft-lg border border-border overflow-hidden z-10 outline-none flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] ${dialogClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

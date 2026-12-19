@@ -112,7 +112,7 @@ export interface Enrollment {
       class_code?: string;
       model_type?: string;
       level?: string;
-      class_teachers?: Array<{ teacher?: { name: string }; teacher_code?: string }>;
+      class_teachers?: Array<{ teacher?: { name: string; code?: string }; teacher_code?: string }>;
       class_schedules?: Array<{ schedule_pattern: string; start_time?: string }>;
       class_sessions?: Array<{ id: number; session_date: string; session_number: number; start_time?: string; end_time?: string; status: string }>;
     };
